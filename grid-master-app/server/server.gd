@@ -121,6 +121,11 @@ func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void
 		GML.log("[Upload] Received empty file data from peer %d. Rejecting." % peer_id, GML.LogLevel.ERROR)
 		Networking.receive_upload_result.rpc_id(peer_id, false)
 		return
+	var validation := TresValidator.validate_bytes(file_data)
+	if not validation["valid"]:
+		GML.log("[Upload] Rejected invalid or unsafe .tres upload from peer %d: %s" % [peer_id, validation["reason"]], GML.LogLevel.ERROR)
+		Networking.receive_upload_result.rpc_id(peer_id, false)
+		return
 	# Write to a staging file first. GAME_FILE_PATH is what joining clients are
 	# sent, so it is only replaced once the upload has produced a working game.
 	GML.log("[Upload] Writing to: %s" % ProjectSettings.globalize_path(UPLOAD_STAGING_PATH), GML.LogLevel.DEBUG)
