@@ -1,0 +1,95 @@
+extends GutTest
+
+
+func test_valid_sample_games_pass_validation():
+	for path in [
+		"res://Production test.tres",
+		"res://Definitely Not Chess.tres",
+		"res://game_cats_dogs.tres",
+	]:
+		var bytes := FileAccess.get_file_as_bytes(path)
+		var res := TresValidator.validate_bytes(bytes)
+		assert_true(res["valid"], "Expected %s to pass validation, but failed: %s" % [path, res["reason"]])
+
+
+func test_Legacy_moved_directory_path_is_allowed_by_filename():
+	var legacy_tres := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/game_definition_resource.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_name = "Legacy Path Game"
+"""
+	var res := TresValidator.validate_text(legacy_tres)
+	assert_true(res["valid"], "Legacy res://resources/ path with allowlisted filename should be valid")
+
+
+func test_rejects_inline_gdscript_subresource():
+	var payload := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=2 format=3]
+
+[sub_resource type="GDScript" id="GDScript_1"]
+script/source = "extends Resource\\nfunc _init(): pass\\n"
+
+[resource]
+script = SubResource("GDScript_1")
+"""
+	var res := TresValidator.validate_text(payload)
+	assert_false(res["valid"])
+
+
+func test_rejects_script_in_dictionary_field():
+	var payload := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://common/resources/game_definition_resource.gd" id="1"]
+
+[sub_resource type="Resource" id="Resource_extra"]
+
+[resource]
+script = ExtResource("1")
+game_rules = {
+"extra": SubResource("Resource_extra"),
+"script": ExtResource("1")
+}
+"""
+	var res := TresValidator.validate_text(payload)
+	assert_false(res["valid"])
+
+
+func test_rejects_inline_object_expression():
+	var payload := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://common/resources/game_definition_resource.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_rules = {
+"x": Object(RefCounted)
+}
+"""
+	var res := TresValidator.validate_text(payload)
+	assert_false(res["valid"])
+
+
+func test_rejects_uid_attribute_in_ext_resource():
+	var payload := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=2 format=3]
+
+[ext_resource type="Script" uid="uid://abc123" path="res://common/resources/game_definition_resource.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+"""
+	var res := TresValidator.validate_text(payload)
+	assert_false(res["valid"])
+
+
+func test_rejects_non_allowlisted_script_path():
+	var payload := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://server/server.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+"""
+	var res := TresValidator.validate_text(payload)
+	assert_false(res["valid"])
