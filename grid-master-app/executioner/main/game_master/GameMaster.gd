@@ -240,7 +240,16 @@ func _on_server_disconnected():
 
 
 func _on_game_file_received(file_data: PackedByteArray, team_id: int):
+	if ui_state != UIState.TEAM_SELECT:
+		GML.log("Ignoring unexpected game file received while in ui_state %s." % str(ui_state), GML.LogLevel.WARN)
+		return
 	GML.log("Received game file from server: %d bytes, team_id: %d" % [file_data.size(), team_id], GML.LogLevel.DEBUG)
+	var validation := TresValidator.validate_bytes(file_data)
+	if not validation["valid"]:
+		GML.log("Rejected unsafe game file from server: %s" % validation["reason"], GML.LogLevel.ERROR)
+		if gui_scene is TeamSelectGUI:
+			gui_scene.set_status("Rejected unsafe game file!")
+		return
 	const LOCAL_PATH := "user://server_game.tres"
 	var file := FileAccess.open(LOCAL_PATH, FileAccess.WRITE)
 	if file == null:
