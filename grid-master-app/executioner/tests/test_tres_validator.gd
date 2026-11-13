@@ -93,3 +93,56 @@ script = ExtResource("1")
 """
 	var res := TresValidator.validate_text(payload)
 	assert_false(res["valid"])
+
+
+func test_rejects_inline_resource_load_expression():
+	var payload := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://common/resources/game_definition_resource.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+metadata/probe = Resource("res://external.tres")
+"""
+	var res := TresValidator.validate_text(payload)
+	assert_false(res["valid"])
+
+
+func test_rejects_appended_header_on_gd_resource_line():
+	var payload := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=2 format=3] [sub_resource type="Shader" id="Shader_1"]
+
+[ext_resource type="Script" path="res://common/resources/game_definition_resource.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+"""
+	var res := TresValidator.validate_text(payload)
+	assert_false(res["valid"])
+
+
+func test_rejects_appended_ext_resource_on_gd_resource_line():
+	var payload := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=2 format=3] [ext_resource type="Script" path="res://server/server.gd" id="2"]
+
+[ext_resource type="Script" path="res://common/resources/game_definition_resource.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+"""
+	var res := TresValidator.validate_text(payload)
+	assert_false(res["valid"])
+
+
+func test_rejects_midline_section_tag_after_property():
+	var payload := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://common/resources/game_definition_resource.gd" id="1"]
+
+[sub_resource type="Resource" id="Sub_1"]
+resource_name = "a" [sub_resource type="Shader" id="Sub_evil"]
+
+[resource]
+script = ExtResource("1")
+"""
+	var res := TresValidator.validate_text(payload)
+	assert_false(res["valid"])
+

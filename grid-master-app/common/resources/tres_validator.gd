@@ -42,12 +42,13 @@ static func validate_bytes(file_data: PackedByteArray) -> Dictionary:
 
 
 static func validate_text(text: String) -> Dictionary:
-	# 1. Reject unsupported types, inline Object() expressions, uid attributes, and escape sequences.
+	# 1. Reject unsupported types, inline Resource()/Object() expressions, uid attributes, and escape sequences.
 	var forbidden_patterns := [
 		["\\bGDScript\\b", "GDScript type reference is not allowed."],
 		["script/source", "Inline script/source is not allowed."],
 		["\\b_static_init\\b", "_static_init is not allowed."],
 		["\\bObject\\s*\\(", "Inline Object() instantiation is not allowed."],
+		["\\bResource\\s*\\(", "Inline Resource() loading is not allowed."],
 		["\\buid\\s*=", "uid= attributes are not supported."],
 		["\\buid://", "uid:// URIs are not supported."],
 		["\\\\[uxUX][0-9a-fA-F]", "Hex/Unicode escape sequences are not supported."],
@@ -62,6 +63,9 @@ static func validate_text(text: String) -> Dictionary:
 	var seen_gd_resource := false
 	var allowed_ext_ids: Dictionary = {}
 
+	var gd_regex := RegEx.new()
+	gd_regex.compile('^\\[gd_resource\\s+type="Resource"\\s+script_class="GameDefinitionResource"(?:\\s+load_steps=\\d+)?\\s+format=3\\s*\\]$')
+
 	var ext_regex := RegEx.new()
 	ext_regex.compile('^\\[ext_resource\\s+type="([^"]+)"\\s+path="([^"]+)"\\s+id="([A-Za-z0-9_]+)"\\s*\\]$')
 
@@ -74,6 +78,9 @@ static func validate_text(text: String) -> Dictionary:
 	var any_script_token_regex := RegEx.new()
 	any_script_token_regex.compile('\\bscript\\b')
 
+	var inline_section_tag_regex := RegEx.new()
+	inline_section_tag_regex.compile('\\[(gd_resource|ext_resource|sub_resource|resource)(?:\\s|\\])')
+
 	for raw_line in lines:
 		var line := raw_line.strip_edges()
 		if line.is_empty() or line.begins_with(";"):
@@ -84,8 +91,8 @@ static func validate_text(text: String) -> Dictionary:
 			if line.begins_with("[gd_resource "):
 				if seen_gd_resource:
 					return _fail("Multiple [gd_resource] headers found.")
-				if not line.begins_with('[gd_resource type="Resource" script_class="GameDefinitionResource"'):
-					return _fail("Root [gd_resource] must be type=\"Resource\" script_class=\"GameDefinitionResource\".")
+				if gd_regex.search(line) == null:
+					return _fail("Malformed or disallowed [gd_resource] header: %s" % line)
 				seen_gd_resource = true
 			elif line.begins_with("[ext_resource "):
 				var m := ext_regex.search(line)
@@ -111,6 +118,9 @@ static func validate_text(text: String) -> Dictionary:
 			else:
 				return _fail("Unknown section header: %s" % line)
 			continue
+
+		if inline_section_tag_regex.search(line) != null:
+			return _fail("Section header tags must appear on their own line: %s" % line)
 
 		# 3. Validate any occurrence of the standalone word "script" outside [gd_resource]
 		if any_script_token_regex.search(line) != null:
