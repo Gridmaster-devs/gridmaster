@@ -42,13 +42,37 @@ static func validate_bytes(file_data: PackedByteArray) -> Dictionary:
 
 
 static func validate_text(text: String) -> Dictionary:
-	# 1. Reject unsupported types, inline Resource()/Object() expressions, uid attributes, and escape sequences.
+	# 1. Reject control characters. Godot's parser skips every character up to
+	# code 32 as whitespace, so they could separate tokens that the regex checks
+	# below expect to be adjacent or separated only by spaces.
+	var control_regex := RegEx.new()
+	control_regex.compile("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]")
+	if control_regex.search(text) != null:
+		return _fail("Control characters are not allowed.")
+
+	# 2. Check what Godot reads as code, with string contents removed so words
+	# inside names and descriptions don't count.
+	var code: String = _remove_strings(text)
+	if code.contains("\""):
+		return _fail("Unterminated string.")
+	# Godot skips ";" comments anywhere, even between a name and its "(".
+	# Godot never writes comments into .tres files, so reject them.
+	if code.contains(";"):
+		return _fail("Comments are not allowed.")
+	# Resource("path") loads any file and Object(Type, ...) creates any class.
+	# Reject the bare names whatever follows them; ExtResource and SubResource
+	# are separate names and are still allowed. This also rejects typed
+	# Array[Resource] and Dictionary[..., Resource] values, which no game uses.
+	var constructor_regex := RegEx.new()
+	constructor_regex.compile("(?<![A-Za-z0-9_])(Object|Resource)(?![A-Za-z0-9_])")
+	if constructor_regex.search(code) != null:
+		return _fail("Inline Object() and Resource() expressions are not allowed.")
+
+	# 3. Reject unsupported types, uid attributes, and escape sequences.
 	var forbidden_patterns := [
 		["\\bGDScript\\b", "GDScript type reference is not allowed."],
 		["script/source", "Inline script/source is not allowed."],
 		["\\b_static_init\\b", "_static_init is not allowed."],
-		["\\bObject\\s*\\(", "Inline Object() instantiation is not allowed."],
-		["\\bResource\\s*\\(", "Inline Resource() loading is not allowed."],
 		["\\buid\\s*=", "uid= attributes are not supported."],
 		["\\buid://", "uid:// URIs are not supported."],
 		["\\\\[uxUX][0-9a-fA-F]", "Hex/Unicode escape sequences are not supported."],
@@ -86,7 +110,7 @@ static func validate_text(text: String) -> Dictionary:
 		if line.is_empty() or line.begins_with(";"):
 			continue
 
-		# 2. Validate section headers [...]
+		# 4. Validate section headers [...]
 		if line.begins_with("["):
 			if line.begins_with("[gd_resource "):
 				if seen_gd_resource:
@@ -122,7 +146,7 @@ static func validate_text(text: String) -> Dictionary:
 		if inline_section_tag_regex.search(line) != null:
 			return _fail("Section header tags must appear on their own line: %s" % line)
 
-		# 3. Validate any occurrence of the standalone word "script" outside [gd_resource]
+		# 5. Validate any occurrence of the standalone word "script" outside [gd_resource]
 		if any_script_token_regex.search(line) != null:
 			var sm := script_assign_regex.search(line)
 			if sm == null:
@@ -144,6 +168,15 @@ static func _is_allowed_script_path(path: String) -> bool:
 		return false
 	var filename := path.get_file()
 	return ALLOWED_SCRIPT_FILENAMES.has(filename)
+
+
+# Replaces each "..." string (Godot's escape rules: a backslash escapes the next
+# character) with a space, so a string can't join the names around it. A " left
+# in the result means a string was never closed.
+static func _remove_strings(text: String) -> String:
+	var string_regex := RegEx.new()
+	string_regex.compile("(?s)\"(?:[^\"\\\\]++|\\\\.)*+\"")
+	return string_regex.sub(text, " ", true)
 
 
 static func _fail(reason: String) -> Dictionary:
