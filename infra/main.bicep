@@ -11,6 +11,10 @@ param spClientId string
 @secure()
 param spClientSecret string
 
+@description('Password that "Upload New Game" must present to the game server. When empty, the server makes up a new one at every start and prints it to its console output (the log stream).')
+@secure()
+param uploadToken string = ''
+
 resource existingEnv 'Microsoft.App/managedEnvironments@2025-10-02-preview' existing = {
   name: 'production'
 }
@@ -182,11 +186,18 @@ resource containerapps_gridmaster_client_server_name_resource 'Microsoft.App/con
           name: 'registry-password'
           value: spClientSecret
         }
+        {
+          name: 'upload-token'
+          // A secret can't be empty; the server ignores tokens under 16 characters.
+          value: empty(uploadToken) ? 'unset' : uploadToken
+        }
       ]
       activeRevisionsMode: 'Single'
       ingress: {
         external: true
-        targetPort: 443
+        // The server container runs as a non-root user and listens on 8080
+        // (see server.Dockerfile). Clients still connect on 443 (wss).
+        targetPort: 8080
         transport: 'Auto'
         traffic: [
           {
@@ -215,6 +226,12 @@ resource containerapps_gridmaster_client_server_name_resource 'Microsoft.App/con
           image: 'gridmasterprivate.azurecr.io/gridmaster/server:${commit_SHA}'
           imageType: 'ContainerImage'
           name: containerapps_gridmaster_server_name
+          env: [
+            {
+              name: 'GRIDMASTER_UPLOAD_TOKEN'
+              secretRef: 'upload-token'
+            }
+          ]
           resources: {
             cpu: json('0.5')
             memory: '1Gi'

@@ -18,6 +18,10 @@ services:
       context: .
       dockerfile: server.Dockerfile
     ports:
-      - 8082:443
+      - 8082:8080
+    environment:
+      # Password for "Upload New Game". When empty, the server prints a
+      # generated one at start (docker compose logs server).
+      GRIDMASTER_UPLOAD_TOKEN: ${GRIDMASTER_UPLOAD_TOKEN:-}
     stdin_open: true
     tty: true

@@ -83,3 +83,4 @@ jobs:
             commit_SHA: ${{ github.sha }}
             spClientId: ${{ vars.AZURE_CLIENT_ID }}
             spClientSecret: ${{ secrets.AZURE_CLIENT_SECRET }}
+            uploadToken: '${{ secrets.GRIDMASTER_UPLOAD_TOKEN }}'
