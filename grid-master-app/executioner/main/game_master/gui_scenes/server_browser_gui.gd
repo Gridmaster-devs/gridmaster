@@ -19,15 +19,27 @@ var _selected_server: Dictionary = {}
 var _selected_server_name: String = ""
 var _status_indicators: Array = []
 var _server_buttons: Array = []
+var _upload_token_edit: LineEdit
 
 
 func _ready() -> void:
 	_action_panel.visible = false
+	_add_upload_token_field()
 	_populate_servers()
 	_play_button.pressed.connect(_on_play_pressed)
 	_upload_button.pressed.connect(_on_upload_pressed)
 	_back_button.pressed.connect(_on_back_pressed)
 	_ping_all_servers()
+
+
+## Servers that are reachable from the network only accept uploads that
+## carry their upload token (see server/upload_auth.gd).
+func _add_upload_token_field() -> void:
+	_upload_token_edit = LineEdit.new()
+	_upload_token_edit.secret = true
+	_upload_token_edit.placeholder_text = "Upload password (if the server needs one)"
+	_action_panel.add_child(_upload_token_edit)
+	_action_panel.move_child(_upload_token_edit, _upload_button.get_index())
 
 
 func _populate_servers() -> void:
@@ -78,7 +90,10 @@ func _on_play_pressed() -> void:
 func _on_upload_pressed() -> void:
 	if _selected_server.is_empty():
 		return
-	send_gm_signal(ButtonPressedEvent.new(ButtonPressedEvent.ButtonType.UPLOAD_GAME, _selected_server["ip"]))
+	send_gm_signal(ButtonPressedEvent.new(ButtonPressedEvent.ButtonType.UPLOAD_GAME, {
+		"ip": _selected_server["ip"],
+		"token": _upload_token_edit.text,
+	}))
 
 
 func _on_back_pressed() -> void:
