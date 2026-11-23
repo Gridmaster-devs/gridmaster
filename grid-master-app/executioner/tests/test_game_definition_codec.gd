@@ -1,0 +1,407 @@
+extends GutTest
+## Tests for GameDefinitionCodec, the JSON game file used on the network.
+## See docs/game-file-format.md.
+
+## Every game file shipped in the repo, including ones saved by older editor
+## versions (no unit ids, no players, no rules). They must keep working.
+const BUNDLED_GAMES: Array[String] = [
+	"res://game.tres",
+	"res://game_cats_dogs.tres",
+	"res://game_cats_dogs_with_vision.tres",
+	"res://orcs_humans_elves.tres",
+	"res://test.tres",
+	"res://Definitely Not Chess.tres",
+	"res://Production test.tres",
+	"res://game editor test.tres",
+]
+
+
+# ---
+# Helpers
+# ---
+
+## Bytes of a game file with the given "game" and "images" parts.
+func _file(game: Dictionary, images: Array = [], version: int = GameDefinitionCodec.FORMAT_VERSION) -> PackedByteArray:
+	return JSON.stringify({
+		"format": GameDefinitionCodec.FORMAT_NAME,
+		"version": version,
+		"images": images,
+		"game": game,
+	}).to_utf8_buffer()
+
+
+func _assert_rejected(bytes: PackedByteArray, expected_in_reason: String, message: String) -> void:
+	var result := GameDefinitionCodec.decode(bytes)
+	assert_false(result["ok"], message)
+	assert_null(result["game"], message + " (no game object)")
+	assert_string_contains(result["reason"], expected_in_reason)
+
+
+func _unit_with_value(value: Variant) -> Dictionary:
+	return {"units": [{"attributes": {"x": {"name": "x", "type": 0, "value": value}}}]}
+
+
+## A 2x1 RGBA8 image entry.
+func _image_entry(data: PackedByteArray = PackedByteArray([255, 0, 0, 255, 0, 255, 0, 255])) -> Dictionary:
+	return {"width": 2, "height": 1, "format": "RGBA8", "data": Marshalls.raw_to_base64(data)}
+
+
+## Returns "" when a and b hold the same data with the same types, else a
+## description of the first difference.
+func _difference(a: Variant, b: Variant, path: String) -> String:
+	if typeof(a) != typeof(b):
+		return "%s: type %s vs %s" % [path, type_string(typeof(a)), type_string(typeof(b))]
+	match typeof(a):
+		TYPE_OBJECT:
+			if a == null or b == null:
+				return "" if a == b else "%s: one side is null" % path
+			if a is Texture2D:
+				if b is not Texture2D:
+					return "%s: texture vs %s" % [path, b.get_class()]
+				var image_a: Image = a.get_image()
+				var image_b: Image = b.get_image()
+				if image_a.get_size() != image_b.get_size() or image_a.get_format() != image_b.get_format():
+					return "%s: image size or format differs" % path
+				return "" if image_a.get_data() == image_b.get_data() else "%s: pixels differ" % path
+			if a.get_script() != b.get_script():
+				return "%s: different classes" % path
+			for property in a.get_property_list():
+				if property["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE and property["usage"] & PROPERTY_USAGE_STORAGE:
+					var diff := _difference(a.get(property["name"]), b.get(property["name"]), "%s.%s" % [path, property["name"]])
+					if diff != "":
+						return diff
+			return ""
+		TYPE_DICTIONARY:
+			if a.keys() != b.keys():
+				return "%s: keys %s vs %s" % [path, str(a.keys()).left(120), str(b.keys()).left(120)]
+			if a.get_typed_key_builtin() != b.get_typed_key_builtin() or a.get_typed_value_builtin() != b.get_typed_value_builtin():
+				return "%s: dictionary typing differs" % path
+			for key in a:
+				var diff := _difference(a[key], b[key], "%s[%s]" % [path, key])
+				if diff != "":
+					return diff
+			return ""
+		TYPE_ARRAY:
+			if a.size() != b.size():
+				return "%s: size %d vs %d" % [path, a.size(), b.size()]
+			if a.get_typed_builtin() != b.get_typed_builtin() or a.get_typed_script() != b.get_typed_script():
+				return "%s: array typing differs" % path
+			for i in a.size():
+				var diff := _difference(a[i], b[i], "%s[%d]" % [path, i])
+				if diff != "":
+					return diff
+			return ""
+	return "" if a == b else "%s: %s vs %s" % [path, str(a).left(60), str(b).left(60)]
+
+
+# ---
+# Round trips and backwards compatibility
+# ---
+
+func test_bundled_games_survive_a_round_trip_unchanged():
+	for path in BUNDLED_GAMES:
+		var original := load(path) as GameDefinitionResource
+		assert_not_null(original, "%s should load" % path)
+		var encoded := GameDefinitionCodec.encode(original)
+		assert_true(encoded["ok"], "%s should encode: %s" % [path, encoded["reason"]])
+		var decoded := GameDefinitionCodec.decode(encoded["bytes"])
+		assert_true(decoded["ok"], "%s should decode: %s" % [path, decoded["reason"]])
+		if decoded["ok"]:
+			assert_eq(_difference(original, decoded["game"], path.get_file()), "", "%s should be identical after a round trip" % path)
+
+
+func test_encoding_is_stable():
+	var original := load("res://Production test.tres") as GameDefinitionResource
+	var first: PackedByteArray = GameDefinitionCodec.encode(original)["bytes"]
+	var decoded: GameDefinitionResource = GameDefinitionCodec.decode(first)["game"]
+	var second: PackedByteArray = GameDefinitionCodec.encode(decoded)["bytes"]
+	assert_eq(first, second, "Encoding a decoded game should give the same bytes")
+
+
+func test_decoded_games_set_up_the_same_game_as_the_tres_file():
+	# These two are editor saves with unpainted maps; they never set up a game.
+	var unplayable := ["res://test.tres", "res://game editor test.tres"]
+	for path in BUNDLED_GAMES.filter(func(p): return not unplayable.has(p)):
+		var original := load(path) as GameDefinitionResource
+		var decoded: GameDefinitionResource = GameDefinitionCodec.decode(GameDefinitionCodec.encode(original)["bytes"])["game"]
+		var expected := GameDataManager.initFromGameDefinition(original)
+		var actual := GameDataManager.initFromGameDefinition(decoded)
+		assert_not_null(actual, "%s should set up a game after decoding" % path)
+		if actual == null:
+			continue
+		assert_eq(actual.get_units().size(), expected.get_units().size(), "%s: unit count" % path)
+		assert_eq(actual.get_teams().size(), expected.get_teams().size(), "%s: team count" % path)
+		assert_eq(actual.get_players().size(), expected.get_players().size(), "%s: player count" % path)
+		assert_eq(actual.get_game_defintion().unit_types.keys(), expected.get_game_defintion().unit_types.keys(), "%s: unit type ids" % path)
+		assert_eq(actual.get_grid().getWidth(), expected.get_grid().getWidth(), "%s: grid width" % path)
+
+
+func test_games_without_unit_ids_keep_having_no_ids():
+	var original := load("res://game.tres") as GameDefinitionResource
+	assert_null(original.units[0].get_attribute_value("id"), "game.tres is an old game without unit ids")
+	var decoded: GameDefinitionResource = GameDefinitionCodec.decode(GameDefinitionCodec.encode(original)["bytes"])["game"]
+	assert_null(decoded.units[0].get_attribute_value("id"), "Decoding must not invent ids the file doesn't have")
+
+
+func test_int_and_float_values_keep_their_type():
+	var unit := UnitResource.new()
+	unit.attributes = {}
+	unit.set_attribute("whole", 3)
+	unit.set_attribute("fraction", 3.0)
+	unit.set_attribute("precise", 0.1 + 0.2)
+	unit.set_attribute("list", [1, 2.5, "a", true, null])
+	var game := GameDefinitionResource.new()
+	game.units = [unit] as Array[UnitResource]
+	var decoded: GameDefinitionResource = GameDefinitionCodec.decode(GameDefinitionCodec.encode(game)["bytes"])["game"]
+	var decoded_unit := decoded.units[0]
+	assert_eq(typeof(decoded_unit.get_attribute_value("whole")), TYPE_INT)
+	assert_eq(typeof(decoded_unit.get_attribute_value("fraction")), TYPE_FLOAT)
+	assert_eq(decoded_unit.get_attribute_value("precise"), 0.1 + 0.2, "Floats keep full precision")
+	assert_eq(decoded_unit.get_attribute_value("list"), [1, 2.5, "a", true, null])
+	assert_eq(typeof(decoded_unit.get_attribute_value("list")[0]), TYPE_INT)
+
+
+func test_actions_round_trip_with_their_class():
+	var consume_produce := ConsumeProduce.new()
+	consume_produce.action_name = "Smelt"
+	consume_produce.action_type = Action.Type.CONSUMEPRODUCE
+	consume_produce.set_consumed("ore", 2)
+	consume_produce.set_produced("iron", 1)
+	var none := NoneAction.new()
+	none.action_type = Action.Type.NONE
+	var unit := UnitResource.new()
+	unit.actions = [consume_produce, none, Action.new()] as Array[Action]
+	var game := GameDefinitionResource.new()
+	game.units = [unit] as Array[UnitResource]
+	var decoded: GameDefinitionResource = GameDefinitionCodec.decode(GameDefinitionCodec.encode(game)["bytes"])["game"]
+	var actions := decoded.units[0].actions
+	assert_true(actions[0] is ConsumeProduce)
+	assert_eq((actions[0] as ConsumeProduce).get_consumed_amount(), 2)
+	assert_eq((actions[0] as ConsumeProduce).get_produced_name(), "iron")
+	assert_eq(actions[0].action_name, "Smelt")
+	assert_true(actions[1] is NoneAction)
+	assert_eq(actions[1].action_type, Action.Type.NONE)
+	assert_eq(actions[2].get_script(), Action)
+
+
+func test_a_texture_used_twice_is_stored_once_and_shared():
+	var texture := ImageTexture.create_from_image(Image.create_from_data(2, 1, false, Image.FORMAT_RGBA8, PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8])))
+	var game := GameDefinitionResource.new()
+	game.game_rules = {"a": texture, "b": texture}
+	var encoded := GameDefinitionCodec.encode(game)
+	var document: Dictionary = JSON.parse_string(encoded["bytes"].get_string_from_utf8())
+	assert_eq(document["images"].size(), 1)
+	var decoded: GameDefinitionResource = GameDefinitionCodec.decode(encoded["bytes"])["game"]
+	assert_same(decoded.game_rules["a"], decoded.game_rules["b"])
+	assert_eq((decoded.game_rules["a"] as ImageTexture).get_image().get_data(), PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8]))
+
+
+func test_images_with_mipmaps_or_other_formats_are_normalised_when_encoding():
+	var image := Image.create_empty(4, 4, true, Image.FORMAT_RGBAF)
+	var game := GameDefinitionResource.new()
+	game.game_rules = {"t": ImageTexture.create_from_image(image)}
+	var encoded := GameDefinitionCodec.encode(game)
+	assert_true(encoded["ok"], encoded["reason"])
+	var decoded := GameDefinitionCodec.decode(encoded["bytes"])
+	assert_true(decoded["ok"], decoded["reason"])
+	var decoded_image: Image = decoded["game"].game_rules["t"].get_image()
+	assert_eq(decoded_image.get_format(), Image.FORMAT_RGBA8)
+	assert_false(decoded_image.has_mipmaps())
+
+
+func test_missing_optional_fields_get_defaults():
+	# This is what keeps files from older builds readable when fields are added.
+	var result := GameDefinitionCodec.decode(_file({}))
+	assert_true(result["ok"], result["reason"])
+	var game: GameDefinitionResource = result["game"]
+	assert_eq(game.game_name, "")
+	assert_eq(game.units.size(), 0)
+	assert_null(game.map)
+	assert_null(game.unit_layer)
+	assert_eq(game.game_rules.size(), 0)
+
+
+# ---
+# Encoder refuses what the format can't hold
+# ---
+
+func test_encoder_rejects_objects_that_are_not_textures():
+	var game := GameDefinitionResource.new()
+	game.game_rules = {"script": GDScript.new()}
+	var encoded := GameDefinitionCodec.encode(game)
+	assert_false(encoded["ok"])
+	assert_string_contains(encoded["reason"], "can't be stored")
+
+
+func test_encoder_rejects_non_finite_numbers_and_reserved_keys():
+	var game := GameDefinitionResource.new()
+	game.game_rules = {"x": INF}
+	assert_false(GameDefinitionCodec.encode(game)["ok"])
+	game.game_rules = {"nested": {GameDefinitionCodec.TAG_KEY: "float"}}
+	assert_false(GameDefinitionCodec.encode(game)["ok"])
+
+
+# ---
+# Decoder rejects hostile or broken input
+# ---
+
+func test_rejects_input_that_is_not_a_game_file():
+	_assert_rejected(PackedByteArray(), "empty", "empty input")
+	_assert_rejected("not json".to_utf8_buffer(), "not valid JSON", "plain text")
+	_assert_rejected("[1, 2]".to_utf8_buffer(), "expected an object", "JSON array")
+	_assert_rejected('{"format": "something-else", "version": 1, "game": {}}'.to_utf8_buffer(), "Not a Gridmaster game file", "other format name")
+	_assert_rejected('{"version": 1, "game": {}}'.to_utf8_buffer(), "missing field", "no format field")
+	_assert_rejected(FileAccess.get_file_as_bytes("res://Production test.tres"), "not valid JSON", "a .tres file")
+
+
+func test_rejects_newer_and_invalid_versions():
+	_assert_rejected(_file({}, [], GameDefinitionCodec.FORMAT_VERSION + 1), "format version", "newer version")
+	_assert_rejected(_file({}, [], 0), "out of range", "version 0")
+	_assert_rejected('{"format": "gridmaster-game", "version": "1", "game": {}}'.to_utf8_buffer(), "whole number", "version as text")
+	_assert_rejected('{"format": "gridmaster-game", "version": 1.5, "game": {}}'.to_utf8_buffer(), "whole number", "fractional version")
+
+
+func test_rejects_unknown_fields():
+	_assert_rejected(_file({"script": "res://evil.gd"}), "unknown field", "unknown game field")
+	_assert_rejected(_file({"units": [{"attributes": {}, "script": "x"}]}), "unknown field", "unknown unit field")
+	_assert_rejected('{"format": "gridmaster-game", "version": 1, "game": {}, "extra": 1}'.to_utf8_buffer(), "unknown field", "unknown top-level field")
+
+
+func test_rejects_wrong_types():
+	_assert_rejected(_file({"game_name": 5}), "expected text", "number as name")
+	_assert_rejected(_file({"units": {}}), "expected a list", "object as unit list")
+	_assert_rejected(_file({"units": ["x"]}), "expected an object", "text as unit")
+	_assert_rejected(_file({"team_uis": [{"unit_information": {"Tank": "yes"}}]}), "true or false", "text as bool")
+	_assert_rejected(_file({"team_uis": [{"team_color": [1, 0, 0]}]}), "[r, g, b, a]", "three-part color")
+	_assert_rejected(_file({"team_uis": [{"team_color": [1, 0, 0, "1"]}]}), "expected a number", "text in color")
+	_assert_rejected(_file({"game_rules": []}), "expected an object", "list as rules")
+	_assert_rejected(_file({"units": [{"attributes": {"x": {"name": "x", "type": 99}}}]}), "out of range", "attribute type out of enum")
+
+
+func test_strings_that_look_like_resources_stay_strings():
+	var result := GameDefinitionCodec.decode(_file({"game_rules": {"a": "Resource(\"res://evil.tres\")", "b": "res://evil.gd"}}))
+	assert_true(result["ok"], result["reason"])
+	assert_eq(typeof(result["game"].game_rules["a"]), TYPE_STRING)
+	assert_eq(typeof(result["game"].game_rules["b"]), TYPE_STRING)
+
+
+func test_rejects_unknown_value_tags():
+	for tag in ["Object", "Resource", "GDScript", "script", ""]:
+		_assert_rejected(_file(_unit_with_value({"$type": tag, "value": "res://evil.gd"})), "unknown value tag", "tag '%s'" % tag)
+	_assert_rejected(_file(_unit_with_value({"$type": "float", "value": 1.5, "extra": 1})), "unknown field", "extra key in tagged value")
+	_assert_rejected(_file(_unit_with_value({"$type": "float", "value": "1.5"})), "expected a number", "text as float")
+	_assert_rejected(_file(_unit_with_value({"$type": ["float"]})), "unknown value tag", "non-text tag")
+
+
+func test_rejects_fractional_untagged_numbers():
+	_assert_rejected(_file(_unit_with_value(1.5)), "whole number", "untagged fraction")
+
+
+func test_rejects_unknown_action_kinds():
+	for kind in ["GDScript", "Node", "res://evil.gd", 5]:
+		_assert_rejected(_file({"units": [{"actions": [{"kind": kind}]}]}), "unknown action kind", "kind %s" % str(kind))
+	_assert_rejected(_file({"units": [{"actions": [{"kind": "Action", "action_type": 7}]}]}), "unknown action_type", "action type out of enum")
+
+
+func test_rejects_grids_whose_size_does_not_match_their_items():
+	_assert_rejected(_file({"unit_layer": {"width": 10, "height": 10, "items": []}}), "items but is", "empty grid claiming 10x10")
+	_assert_rejected(_file({"unit_layer": {"width": 100000, "height": 1, "items": []}}), "out of range", "huge width")
+	_assert_rejected(_file({"unit_layer": {"width": -1, "height": 1, "items": []}}), "out of range", "negative width")
+	_assert_rejected(_file({"unit_layer": {"width": 1, "height": 1}}), "missing field", "grid without items")
+	var ok := GameDefinitionCodec.decode(_file({"unit_layer": {"width": 2, "height": 1, "items": [{}, {"unit": "Tank"}]}}))
+	assert_true(ok["ok"], ok["reason"])
+
+
+func test_rejects_bad_images():
+	var entry := _image_entry()
+	assert_true(GameDefinitionCodec.decode(_file({}, [entry]))["ok"], "valid image")
+
+	var wrong_size := entry.duplicate()
+	wrong_size["width"] = 3
+	_assert_rejected(_file({}, [wrong_size]), "doesn't match the image size", "data shorter than size")
+
+	var huge := entry.duplicate()
+	huge["width"] = 100000
+	_assert_rejected(_file({}, [huge]), "out of range", "huge image")
+
+	var zero := entry.duplicate()
+	zero["height"] = 0
+	_assert_rejected(_file({}, [zero]), "out of range", "zero height")
+
+	var bad_format := entry.duplicate()
+	bad_format["format"] = "DXT5"
+	_assert_rejected(_file({}, [bad_format]), "not supported", "compressed format")
+
+	var not_base64 := entry.duplicate()
+	not_base64["data"] = "!!!!!!!!!!!!"
+	_assert_rejected(_file({}, [not_base64]), "doesn't match the image size", "invalid base64")
+
+	var number_data := entry.duplicate()
+	number_data["data"] = 5
+	_assert_rejected(_file({}, [number_data]), "doesn't match the image size", "number as pixel data")
+
+	var extra := entry.duplicate()
+	extra["path"] = "res://icon.svg"
+	_assert_rejected(_file({}, [extra]), "unknown field", "image with a path")
+
+
+func test_rejects_texture_references_outside_the_image_list():
+	_assert_rejected(_file(_unit_with_value({"$type": "texture", "index": 0})), "isn't in the file", "no images")
+	_assert_rejected(_file(_unit_with_value({"$type": "texture", "index": 1}), [_image_entry()]), "isn't in the file", "index past the end")
+	_assert_rejected(_file(_unit_with_value({"$type": "texture", "index": -1}), [_image_entry()]), "out of range", "negative index")
+	_assert_rejected(_file(_unit_with_value({"$type": "texture", "index": "0"}), [_image_entry()]), "whole number", "text index")
+
+
+func test_rejects_too_many_images_in_total_bytes():
+	var side := GameDefinitionCodec.MAX_IMAGE_SIDE
+	var entry := {"width": side, "height": side, "format": "RGBA8", "data": ""}
+	var images: Array = []
+	@warning_ignore("integer_division")
+	for i in GameDefinitionCodec.MAX_TOTAL_IMAGE_BYTES / (side * side * 4) + 1:
+		images.append(entry)
+	# The size limit must trip before any pixel data is looked at.
+	var result := GameDefinitionCodec.decode(_file({}, images))
+	assert_false(result["ok"])
+
+
+func test_rejects_values_nested_too_deeply():
+	var value: Variant = 1
+	for i in GameDefinitionCodec.MAX_VALUE_DEPTH + 2:
+		value = [value]
+	_assert_rejected(_file(_unit_with_value(value)), "nested too deeply", "deep arrays")
+
+
+func test_rejects_overlong_text_and_lists():
+	_assert_rejected(_file({"game_name": "a".repeat(GameDefinitionCodec.MAX_STRING_LENGTH + 1)}), "too long", "long name")
+	var units: Array = []
+	units.resize(GameDefinitionCodec.MAX_UNITS + 1)
+	units.fill({})
+	_assert_rejected(_file({"units": units}), "too long", "too many units")
+
+
+func test_rejects_files_over_the_size_limit():
+	var bytes := PackedByteArray()
+	bytes.resize(GameDefinitionCodec.MAX_ENCODED_BYTES + 1)
+	bytes.fill(32)
+	_assert_rejected(bytes, "too large", "oversized input")
+
+
+func test_combat_rounds_from_a_game_file_are_kept_within_limits():
+	var rules: Dictionary[String, Variant] = {"combat_rounds": GameDefinitionCodec.MAX_SAFE_INT}
+	GameArgs.initialize(null, rules)
+	assert_eq(GameArgs.arg_vars.get(GameArgs.ArgVarType.COMBAT_ROUNDS), GameArgs.MAX_COMBAT_ROUNDS)
+	rules = {"combat_rounds": "many"}
+	GameArgs.initialize(null, rules)
+	assert_eq(GameArgs.arg_vars.get(GameArgs.ArgVarType.COMBAT_ROUNDS), 4)
+	rules = {"combat_rounds": 10}
+	GameArgs.initialize(null, rules)
+	assert_eq(GameArgs.arg_vars.get(GameArgs.ArgVarType.COMBAT_ROUNDS), 10)
+
+
+func test_rejects_files_with_too_many_values_before_parsing_them():
+	# A small file can hold millions of empty values, which would use far
+	# more memory once parsed than the file's size suggests.
+	var bomb := "[" + "{},".repeat(GameDefinitionCodec.MAX_VALUES + 1) + "{}]"
+	var text := '{"format": "gridmaster-game", "version": 1, "game": {"game_rules": {"x": %s}}}' % bomb
+	_assert_rejected(text.to_utf8_buffer(), "too many values", "value bomb")
+
