@@ -65,7 +65,7 @@ func _send_upload() -> void:
 		return
 	var bytes: PackedByteArray = encoded["bytes"]
 	_log("uploading %s (%d bytes)" % [upload_path.get_file(), bytes.size()])
-	net.upload_game_file.rpc_id(net.SERVER_PEER_ID, bytes, OS.get_environment("GRIDMASTER_UPLOAD_TOKEN"))
+	net.upload_game_file.rpc_id(net.SERVER_PEER_ID, bytes)
 
 
 func _start_player() -> void:

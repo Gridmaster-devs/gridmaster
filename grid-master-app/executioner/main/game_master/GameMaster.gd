@@ -548,9 +548,7 @@ func _handle_event_server_browser(event : StateMachineEvent):
 				gui_scene.set_status("Connecting...")
 			Networking.connect_to_server(ip)
 		elif button_press.button_type == ButtonPressedEvent.ButtonType.UPLOAD_GAME:
-			var upload_args: Dictionary = button_press.additional_args
-			_pending_upload_ip = upload_args["ip"]
-			_pending_upload_token = upload_args.get("token", "")
+			_pending_upload_ip = button_press.additional_args as String
 			if gui_scene is ServerBrowserGUI:
 				gui_scene.set_status("Select game file to upload...")
 			# Temporarily disconnect local_init_game so selecting the upload
@@ -562,7 +560,6 @@ func _handle_event_server_browser(event : StateMachineEvent):
 
 
 var _pending_upload_ip: String = ""
-var _pending_upload_token: String = ""
 var _pending_upload_resource: Resource = null
 
 
@@ -595,13 +592,11 @@ func _on_connected_for_upload() -> void:
 		GML.log("Can't upload the selected file: %s" % encoded["reason"], GML.LogLevel.ERROR)
 		Networking.last_upload_reason = encoded["reason"]
 		_pending_upload_resource = null
-		_pending_upload_token = ""
 		_on_game_upload_result(false)
 		return
 	var file_data: PackedByteArray = encoded["bytes"]
 	GML.log("Sending %d bytes to server." % file_data.size(), GML.LogLevel.DEBUG)
-	Networking.upload_game_file.rpc_id(Networking.SERVER_PEER_ID, file_data, _pending_upload_token)
-	_pending_upload_token = ""
+	Networking.upload_game_file.rpc_id(Networking.SERVER_PEER_ID, file_data)
 	_pending_upload_resource = null
 
 

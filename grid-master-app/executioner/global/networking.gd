@@ -14,7 +14,7 @@ signal teams_received(teams: Array)
 signal game_file_requested(peer_id: int, team_index: int)
 signal game_file_received(file_data: PackedByteArray, team_index: int)
 # Game upload
-signal game_upload_requested(peer_id: int, file_data: PackedByteArray, token: String)
+signal game_upload_requested(peer_id: int, file_data: PackedByteArray)
 signal game_upload_result_received(success: bool)
 # Game state
 signal game_state_requested(peer_id: int)
@@ -121,13 +121,12 @@ func request_game_file(team_index: int = 0) -> void:
 func receive_game_file(file_data: PackedByteArray, team_index: int) -> void:
 	game_file_received.emit(file_data, team_index)
 
-## file_data is a game encoded with GameDefinitionCodec. token is the server's
-## upload token; it is ignored by servers that don't require one.
+## file_data is a game encoded with GameDefinitionCodec.
 @rpc("any_peer", "call_remote", "reliable")
-func upload_game_file(file_data: PackedByteArray, token: String = "") -> void:
+func upload_game_file(file_data: PackedByteArray) -> void:
 	GML.log("upload_game_file RPC received: %d bytes, is_server=%s" % [file_data.size(), str(multiplayer.is_server())], GML.LogLevel.DEBUG)
 	if multiplayer.is_server():
-		game_upload_requested.emit(multiplayer.get_remote_sender_id(), file_data, token)
+		game_upload_requested.emit(multiplayer.get_remote_sender_id(), file_data)
 
 @rpc("authority", "call_remote", "reliable")
 func receive_upload_result(success: bool, reason: String = "") -> void:

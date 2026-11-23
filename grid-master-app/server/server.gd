@@ -20,9 +20,6 @@ const MAX_PATH_LENGTH = 4096
 ## as it is sent to joining clients. Empty until a game has been uploaded.
 var _game_file_bytes := PackedByteArray()
 
-## Token an upload must present; "" when none is required. See UploadAuth.
-var _upload_token := ""
-
 ## The core game server instance
 var server = WebSocketMultiplayerPeer.new()
 
@@ -77,24 +74,7 @@ func start_server():
 
 	# Ensure user:// directory exists (may be absent on first Docker run).
 	DirAccess.make_dir_recursive_absolute(OS.get_user_data_dir())
-	_init_upload_token(bind_address)
 	GML.log("Server listening on port %d (address %s). Upload a game file to begin." % [port, bind_address], GML.LogLevel.INFO)
-
-func _init_upload_token(bind_address: String) -> void:
-	var configured := OS.get_environment(UploadAuth.TOKEN_ENV)
-	_upload_token = UploadAuth.required_token(configured, bind_address)
-	if _upload_token.is_empty():
-		GML.log("Uploads need no token: the server only listens on this machine (%s)." % bind_address, GML.LogLevel.INFO)
-	elif _upload_token == configured:
-		GML.log("Uploads require the token from %s." % UploadAuth.TOKEN_ENV, GML.LogLevel.INFO)
-	else:
-		if not configured.is_empty():
-			GML.log("%s must be %d to %d characters long and was ignored." % [UploadAuth.TOKEN_ENV, UploadAuth.MIN_TOKEN_LENGTH, UploadAuth.MAX_TOKEN_LENGTH], GML.LogLevel.WARN)
-		# Deliberately logged: without a configured token this is the only way
-		# for the operator to learn it. Set the environment variable to avoid it.
-		# print() instead of GML.log(): the console only, not the log file.
-		GML.log("%s is not set. A token was generated for this run; see the console output." % UploadAuth.TOKEN_ENV, GML.LogLevel.WARN)
-		print("Upload token for this run: %s" % _upload_token)
 
 ## Port to listen on: the `--port=N` user argument (after `--` on the Godot
 ## command line), else the GRIDMASTER_PORT environment variable, else DEFAULT_PORT.
@@ -113,8 +93,8 @@ static func get_port() -> int:
 
 ## Address to listen on: the `--bind=ADDR` user argument, else the
 ## GRIDMASTER_BIND environment variable, else "*" (all interfaces, which the
-## container needs). Local runs should pass 127.0.0.1: the server then isn't
-## reachable from the network and uploads need no token (see UploadAuth).
+## container needs). Local runs should pass 127.0.0.1 so the server isn't
+## reachable from the network: anyone who can reach it can upload a game.
 static func get_bind_address() -> String:
 	var value := OS.get_environment("GRIDMASTER_BIND")
 	for arg in OS.get_cmdline_user_args():
@@ -138,14 +118,8 @@ func _ready():
 	MessageDispatcher.message_broadcast.connect(_on_message_broadcast)
 	start_server()
 
-func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray, token: String) -> void:
+func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void:
 	GML.log("[Upload] Signal received from peer %d, %d bytes" % [peer_id, file_data.size()], GML.LogLevel.INFO)
-	if not UploadAuth.token_matches(_upload_token, token):
-		GML.log("[Upload] Peer %d sent a wrong or missing upload token. Rejecting and disconnecting." % peer_id, GML.LogLevel.WARN)
-		_reject_upload(peer_id, "Wrong upload password.")
-		# One attempt per connection, so guessing means reconnecting each time.
-		_disconnect_after_reply(peer_id)
-		return
 	# The file comes from another machine. GameDefinitionCodec builds the game
 	# from plain JSON data with type and size checks; never hand uploaded
 	# bytes to ResourceLoader, which runs scripts embedded in resource files.
@@ -179,13 +153,6 @@ static func _log_safe(text: String) -> String:
 
 func _reject_upload(peer_id: int, reason: String) -> void:
 	Networking.receive_upload_result.rpc_id(peer_id, false, reason.left(300))
-
-
-func _disconnect_after_reply(peer_id: int) -> void:
-	# Give the rejection a moment to be sent before closing the connection.
-	await get_tree().create_timer(0.5).timeout
-	if multiplayer.get_peers().has(peer_id):
-		server.disconnect_peer(peer_id)
 
 
 func _on_message_broadcast(message: String) -> void:
