@@ -229,3 +229,133 @@ game_rules = ["a\\\\", Resource("res://external.tres")]
 """
 	var res := TresValidator.validate_text(payload)
 	assert_false(res["valid"])
+
+
+# ---
+# Files opened from disk by the editors (FileTransferManager.load_checked_tres)
+# ---
+
+const _MINIMAL_GAME := """[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="%s" id="1"]
+
+[resource]
+script = ExtResource("1")
+game_name = "Minimal"
+"""
+
+
+func test_every_bundled_game_file_passes_validation():
+	for path in [
+		"res://game.tres",
+		"res://game_cats_dogs.tres",
+		"res://game_cats_dogs_with_vision.tres",
+		"res://orcs_humans_elves.tres",
+		"res://test.tres",
+		"res://Definitely Not Chess.tres",
+		"res://Production test.tres",
+		"res://game editor test.tres",
+	]:
+		var res := TresValidator.sanitize_bytes(FileAccess.get_file_as_bytes(path))
+		assert_true(res["valid"], "%s should pass: %s" % [path, res["reason"]])
+
+
+func test_allowed_scripts_exist_and_match_their_filename():
+	for filename in TresValidator.ALLOWED_SCRIPTS:
+		var path: String = TresValidator.ALLOWED_SCRIPTS[filename]
+		assert_eq(path.get_file(), filename)
+		assert_true(ResourceLoader.exists(path), "%s should exist; update ALLOWED_SCRIPTS when a script moves" % path)
+
+
+func test_editor_file_types_are_allowed_as_root():
+	for root_class in ["UnitResource", "MapResource", "MapPainterRes"]:
+		var text := '[gd_resource type="Resource" script_class="%s" format=3]\n\n[resource]\n' % root_class
+		assert_true(TresValidator.validate_text(text)["valid"], "%s files should be accepted" % root_class)
+	for root_class in ["GDScript", "PackedScene", "Theme", "GameDefinitionResourceX"]:
+		var text := '[gd_resource type="Resource" script_class="%s" format=3]\n\n[resource]\n' % root_class
+		assert_false(TresValidator.validate_text(text)["valid"], "%s files should be rejected" % root_class)
+
+
+func test_sanitize_rewrites_script_paths_to_the_current_location():
+	# A save from before the scripts moved, and a path that only shares the
+	# filename with an allowed script.
+	for path in ["res://resources/game_definition_resource.gd", "res://addons/other/game_definition_resource.gd"]:
+		var res := TresValidator.sanitize_bytes((_MINIMAL_GAME % path).to_utf8_buffer())
+		assert_true(res["valid"], res["reason"])
+		assert_string_contains(res["text"], 'path="res://common/resources/game_definition_resource.gd"')
+		assert_false(res["text"].contains(path), "The original path must not survive")
+
+
+func test_sanitized_legacy_file_loads_as_a_game():
+	var legacy := (_MINIMAL_GAME % "res://resources/game_definition_resource.gd").to_utf8_buffer()
+	var game := FileTransferManager.load_checked_tres(legacy) as GameDefinitionResource
+	assert_not_null(game, "A save with a pre-move script path should still open")
+	if game != null:
+		assert_eq(game.game_name, "Minimal")
+
+
+func test_sanitize_returns_no_text_for_rejected_files():
+	var res := TresValidator.sanitize_bytes((_MINIMAL_GAME % "res://evil.gd").to_utf8_buffer())
+	assert_false(res["valid"])
+	assert_eq(res["text"], "")
+
+
+func test_rejects_headers_split_or_padded_with_unusual_whitespace():
+	var header := '[gd_resource type="Resource" script_class="GameDefinitionResource" format=3]'
+	var evil_ext := '[ext_resource type="Script" path="res://evil.gd" id="1"]'
+	var cases := {
+		"ext_resource split over two lines": header + '\n[ext_resource type="Script"\npath="res://evil.gd" id="1"]\n[resource]\n',
+		"ext_resource after a tab on the header line": header + "\t" + evil_ext + "\n[resource]\n",
+		"ext_resource after a carriage return": header + "\r" + evil_ext + "\r[resource]\r",
+		"ext_resource after a value": header + '\n[resource]\ngame_name = "x" ' + evil_ext + "\n",
+		"attributes in another order": header + '\n[ext_resource path="res://evil.gd" type="Script" id="1"]\n[resource]\n',
+		"extra attribute": header + '\n[ext_resource type="Script" path="res://common/Array2D.gd" id="1" uid="uid://abc"]\n[resource]\n',
+		"vertical tab between tokens": header + "\n[ext_resource\u000btype=\"Script\" path=\"res://evil.gd\" id=\"1\"]\n[resource]\n",
+		"form feed between tokens": header + "\n[ext_resource\u000ctype=\"Script\" path=\"res://evil.gd\" id=\"1\"]\n[resource]\n",
+		"tag opened on one line and closed on the next": header + '\n[\next_resource type="Script" path="res://evil.gd" id="1"]\n[resource]\n',
+		"byte order mark before the header": "﻿" + header + "\n" + evil_ext + "\n[resource]\n",
+	}
+	for description in cases:
+		var res := TresValidator.sanitize_bytes((cases[description] as String).to_utf8_buffer())
+		assert_false(res["valid"], "Should reject: %s" % description)
+
+
+func test_script_assignment_must_stand_alone_on_its_line():
+	var text := _MINIMAL_GAME % "res://common/resources/game_definition_resource.gd"
+	for bad_line in [
+		'script = ExtResource("1") script = ExtResource("2")',
+		'metadata/x = [ExtResource("1")]\nscript = SubResource("s")',
+		'script = ExtResource( "missing" )',
+		'"script" = ExtResource("1")',
+		'script/source = "extends Resource"',
+	]:
+		var res := TresValidator.validate_text(text.replace('script = ExtResource("1")', bad_line))
+		assert_false(res["valid"], "Should reject: %s" % bad_line)
+
+
+func test_rejects_tags_that_follow_a_value_on_the_same_line():
+	var text := _MINIMAL_GAME % "res://common/resources/game_definition_resource.gd"
+	for tail in [
+		' [ sub_resource type="Shader" id="s"]',
+		' [\tsub_resource type="Shader" id="s"]',
+		' [ ext_resource type="Script" path="res://evil.gd" id="9"]',
+		' [ resource ]',
+		' [node name="x"]',
+	]:
+		var res := TresValidator.validate_text(text.replace('game_name = "Minimal"', 'game_name = "Minimal"' + tail))
+		assert_false(res["valid"], "Should reject a tag after a value: %s" % tail)
+
+
+func test_tag_like_text_inside_a_string_is_allowed():
+	var text := _MINIMAL_GAME % "res://common/resources/game_definition_resource.gd"
+	var res := TresValidator.validate_text(text.replace('"Minimal"', '"Minimal [ sub_resource ] edition"'))
+	assert_true(res["valid"], res["reason"])
+
+
+func test_rejects_backslash_escapes_that_could_hide_a_word():
+	var text := _MINIMAL_GAME % "res://common/resources/game_definition_resource.gd"
+	for line in ['"scr\\ipt" = 1', 'game_name = "a\\nb"', 'x = "\\u0041"']:
+		var res := TresValidator.validate_text(text + line + "\n")
+		assert_false(res["valid"], "Should reject: %s" % line)
+	var ok := TresValidator.validate_text(text.replace('"Minimal"', '"say \\"hi\\" and a \\\\ backslash"'))
+	assert_true(ok["valid"], ok["reason"])

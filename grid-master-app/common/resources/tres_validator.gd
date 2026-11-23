@@ -1,23 +1,40 @@
 class_name TresValidator
 extends RefCounted
-## Validates raw .tres game definition bytes before passing them to ResourceLoader.load().
-## Ensures only expected resource types and allowlisted scripts are referenced.
+## Checks the text of a .tres file before it is given to ResourceLoader.load().
+##
+## ResourceLoader runs script code embedded in a resource file, so a .tres from
+## an unknown author can't be loaded as it is. This validator only lets through
+## files that contain the project's own data classes and nothing else.
+##
+## It is used for files a user opens from their own disk (editors, "load
+## game"). Files received over the network never go through ResourceLoader at
+## all; they use the JSON format in GameDefinitionCodec. See
+## docs/game-file-format.md.
 
-## Only these script filenames are permitted in [ext_resource type="Script" ...].
-## Bound to filename rather than exact directory path because legacy files may
-## reference either res://resources/... or res://common/... and res://editor/...
-const ALLOWED_SCRIPT_FILENAMES: Array[String] = [
-	"Array2D.gd",
-	"map_painter_res.gd",
-	"map_resource.gd",
-	"player_ui_res.gd",
-	"game_definition_resource.gd",
-	"team_ui_res.gd",
-	"unit_resource.gd",
-	"Action.gd",
-	"ConsumeProduce.gd",
-	"NoneAction.gd",
-	"attribute.gd",
+## Scripts a file may refer to, by filename, and where each one lives now.
+## Files are matched by filename because older saves point at earlier
+## locations (res://resources/...); sanitize_bytes() rewrites every reference
+## to the path given here, so only these exact scripts can ever be loaded.
+const ALLOWED_SCRIPTS: Dictionary[String, String] = {
+	"Array2D.gd": "res://common/Array2D.gd",
+	"map_painter_res.gd": "res://common/resources/map_editor/classes/map_painter_res.gd",
+	"map_resource.gd": "res://common/resources/map_editor/classes/map_resource.gd",
+	"player_ui_res.gd": "res://editor/editors/game_editor/player_ui_res.gd",
+	"game_definition_resource.gd": "res://common/resources/game_definition_resource.gd",
+	"team_ui_res.gd": "res://editor/editors/game_editor/team_ui_res.gd",
+	"unit_resource.gd": "res://common/resources/unit_editor/units/unit_resource.gd",
+	"Action.gd": "res://common/resources/unit_editor/units/Actions/Action.gd",
+	"ConsumeProduce.gd": "res://common/resources/unit_editor/units/Actions/ConsumeProduce.gd",
+	"NoneAction.gd": "res://common/resources/unit_editor/units/Actions/NoneAction.gd",
+	"attribute.gd": "res://common/resources/unit_editor/units/attribute.gd",
+}
+
+## Classes a file may have as its root: what the game, unit and map editors save.
+const ALLOWED_ROOT_CLASSES: Array[String] = [
+	"GameDefinitionResource",
+	"UnitResource",
+	"MapResource",
+	"MapPainterRes",
 ]
 
 ## Only these sub_resource types are used by GameDefinitionResource .tres files.
@@ -39,6 +56,29 @@ static func validate_bytes(file_data: PackedByteArray) -> Dictionary:
 		return _fail("File is not valid UTF-8 text (binary resources are not allowed).")
 
 	return validate_text(text)
+
+
+## Validates the file and returns its text with every script reference
+## rewritten to the script's current path:
+## {"valid": true, "reason": "", "text": "<safe to write to a file and load>"}
+## or {"valid": false, "reason": "<explanation>", "text": ""}.
+## Always load the returned text, not the original bytes.
+static func sanitize_bytes(file_data: PackedByteArray) -> Dictionary:
+	var result := validate_bytes(file_data)
+	if not result["valid"]:
+		result["text"] = ""
+		return result
+	# validate_text() has checked that every [ext_resource] sits alone on its
+	# line, is a Script and has an allowlisted filename.
+	var ext_regex := RegEx.new()
+	ext_regex.compile('^(\\s*\\[ext_resource\\s+type="Script"\\s+path=")([^"]+)(".*)$')
+	var lines := file_data.get_string_from_utf8().split("\n")
+	for i in lines.size():
+		var m := ext_regex.search(lines[i])
+		if m != null:
+			lines[i] = m.get_string(1) + ALLOWED_SCRIPTS[m.get_string(2).get_file()] + m.get_string(3)
+	result["text"] = "\n".join(lines)
+	return result
 
 
 static func validate_text(text: String) -> Dictionary:
@@ -67,15 +107,28 @@ static func validate_text(text: String) -> Dictionary:
 	constructor_regex.compile("(?<![A-Za-z0-9_])(Object|Resource)(?![A-Za-z0-9_])")
 	if constructor_regex.search(code) != null:
 		return _fail("Inline Object() and Resource() expressions are not allowed.")
+	# Godot accepts a [tag] anywhere a value has ended, also in the middle of
+	# a line and with spaces after the bracket. Count every tag it could see;
+	# the line checks below must account for each one (see the end).
+	var tag_regex := RegEx.new()
+	tag_regex.compile("\\[\\s*(gd_resource|ext_resource|sub_resource|resource|node|connection|editable)(?![A-Za-z0-9_])")
+	var tags_in_file := tag_regex.search_all(code).size()
+	var tags_checked := 0
 
-	# 3. Reject unsupported types, uid attributes, and escape sequences.
+	# Godot writes only two escapes into strings: an escaped backslash and an
+	# escaped quote. Its parser turns a backslash before any other character
+	# into that character, which would let a word that the checks below look
+	# for be spelled so they don't see it. Reject every other backslash.
+	if text.replace("\\\\", "").replace("\\\"", "").contains("\\"):
+		return _fail("Backslash escapes other than an escaped backslash or quote are not supported.")
+
+	# 3. Reject unsupported types and uid attributes.
 	var forbidden_patterns := [
 		["\\bGDScript\\b", "GDScript type reference is not allowed."],
 		["script/source", "Inline script/source is not allowed."],
 		["\\b_static_init\\b", "_static_init is not allowed."],
 		["\\buid\\s*=", "uid= attributes are not supported."],
 		["\\buid://", "uid:// URIs are not supported."],
-		["\\\\[uxUX][0-9a-fA-F]", "Hex/Unicode escape sequences are not supported."],
 	]
 	for entry in forbidden_patterns:
 		var regex := RegEx.new()
@@ -88,7 +141,7 @@ static func validate_text(text: String) -> Dictionary:
 	var allowed_ext_ids: Dictionary = {}
 
 	var gd_regex := RegEx.new()
-	gd_regex.compile('^\\[gd_resource\\s+type="Resource"\\s+script_class="GameDefinitionResource"(?:\\s+load_steps=\\d+)?\\s+format=3\\s*\\]$')
+	gd_regex.compile('^\\[gd_resource\\s+type="Resource"\\s+script_class="(%s)"(?:\\s+load_steps=\\d+)?\\s+format=3\\s*\\]$' % "|".join(ALLOWED_ROOT_CLASSES))
 
 	var ext_regex := RegEx.new()
 	ext_regex.compile('^\\[ext_resource\\s+type="([^"]+)"\\s+path="([^"]+)"\\s+id="([A-Za-z0-9_]+)"\\s*\\]$')
@@ -141,6 +194,7 @@ static func validate_text(text: String) -> Dictionary:
 				pass
 			else:
 				return _fail("Unknown section header: %s" % line)
+			tags_checked += 1
 			continue
 
 		if inline_section_tag_regex.search(line) != null:
@@ -157,6 +211,8 @@ static func validate_text(text: String) -> Dictionary:
 
 	if not seen_gd_resource:
 		return _fail("Missing [gd_resource] header.")
+	if tags_checked != tags_in_file:
+		return _fail("Section header tags must start their own line.")
 
 	return {"valid": true, "reason": ""}
 
@@ -167,7 +223,7 @@ static func _is_allowed_script_path(path: String) -> bool:
 	if path.contains("..") or path.contains("\\") or path.find("//", 6) != -1:
 		return false
 	var filename := path.get_file()
-	return ALLOWED_SCRIPT_FILENAMES.has(filename)
+	return ALLOWED_SCRIPTS.has(filename)
 
 
 # Replaces each "..." string (Godot's escape rules: a backslash escapes the next
