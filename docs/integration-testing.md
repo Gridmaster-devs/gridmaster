@@ -32,10 +32,12 @@ This runs headless: it uploads a game (default `grid-master-app/Production test.
 
 ### Notes
 
-- **Port:** the server listens on port 443 by default, which is what the Docker image and Azure expect. On Linux, including WSL, ports below 1024 need root, so the script uses port 8082. To run the server by hand, pass `-- --port=8082` after the scene path, or set `GRIDMASTER_PORT`.
-- **Network access:** the script makes the server listen on `127.0.0.1` only. The server accepts game uploads from anyone without authentication, and a game file can contain code, so don't expose it on a network you don't trust. To test from another device, set `GRIDMASTER_BIND=0.0.0.0` (or pass `-- --bind=0.0.0.0` when running the server by hand).
-- **Old game files:** `game.tres`, `orcs_humans_elves.tres` and `game_cats_dogs*.tres` were saved before units had IDs, and the server rejects them. Re-saving them in the editor doesn't add the IDs, so use `Production test.tres` or a game made in the current editor.
-- **File size:** uploads and game file downloads are limited to 10 MB, the WebSocket buffer size. `game editor test.tres` is 25 MB and doesn't fit.
+- **Port:** the server listens on port 443 unless told otherwise. On Linux, including WSL, ports below 1024 need root, so the script uses port 8082. To run the server by hand, pass `-- --port=8082` after the scene path, or set `GRIDMASTER_PORT`. The Docker image runs the server as a non-root user on port 8080 (`GRIDMASTER_PORT=8080` in `server.Dockerfile`); compose maps it to 8082 and the Azure ingress forwards to it.
+- **Network access and the upload password:** the script makes the server listen on `127.0.0.1` only, and a server that only listens on this machine accepts uploads without a password. A server that is reachable from the network (`GRIDMASTER_BIND=0.0.0.0`, the Docker image, Azure) only accepts an upload that carries its upload token. Set it with the `GRIDMASTER_UPLOAD_TOKEN` environment variable (16 to 256 characters). If it isn't set, the server makes up a token at start and prints it to its console output (`Upload token for this run: ...`; in Azure that is the container's log stream). A wrong password closes that connection. In the client, type it into the "Upload password" field before clicking **Upload New Game**. The smoke client reads the same environment variable.
+- **One connection per team:** the server gives a team to the first client that picks it and ignores later requests for the same team until that client disconnects.
+- **Game file format on the network:** the client converts the selected `.tres` to a JSON game file before uploading, and the server and joining clients only read that JSON format. See [game-file-format.md](game-file-format.md).
+- **Old game files:** `game.tres`, `orcs_humans_elves.tres` and `game_cats_dogs*.tres` were saved before units had IDs. They upload and play; unit types get IDs in file order. `test.tres` and `game editor test.tres` have no painted map and can't be played.
+- **File size:** an encoded game can be at most 9 MB (the WebSocket buffers are 10 MB). The JSON file is about a third of the size of the `.tres`.
 
 ## Docker compose
 
@@ -56,6 +58,8 @@ Then simply run
 Which will run the default compose file `compose.yaml`.
 
 Now when you pop `localhost:8080` in your browser, you'll be able to access the nginx web server that serves the game editor, and you'll find the game executioner at `localhost:8081`. The game server is at `ws://127.0.0.1:8082`, the second entry in the client's server browser.
+
+Uploading a game to the compose server needs its upload password. Either start compose with `GRIDMASTER_UPLOAD_TOKEN=<at least 16 characters> docker compose up`, or read the generated one from `docker compose logs server` (`Upload token for this run: ...`).
 
 ### Troubleshooting
 
