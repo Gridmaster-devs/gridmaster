@@ -1,7 +1,7 @@
 extends GutTest
 
 const GAME_MASTER_SCENE = preload("res://executioner/main/game_master/GameMaster.tscn")
-const GAME = preload("res://Production test.tres")
+const GAME = preload("res://test_games/Production test.tres")
 
 class SpawnMultiplayer extends MultiplayerAPIExtension:
 	var peer := OfflineMultiplayerPeer.new()
@@ -347,7 +347,7 @@ func DEBUG_click(position: Vector2) -> void:
 func DEBUG_prepare_network_game() -> Dictionary:
 	Global.game_type = Global.GameType.MULTIPLAYER
 	Networking._server_endpoint = "ws://127.0.0.1:8082"
-	game_master._on_game_file_received(FileAccess.get_file_as_bytes("res://Production test.tres"), 1)
+	game_master._on_game_file_received(FileAccess.get_file_as_bytes("res://test_games/Production test.tres"), 1)
 	var units: Array[Dictionary] = []
 	for unit: Unit in game_master.data_manager.get_units().values():
 		units.append({

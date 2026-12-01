@@ -1,7 +1,7 @@
 extends GutTest
 
 const Server = preload("res://server/server.gd")
-const GAME = preload("res://Production test.tres")
+const GAME = preload("res://test_games/Production test.tres")
 
 var server: Node
 var state: ServerState

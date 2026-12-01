@@ -28,7 +28,7 @@ Ctrl-C stops the server and all clients. Use `--clients N` for a different numbe
 
 > ./local-multiplayer.sh --smoke [path/to/game.tres]
 
-This runs headless: it uploads a game (default `grid-master-app/Production test.tres`), joins two players to different teams, plays one turn, and exits 0 on success. With the default loopback binding, it also checks that both clients observe the same spawn before the turn advances and report the same server turn duration.
+This runs headless: it uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players to different teams, plays one turn, and exits 0 on success. With the default loopback binding, it also checks that both clients observe the same spawn before the turn advances and report the same server turn duration.
 
 ### Developer console
 
@@ -74,7 +74,7 @@ Stable error codes are `unavailable`, `empty_command`, `unknown_command`, `inval
 
 - Source runs use port 8082. Server exports use port 443 for Docker and Azure. Override the port with `-- --port=N` after the scene path or set `GRIDMASTER_PORT`.
 - Source runs bind to `127.0.0.1`. The server accepts game uploads from anyone without authentication, and a game file can contain code, so don't expose it on a network you don't trust. To test from another device, set `GRIDMASTER_BIND=0.0.0.0` or pass `-- --bind=0.0.0.0` when running the server by hand.
-- **Old game files:** `game.tres`, `orcs_humans_elves.tres` and `game_cats_dogs*.tres` were saved before units had IDs, and the server rejects them. Re-saving them in the editor doesn't add the IDs, so use `Production test.tres` or a game made in the current editor.
+- **Old game files:** `game.tres`, `orcs_humans_elves.tres` and `game_cats_dogs*.tres` were saved before units had IDs, and the server rejects them. Re-saving them in the editor doesn't add the IDs, so use `test_games/Production test.tres` or a game made in the current editor.
 - **File size:** uploads and game file downloads are limited to 10 MB, the WebSocket buffer size. `game editor test.tres` is 25 MB and doesn't fit.
 
 ## Docker compose
