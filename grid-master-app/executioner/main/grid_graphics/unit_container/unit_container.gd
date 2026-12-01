@@ -7,6 +7,7 @@ extends Sprite2D
 # again, use a more sophisticated method according to the normalized data model
 #var unit: Unit
 @onready var unit_id_label : RichTextLabel = $UnitIDLabel
+@onready var _producing_label : Label = $ProducingLabel
 
 func getScreenPosition() -> Vector2i:
 	return position
@@ -34,6 +35,8 @@ func initSprite(unit: Unit):
 	set_instance_shader_parameter("team_color", unit.team.color)
 	if (GameArgs.no_unit_numbers == false):
 		unit_id_label.text = String.num_int64(unit.unit_id)
+	# Units that are producing another unit are marked on the map
+	_producing_label.visible = unit.current_action is ProductionAction
 
 
 func update_screen_position(pos: Vector2i): 

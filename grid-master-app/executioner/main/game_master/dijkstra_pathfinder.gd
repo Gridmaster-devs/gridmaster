@@ -159,6 +159,9 @@ func tiles_from_position(start_position : Vector2i, movement_available : int, un
 				
 			for index : int in neighbors:
 				neighbor_node = _djikstra_grid[index]
+				# Impassable terrain can't be entered or moved through
+				if neighbor_node.movement < 0:
+					continue
 				neighbor_node.update_movement_req(current_node)
 				
 				if (neighbor_node.enqueued == false):

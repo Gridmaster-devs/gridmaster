@@ -117,12 +117,12 @@ func test_resource_messages_are_combined_per_unit_type():
 		add_unit("Wood", 2, "Gold", 4)
 	watch_signals(MessageDispatcher)
 	game_manager.process_resources()
-	assert_signal_emit_count(MessageDispatcher, "message_broadcast", 1)
-	assert_signal_emitted_with_parameters(MessageDispatcher, "message_broadcast", ["[Player 1] Test unit x3: consumed 4 Wood, produced 8 Gold, 1 lacked Wood."])
+	assert_signal_emit_count(MessageDispatcher, "player_message_broadcast", 1)
+	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [player_id, "Test unit x3: consumed 4 Wood, produced 8 Gold, 1 lacked Wood."])
 
 #Test that units without resource actions don't get a message
 func test_no_resource_message_without_resource_actions():
 	add_unit(ConsumeProduce.NO_RESOURCE, 0, ConsumeProduce.NO_RESOURCE, 0)
 	watch_signals(MessageDispatcher)
 	game_manager.process_resources()
-	assert_signal_not_emitted(MessageDispatcher, "message_broadcast")
+	assert_signal_not_emitted(MessageDispatcher, "player_message_broadcast")

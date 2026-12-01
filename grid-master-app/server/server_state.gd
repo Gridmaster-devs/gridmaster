@@ -28,8 +28,9 @@ var eliminated_players: Array[int] = []
 var game_over: bool = false
 var winner_player_id: int = -1
 
-# FIFO queue for turn messages
-var _message_queue: Array[String] = []
+# FIFO queue for turn messages. Each entry is {"player_id": int, "message": String},
+# player_id is -1 for messages every player sees.
+var _message_queue: Array[Dictionary] = []
 
 func _init(game_definition: GameDefinitionResource) -> void:
 	self.game_definition_resource = game_definition
@@ -148,11 +149,31 @@ func end_team_turn(team_id: int) -> void:
 func clear_turns() -> void:
 	teams_ended_turn.clear()
 
-func get_message_queue() -> Array[String]:
-	return _message_queue
+## Returns the messages the player sees: the ones for every player and the ones only for them.
+## Without a player, only the messages for every player.
+func get_message_queue(player_id: int = -1) -> Array[String]:
+	var messages: Array[String] = []
+	for entry in _message_queue:
+		if entry["player_id"] < 0 or entry["player_id"] == player_id:
+			messages.append(entry["message"])
+	return messages
 
-func push_message(message: String) -> void:
-	_message_queue.push_back(message)
+## Adds a message to the queue. With a player, only that player sees it.
+func push_message(message: String, player_id: int = -1) -> void:
+	_message_queue.push_back({"player_id": player_id, "message": message})
+
+## Ends the game if a player has produced a unit that wins the game.
+## Called after productions, which happen after process_eliminations_and_victory.
+func process_production_victory() -> void:
+	if game_over:
+		return
+	var winner: int = data_manager.get_production_winner_id()
+	if winner < 0:
+		return
+	game_over = true
+	winner_player_id = winner
+	var winner_player: Player = data_manager.get_players()[winner]
+	push_message("%s wins!" % winner_player.player_name)
 
 func clear_message_queue() -> void:
 	_message_queue.clear()

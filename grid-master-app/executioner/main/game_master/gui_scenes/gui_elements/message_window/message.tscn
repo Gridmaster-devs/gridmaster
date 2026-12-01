@@ -9,5 +9,4 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 theme = ExtResource("1_d5dey")
-theme_override_font_sizes/font_size = 14
 autowrap_mode = 3

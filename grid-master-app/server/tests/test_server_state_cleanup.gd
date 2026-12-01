@@ -95,6 +95,7 @@ func DEBUG_assert_cleanup_and_snapshot(hit_points: Array[int]) -> void:
 				"hp": hit_points[index],
 				"player_id": player.player_id,
 				"type_id": unit_type.type_id,
+				"producing": false,
 			})
 	var units: Array[Unit] = manager.get_units().values()
 	manager.remove_dead_units(units)
@@ -104,6 +105,6 @@ func DEBUG_assert_cleanup_and_snapshot(hit_points: Array[int]) -> void:
 		assert_same(manager.get_unit_by_id(unit.getId()), unit)
 	for unit_id: int in removed_ids:
 		assert_false(manager.get_units().has(unit_id))
-	var snapshot: Dictionary = server_node._create_state_update_dict()
+	var snapshot: Dictionary = server_node._create_state_update_dict(1)
 	assert_eq_deep(snapshot["units"], expected_snapshot)
 	assert_eq(snapshot["turn_number"], 0, "Cleanup must not advance the turn")

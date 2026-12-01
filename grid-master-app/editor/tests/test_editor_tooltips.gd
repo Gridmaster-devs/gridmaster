@@ -246,7 +246,7 @@ func test_registry_and_warning_set() -> void:
 				assert_false(status in tip)
 			if EditorTooltips.has_warning(context, key):
 				warnings += 1
-	assert_eq(count, 91)
+	assert_eq(count, 93)
 	assert_eq(warnings, 14)
 	assert_eq(EditorTooltips.WARNING_TEXT, "This feature is not fully implemented yet.")
 	assert_eq(EditorTooltips.get_tooltip("unit", "health"), "How much damage the unit can take before being destroyed.")

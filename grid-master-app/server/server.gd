@@ -113,6 +113,7 @@ func _ready():
 	# Connect message dispatcher to local callback that collects all
 	# event messages that are sent to all players when the turn ends.
 	MessageDispatcher.message_broadcast.connect(_on_message_broadcast)
+	MessageDispatcher.player_message_broadcast.connect(_on_player_message_broadcast)
 	start_server()
 
 func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void:
@@ -167,6 +168,10 @@ func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void
 func _on_message_broadcast(message: String) -> void:
 	server_state.push_message(message)
 
+# Messages that only one player should see, e.g. about their global resources
+func _on_player_message_broadcast(player_id: int, message: String) -> void:
+	server_state.push_message(message, player_id)
+
 # TODO: In order to continue an existing game, we can just set the clients
 #		to load the game file and then send the saved game state, which
 #		will be most likely the easiest way to implement this feature.
@@ -192,7 +197,7 @@ func _on_game_file_requested(peer_id: int, team_id: int):
 		return
 	GML.log("Sending game file to peer %d (%d bytes)" % [peer_id, file_data.size()], GML.LogLevel.INFO)
 	Networking.receive_game_file.rpc_id(peer_id, file_data, team_id)
-	Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict())
+	Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict(peer_id))
 
 func _on_teams_requested(peer_id: int):
 	GML.log("Peer %d requested teams list" % peer_id, GML.LogLevel.INFO)
@@ -218,11 +223,12 @@ func _on_game_state_requested(peer_id: int) -> void:
 		GML.log("Player requested game state which doesn't exist on server. Check whether initialization of the server failed.", GML.LogLevel.FATAL)
 		exit(EXIT_FAILURE)
 	else:
-		Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict())
+		Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict(peer_id))
 
 # Returns the dictionary that is used to update
 # the game state within the client side.
-func _create_state_update_dict() -> Dictionary:
+# Global resources and messages are player specific, so the peer only gets its own player's.
+func _create_state_update_dict(peer_id: int) -> Dictionary:
 	var units_state = []
 	for unit in server_state.data_manager.get_units().values():
 		units_state.append({
@@ -230,14 +236,16 @@ func _create_state_update_dict() -> Dictionary:
 			"position": unit.grid_position,
 			"hp": unit.hp,
 			"player_id": unit.player.player_id,
-			"type_id": unit.type.type_id
+			"type_id": unit.type.type_id,
+			"producing": unit.current_action is ProductionAction
 		})
+	var player_id: int = server_state.get_peer_player_id(peer_id)
 	var resources_state = {}
-	for player_id in server_state.data_manager.get_players().keys():
+	if player_id >= 0:
 		resources_state[player_id] = server_state.data_manager.get_player_resources(player_id)
 	return {
 		"turn_number": server_state.data_manager.get_turn_number(),
-		"message_queue": server_state.get_message_queue(),
+		"message_queue": server_state.get_message_queue(player_id),
 		"eliminated_players": server_state.eliminated_players.duplicate(),
 		"game_over": server_state.game_over,
 		"winner_player_id": server_state.winner_player_id,
@@ -326,6 +334,8 @@ func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 	# Moves are paid for before anything moves. See GameDataManager.charge_move_costs for the rules.
 	for refused_unit in server_state.data_manager.charge_move_costs():
 		GML.log("Refused move of unit %d (player %d): %s" % [refused_unit.getId(), refused_unit.get_player_id(), GameDataManager.move_refused_message(refused_unit)], GML.LogLevel.INFO)
+	for refused_unit in server_state.data_manager.charge_production_costs():
+		GML.log("Refused production of unit %d (player %d)." % [refused_unit.getId(), refused_unit.get_player_id()], GML.LogLevel.INFO)
 
 	## Finally execute all the actions
 	var unit_array = server_state.data_manager.get_units().values()
@@ -357,6 +367,9 @@ func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 		if unit.current_action is ProductionAction:
 			(unit.current_action as ProductionAction).handle_turn()
 
+	# Producing a unit that wins the game ends it
+	server_state.process_production_victory()
+
 	## Clear turn related information and increment the turn number
 	# Clear actions
 	for unit : Unit in unit_array:
@@ -370,8 +383,9 @@ func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 
 	GML.log("Turn completed. Server state has %d units." % server_state.data_manager.get_units().values().size(), GML.LogLevel.INFO)
 
-	# Send the state update dict to all the clients.
-	Networking.end_turn.rpc(_create_state_update_dict())
+	# Send the state update dict to all the clients, each gets its own player's resources and messages.
+	for client_peer_id in server_state.clients.keys():
+		Networking.end_turn.rpc_id(client_peer_id, _create_state_update_dict(client_peer_id))
 
 	# Clear the action message queue
 	server_state.clear_message_queue()

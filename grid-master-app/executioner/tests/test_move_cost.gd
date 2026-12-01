@@ -281,4 +281,4 @@ func test_paid_move_costs_are_combined_in_one_message():
 		add_moving_unit(create_move_cost("Gold", 2, MoveCost.Mode.CONSUME), Vector2i(i, 0))
 	watch_signals(MessageDispatcher)
 	game_manager.charge_move_costs()
-	assert_signal_emitted_with_parameters(MessageDispatcher, "message_broadcast", ["[Player 1] Test unit x2: paid 4 Gold to move."])
+	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [player_id, "Test unit x2: paid 4 Gold to move."])

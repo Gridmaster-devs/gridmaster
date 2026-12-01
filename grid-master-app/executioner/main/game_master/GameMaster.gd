@@ -55,6 +55,7 @@ const GAME_OVER_POPUP_SCENE := preload("res://executioner/main/game_master/gui_s
 func _ready() -> void:
 	units_changed.connect(grid_graphics._unitsChanged)
 	units_changed.connect(_update_resources_gui)
+	MessageDispatcher.player_message_broadcast.connect(_on_player_message)
 	_click_tracker.clicked.connect(_clicked)
 	_custom_graphics = grid_graphics.get_custom_graphics()
 	ftm.resource_uploaded.connect(local_init_game)
@@ -153,11 +154,10 @@ func process_end_turn_local_builder() -> GameState:
 	# Have to mount new game state here because actions rely on it right now
 	data_manager.replace_game_state(new_game_state)
 
-	# Moves are paid for before anything moves, the same as on the server.
-	# See GameDataManager.charge_move_costs for the rules.
-	for refused_unit in data_manager.charge_move_costs():
-		if refused_unit.get_player_id() == data_manager.get_client_player_id():
-			MessageDispatcher.broadcast_message(GameDataManager.move_refused_message(refused_unit))
+	# Moves and new productions are paid for before anything moves, the same as on the server.
+	# See GameDataManager.charge_move_costs and charge_production_costs for the rules.
+	data_manager.charge_move_costs()
+	data_manager.charge_production_costs()
 
 	var unit_array = new_game_state._units.values()
 	var sort_func : Callable = GameArgs.args.get(GameArgs.ArgType.UNIT_INITIATIVE_FUNC)
@@ -416,7 +416,10 @@ func _check_for_victory() -> void:
 		return
 	var players := data_manager.get_players()
 	var units := data_manager.get_units()
-	var winner_id := GameElimination.get_winner_player_id(players, units, _eliminated_players)
+	# Producing a unit that wins the game wins before anything else
+	var winner_id := data_manager.get_production_winner_id()
+	if winner_id < 0:
+		winner_id = GameElimination.get_winner_player_id(players, units, _eliminated_players)
 	if winner_id < 0:
 		if GameElimination.get_players_with_key_units(players, units, _eliminated_players).is_empty():
 			_end_game("Draw!")
@@ -496,7 +499,8 @@ func _apply_state_update(state_update: Dictionary) -> void:
 				# TODO: This isn't the most robust solution. Rethink how actions that carry over turns are handled in the future.
 				if unit.current_action is ProductionAction:
 					unit.current_action.remaining_turns -= 1
-					if unit.current_action.remaining_turns == 0:
+					# The server drops productions the player couldn't pay for
+					if unit.current_action.remaining_turns == 0 or not u_state.get("producing", true):
 						unit.current_action = null
 				else:
 					unit.current_action = null
@@ -650,19 +654,28 @@ func _handle_event_team_select(event : StateMachineEvent):
 func _handle_event_default_in_game(event : StateMachineEvent):
 	if event is GridTileClickedEvent:
 		if event.mouse_button == MOUSE_BUTTON_LEFT: # User left clicked on the grid
-			if event.grid_pos == Vector2i(-1, -1): return # The user clicked outside the map
-			
-			var unit = data_manager.get_unit_by_position_nullable(event.grid_pos)
-			
-			if (unit == null or moved_unit == unit):
-				if _unit_information_popup != null: 
-					_unit_information_popup.remove_from_tree()
+			# Clicking outside the map deselects the unit
+			if event.grid_pos == Vector2i(-1, -1):
+				_close_unit_information_popup()
 				moved_unit = null
-				return 
-			
-			
-			# The unit doesn't belong to the current player
-			if unit.get_player_id() != data_manager.get_client_attributes().client_player_id: return
+				return
+
+			var unit = data_manager.get_unit_by_position_nullable(event.grid_pos)
+			# Units hidden by the fog of war can't be clicked
+			if unit != null and not data_manager.get_visible_units().has(unit):
+				unit = null
+
+			if (unit == null or moved_unit == unit):
+				_close_unit_information_popup()
+				moved_unit = null
+				return
+
+
+			# Other players' units only show their information, they can't be given orders
+			if unit.get_player_id() != data_manager.get_client_attributes().client_player_id:
+				moved_unit = null
+				_show_unit_information(unit)
+				return
 			
 			# The user clicked on a tile in the map limits and there is a unit on the tile
 			
@@ -674,13 +687,7 @@ func _handle_event_default_in_game(event : StateMachineEvent):
 				moved_unit.current_action = null # clear the current action
 				_custom_graphics.clear_id(moved_unit.getId())
 			
-			#TEMPORARY#
-			if _unit_information_popup != null: 
-				_unit_information_popup.remove_from_tree()
-			_unit_information_popup = preload("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/unit_information_popup.tscn").instantiate()
-			_unit_information_popup.add_to_tree()
-			_unit_information_popup.set_unit_info(unit, data_manager)
-			#TEMPORARY#
+			_show_unit_information(unit)
 			
 			if moved_unit.current_action != null and not moved_unit.current_action.is_interruptible():
 				return
@@ -691,14 +698,17 @@ func _handle_event_default_in_game(event : StateMachineEvent):
 				return
 
 			current_possible_tiles = _pathfinder.tiles_from_position(unit.getPosition(), unit.get_move_speed(), unit)
+			# A unit that can't move anywhere (e.g. a production unit with no speed) only shows its information
+			if current_possible_tiles.is_empty():
+				moved_unit = null
+				return
 			movement_left = moved_unit.get_move_speed()
-			
+
 			_custom_graphics.draw_movement_tiles(current_possible_tiles, unit.getId())
 			ui_state = UIState.UNIT_MOVE
-		
+
 		elif event.mouse_button == MOUSE_BUTTON_RIGHT:
-			if _unit_information_popup != null:
-				_unit_information_popup.remove_from_tree()
+			_close_unit_information_popup()
 	
 	elif event is ButtonPressedEvent:
 		if event.button_type == ButtonPressedEvent.ButtonType.END_TURN:
@@ -718,7 +728,11 @@ func _handle_event_unit_move(event : StateMachineEvent) -> void:
 		# Left click cancels moving a unit if the user clicks outside
 		# the possible tiles
 		elif event.mouse_button == MOUSE_BUTTON_LEFT:
-			
+			# Clicking outside the map or on the unit itself deselects it
+			if event.grid_pos == Vector2i(-1, -1) or event.grid_pos == moved_unit.getPosition():
+				_exit_unit_move()
+				return
+
 			# If the user clicks on the latest waypoint, accept the movement command
 			if (!movement_waypoints.is_empty() and movement_waypoints.back() == event.grid_pos):
 				moved_unit.current_action = MoveAction.new(current_path, data_manager.get_client_attributes().client_player_id, moved_unit, data_manager)
@@ -788,8 +802,7 @@ func _handle_event_unit_move(event : StateMachineEvent) -> void:
 
 
 func _exit_unit_move() -> void:
-	#TODO: 
-	_unit_information_popup.remove_from_tree()
+	_close_unit_information_popup()
 	_custom_graphics.clear_id(moved_unit.getId())
 	
 	# If the movement action was confirmed, draw the small path for the unit
@@ -816,6 +829,40 @@ func switch_gui_scene(new_scene : PackedScene, args : Variant):
 	self.add_child(gui_scene)
 	gui_scene.initialize(args)
 	_update_resources_gui()
+
+
+## Opens the information popup of the unit, replacing the one that is open
+func _show_unit_information(unit: Unit) -> void:
+	_close_unit_information_popup()
+	_unit_information_popup = preload("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/unit_information_popup.tscn").instantiate()
+	_unit_information_popup.add_to_tree()
+	_unit_information_popup.set_unit_info(unit, data_manager)
+	_unit_information_popup.production_selected.connect(_on_production_selected)
+
+
+## Closes the information popup of the selected unit if it is open
+func _close_unit_information_popup() -> void:
+	if _unit_information_popup != null and is_instance_valid(_unit_information_popup) and not _unit_information_popup.is_queued_for_deletion():
+		_unit_information_popup.remove_from_tree()
+	_unit_information_popup = null
+
+
+## Choosing what to produce ends the unit's selection, so the next click doesn't give it a move instead.
+## The units are redrawn so the unit shows that it is producing.
+func _on_production_selected() -> void:
+	if ui_state == UIState.UNIT_MOVE and moved_unit != null:
+		_exit_unit_move()
+	else:
+		_close_unit_information_popup()
+		moved_unit = null
+	units_changed.emit()
+
+
+## Shows messages that only one player should see (see MessageDispatcher.send_player_message)
+## if the player is the client player
+func _on_player_message(player_id: int, message: String) -> void:
+	if data_manager != null and player_id == data_manager.get_client_player_id():
+		MessageDispatcher.broadcast_message(message)
 
 
 ## Shows the client player's global resources in the in-game toolbar

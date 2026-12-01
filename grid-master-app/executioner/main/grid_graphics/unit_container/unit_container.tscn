@@ -1,7 +1,23 @@
-[gd_scene load_steps=4 format=3 uid="uid://wxkoyi4rp2lg"]
+[gd_scene load_steps=6 format=3 uid="uid://wxkoyi4rp2lg"]
 
 [ext_resource type="Shader" uid="uid://g454f0etm386" path="res://executioner/main/grid_graphics/unit_container/unit_container.gdshader" id="1_8vfp4"]
 [ext_resource type="Script" uid="uid://cxeh0ds46m807" path="res://executioner/main/grid_graphics/unit_container/unit_container.gd" id="2_o18l5"]
+
+[ext_resource type="FontFile" path="res://executioner/media/fonts/rajdhani/Rajdhani-Bold.ttf" id="3_bold"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_producing"]
+content_margin_left = 4.0
+content_margin_right = 4.0
+bg_color = Color(0.2, 0.45, 0.9, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.5)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_8vfp4"]
 shader = ExtResource("1_8vfp4")
@@ -23,5 +39,20 @@ theme_override_colors/default_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 7
 autowrap_mode = 1
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ProducingLabel" type="Label" parent="."]
+visible = false
+offset_left = -30.0
+offset_top = 14.0
+offset_right = 30.0
+offset_bottom = 30.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_fonts/font = ExtResource("3_bold")
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_producing")
+text = "Producing"
 horizontal_alignment = 1
 vertical_alignment = 1

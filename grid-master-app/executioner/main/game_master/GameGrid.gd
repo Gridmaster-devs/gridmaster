@@ -56,7 +56,11 @@ func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 			if strategic_tile_types.has(id):
 				continue
 			var grid_tile : TileType = TileType.new()
-			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, tile["movement"])
+			# Entering a tile costs at least one movement point. Maps made with older editors can have 0,
+			# which made moving free so units could cross the whole map whatever their speed.
+			# A cost below 0 makes the terrain impassable.
+			var movement : int = int(tile["movement"])
+			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, TileType.IMPASSABLE if movement < 0 else max(1, movement))
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.HIDING, tile["hiding"])
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION, tile["protection"])
 			grid_tile.type_id = id

@@ -20,6 +20,9 @@ enum PanelType {FIELD, CHECKBOX, DROPDOWN, SPINBOX}
 
 var items : Array[String] = [] # Array for the dropdown menu option
 
+## The value a spinbox gets when the item is reset, e.g. for a new unit
+@export var default_number : float = 0
+
 # The label is always child 0, and the content (field, checkbox, etc) is always child 1
 func get_label():
 	# assert(has_type == true, "the panel item has not been given a type, and thus does not have any children")
@@ -42,7 +45,7 @@ func reset():
 			node.selected = 0
 		PanelType.SPINBOX:
 			var node : SpinBox = get_content() as SpinBox
-			node.value = 0
+			node.value = default_number
 
 func get_value():
 	match type:

@@ -19,18 +19,24 @@ func setup(unitID: int, game_data_manager: GameDataManager):
 	_game_data_manager = game_data_manager
 	
 	for u in _unit_options:
-		_selector.add_item(u.unit_name)
-	
+		var cost: ProductionCost = u.production_resource_cost
+		if cost != null and cost.amount > 0 and cost.cost_resource != ConsumeProduce.NO_RESOURCE:
+			_selector.add_item("%s (%d %s)" % [u.unit_name, cost.amount, cost.cost_resource])
+		else:
+			_selector.add_item(u.unit_name)
+
 	_button.text = "Produce"
 
 func _on_pressed() -> void:
-	var selected = _selector.get_item_text(_selector.selected)
-	
-	for u in _unit_options:
-		if u.unit_name == selected:
-			_producible_unit = u
-	
+	if _selector.selected < 0:
+		return
+	_producible_unit = _unit_options[_selector.selected]
+
 	if _unit.current_action == null:
+		# Only a hint for the player, the turn processing makes the real check
+		if not _game_data_manager.can_afford_production(_unit, _producible_unit):
+			MessageDispatcher.broadcast_message(GameDataManager.production_hint_message(_unit.type, _producible_unit))
+			return
 		_unit.current_action = ProductionAction.new(_unit.get_player_id(), _unit, _game_data_manager, _producible_unit)
 		production_selected.emit()
 	

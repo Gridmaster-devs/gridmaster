@@ -1,0 +1,211 @@
+extends GutTest
+
+var game_state : GameState
+var game_def: GameDefinition
+var game_manager: GameDataManager
+var player_id: int
+var other_player_id: int
+
+
+func before_each():
+	game_state = GameState.new({}, 0, 0)
+	game_def = GameDefinition.new()
+	game_manager = GameDataManager.new(game_state, game_def, ClientAttributes.new())
+	game_def.resources = ["Gold", "Wood"]
+	game_def._grid = GameGrid.new(5, 5)
+	var tile_type: TileType = TileType.debugTile()
+	game_def._grid.fillTiles(func(x: int, y: int): return GridTile.new(tile_type, Vector2i(x, y)))
+
+	var team_id: int = game_def.add_team("Team 1", Color(0, 0, 0), [])
+	player_id = game_def.add_player("Player 1", team_id, false)
+	var other_team_id: int = game_def.add_team("Team 2", Color(1, 1, 1), [])
+	other_player_id = game_def.add_player("Player 2", other_team_id, false)
+	game_manager.get_client_attributes().client_player_id = player_id
+
+
+# A unit and its production action point at each other, so the actions are cleared to let them be freed
+func after_each():
+	for unit in game_state.getUnits():
+		unit.current_action = null
+
+
+#Helper function to create a unit type that costs resources to produce
+func create_produced_type(unit_name: String, resource_name: String, amount: int, turns: int = 1) -> UnitType:
+	var unit_type: UnitType = UnitType.debugType()
+	unit_type.unit_name = unit_name
+	unit_type.production_cost = turns
+	var cost: ProductionCost = ProductionCost.new()
+	cost.cost_resource = resource_name
+	cost.amount = amount
+	unit_type.production_resource_cost = cost
+	return unit_type
+
+#Helper function to add a unit that has been ordered to produce the unit type this turn
+func add_producer(produced: UnitType, owner_id: int = -2, position: Vector2i = Vector2i(0, 0)) -> Unit:
+	if owner_id == -2:
+		owner_id = player_id
+	var producer_type: UnitType = UnitType.debugType()
+	producer_type.unit_name = "Barracks"
+	var producer: Unit = game_state.addUnit(producer_type, position, game_def.players.get(owner_id))
+	producer.current_action = ProductionAction.new(owner_id, producer, game_manager, produced)
+	return producer
+
+#Helper function to add a unit that produces resources every turn
+func add_resource_producer(owner_id: int, resource_name: String, amount: int) -> Unit:
+	var unit_type: UnitType = UnitType.debugType()
+	var cp: ConsumeProduce = ConsumeProduce.new()
+	cp.consumed_resource = ConsumeProduce.NO_RESOURCE
+	cp.produced_resource = resource_name
+	cp.produced_amount = amount
+	unit_type.consume_produce_actions.append(cp)
+	return game_state.addUnit(unit_type, Vector2i(0, 0), game_def.players.get(owner_id))
+
+
+#player specific resources
+#Test that each player's units only add to that player's resources
+func test_resources_are_kept_per_player():
+	add_resource_producer(player_id, "Gold", 2)
+	add_resource_producer(other_player_id, "Gold", 5)
+	game_manager.process_resources()
+	assert_eq(game_manager.get_player_resources(player_id)["Gold"], 2)
+	assert_eq(game_manager.get_player_resources(other_player_id)["Gold"], 5)
+
+#Test that the resource log of each player is only sent to that player
+func test_resource_messages_are_sent_to_their_player():
+	add_resource_producer(player_id, "Gold", 2)
+	add_resource_producer(other_player_id, "Gold", 5)
+	watch_signals(MessageDispatcher)
+	game_manager.process_resources()
+	assert_signal_not_emitted(MessageDispatcher, "message_broadcast")
+	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [player_id, "Test unit x1: produced 2 Gold."], 0)
+	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [other_player_id, "Test unit x1: produced 5 Gold."], 1)
+
+#Test that the game master only shows the messages of the client player
+func test_game_master_only_shows_client_player_messages():
+	var game_master: GameMaster = autofree(GameMaster.new())
+	game_master.data_manager = game_manager
+	watch_signals(MessageDispatcher)
+	game_master._on_player_message(other_player_id, "Not for you")
+	assert_signal_not_emitted(MessageDispatcher, "message_broadcast")
+	game_master._on_player_message(player_id, "For you")
+	assert_signal_emitted_with_parameters(MessageDispatcher, "message_broadcast", ["For you"])
+
+
+#production costs
+#Test that starting a production pays its cost and tells the player
+func test_production_cost_is_paid_when_production_starts():
+	game_manager.set_resource_amount(player_id, "Gold", 5)
+	var producer: Unit = add_producer(create_produced_type("Knight", "Gold", 3, 2))
+	watch_signals(MessageDispatcher)
+	assert_eq(game_manager.charge_production_costs(), [] as Array[Unit])
+	assert_eq(game_manager.get_player_resources(player_id)["Gold"], 2)
+	assert_true(producer.current_action is ProductionAction)
+	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [player_id, "Barracks started producing Knight for 3 Gold."])
+
+#Test that a production is only paid once, not again on the turns after it started
+func test_production_cost_is_paid_only_once():
+	game_manager.set_resource_amount(player_id, "Gold", 5)
+	var producer: Unit = add_producer(create_produced_type("Knight", "Gold", 3, 2))
+	game_manager.charge_production_costs()
+	(producer.current_action as ProductionAction).handle_turn()
+	game_manager.charge_production_costs()
+	assert_eq(game_manager.get_player_resources(player_id)["Gold"], 2)
+
+#Test that a production the player can't pay for is dropped and the player is told
+func test_production_refused_without_resources():
+	game_manager.set_resource_amount(player_id, "Gold", 2)
+	var producer: Unit = add_producer(create_produced_type("Knight", "Gold", 3))
+	watch_signals(MessageDispatcher)
+	assert_eq(game_manager.charge_production_costs(), [producer] as Array[Unit])
+	assert_null(producer.current_action)
+	assert_eq(game_manager.get_player_resources(player_id)["Gold"], 2)
+	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [player_id, "Barracks can't produce Knight: needs 3 Gold."])
+
+#Test that a production without a cost is free
+func test_production_without_cost_is_free():
+	var produced: UnitType = UnitType.debugType()
+	var producer: Unit = add_producer(produced)
+	assert_eq(game_manager.charge_production_costs(), [] as Array[Unit])
+	assert_true(producer.current_action is ProductionAction)
+
+#Test that the client hint counts the productions already ordered this turn
+func test_production_hint_counts_ordered_productions():
+	game_manager.set_resource_amount(player_id, "Gold", 5)
+	var knight: UnitType = create_produced_type("Knight", "Gold", 3)
+	add_producer(knight)
+	var second_producer: Unit = game_state.addUnit(UnitType.debugType(), Vector2i(1, 1), game_def.players.get(player_id))
+	assert_false(game_manager.can_afford_production(second_producer, knight))
+	game_manager.set_resource_amount(player_id, "Gold", 6)
+	assert_true(game_manager.can_afford_production(second_producer, knight))
+
+#Test that the production cost and the win setting are read from the unit resource
+func test_unit_type_reads_production_cost_and_win_setting():
+	var unit_resource: UnitResource = UnitResource.new()
+	unit_resource.set_attribute("name", "Castle")
+	for a : String in UnitType.attribute_conversion_table.keys():
+		unit_resource.set_attribute(a, 1)
+	unit_resource.set_attribute("wins_when_produced", true)
+	var cost: ProductionCost = ProductionCost.new()
+	cost.cost_resource = "Gold"
+	cost.amount = 10
+	unit_resource.save_actions([cost] as Array[Action])
+
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_true(unit_type.wins_when_produced)
+	assert_eq(unit_type.production_resource_cost.amount, 10)
+
+#Test that games made before these settings existed have free productions that don't win
+func test_old_unit_type_has_no_production_cost_and_does_not_win():
+	var unit_resource: UnitResource = UnitResource.new()
+	unit_resource.set_attribute("name", "Old unit")
+	for a : String in UnitType.attribute_conversion_table.keys():
+		unit_resource.set_attribute(a, 1)
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_false(unit_type.wins_when_produced)
+	assert_null(unit_type.production_resource_cost)
+
+
+#Test that a production set to take 0 turns (possible in older editors) takes one turn instead of never finishing
+func test_production_of_zero_turns_takes_one_turn():
+	var unit_resource: UnitResource = UnitResource.new()
+	unit_resource.set_attribute("name", "Quick unit")
+	for a : String in UnitType.attribute_conversion_table.keys():
+		unit_resource.set_attribute(a, 1)
+	unit_resource.set_attribute("production_cost", 0)
+	var quick_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_eq(quick_type.production_cost, 1)
+
+	var producer: Unit = add_producer(quick_type, player_id, Vector2i(2, 2))
+	var action: ProductionAction = producer.current_action as ProductionAction
+	action.handle_turn()
+	assert_true(action.finished)
+	assert_eq(game_state.getUnits().size(), 2)
+
+
+#winning by producing a unit
+#Test that producing a unit that wins the game makes its owner the winner and tells everyone
+func test_producing_winning_unit_wins_the_game():
+	var castle: UnitType = create_produced_type("Castle", ConsumeProduce.NO_RESOURCE, 0)
+	castle.wins_when_produced = true
+	var producer: Unit = add_producer(castle, player_id, Vector2i(2, 2))
+	watch_signals(MessageDispatcher)
+	(producer.current_action as ProductionAction).handle_turn()
+	assert_eq(game_manager.get_production_winner_id(), player_id)
+	assert_signal_emitted_with_parameters(MessageDispatcher, "message_broadcast", ["Player 1 produced Castle and wins the game!"])
+
+#Test that producing a normal unit doesn't win
+func test_producing_normal_unit_does_not_win():
+	var producer: Unit = add_producer(UnitType.debugType(), player_id, Vector2i(2, 2))
+	(producer.current_action as ProductionAction).handle_turn()
+	assert_eq(game_manager.get_production_winner_id(), -1)
+
+#Test that the first player to produce a winning unit stays the winner
+func test_first_production_winner_is_kept():
+	game_manager.declare_production_winner(other_player_id)
+	game_manager.declare_production_winner(player_id)
+	assert_eq(game_manager.get_production_winner_id(), other_player_id)
+
+#Test that the winner is kept when the game state is copied
+func test_production_winner_survives_deep_copy():
+	game_manager.declare_production_winner(player_id)
+	assert_eq(game_state.deep_copy().get_production_winner_id(), player_id)

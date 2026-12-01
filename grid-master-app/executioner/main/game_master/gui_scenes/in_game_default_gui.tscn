@@ -1,9 +1,10 @@
-[gd_scene load_steps=6 format=3 uid="uid://crctrtjg6y7vu"]
+[gd_scene load_steps=7 format=3 uid="uid://crctrtjg6y7vu"]
 
 [ext_resource type="Script" uid="uid://bn1llmqgxwm5i" path="res://executioner/main/game_master/gui_scenes/in_game_default_gui.gd" id="1_fu532"]
 [ext_resource type="PackedScene" uid="uid://b4s8ownwps16v" path="res://common/gui_elements/gui_button.tscn" id="2_arvn5"]
 [ext_resource type="PackedScene" uid="uid://cc3il70fx6jf8" path="res://executioner/main/game_master/gui_scenes/gui_elements/message_window/message_window.tscn" id="3_5vj1k"]
 [ext_resource type="FontFile" path="res://executioner/media/fonts/rajdhani/Rajdhani-Bold.ttf" id="4_bold"]
+[ext_resource type="Theme" path="res://executioner/main/game_master/gui_scenes/game_ui_theme.tres" id="5_theme"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_topbar"]
 content_margin_left = 20.0
@@ -54,15 +55,20 @@ theme_override_constants/separation = 12
 anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
-offset_left = -199.0
-offset_top = -104.0
-offset_right = 0.0
-offset_bottom = 0.0
+offset_left = -304.0
+offset_top = -96.0
+offset_right = -24.0
+offset_bottom = -24.0
 grow_horizontal = 0
 grow_vertical = 0
-theme_override_font_sizes/font_size = 32
+mouse_default_cursor_shape = 2
+theme = ExtResource("5_theme")
+theme_type_variation = &"PrimaryButton"
+theme_override_font_sizes/font_size = 30
 text = "End turn"
 
 [node name="MessageWindow" parent="." instance=ExtResource("3_5vj1k")]
-offset_top = -274.0
-offset_right = 524.0
+offset_left = 16.0
+offset_top = -296.0
+offset_right = 496.0
+offset_bottom = -16.0

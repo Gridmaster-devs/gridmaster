@@ -170,6 +170,7 @@ layout_mode = 2
 attribute_name = "production_cost"
 text = "Production cost (self)"
 type = 3
+default_number = 1.0
 
 [node name="Label" type="Label" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production cost (self)"]
 layout_mode = 2
@@ -178,6 +179,8 @@ text = "Production cost (self)"
 
 [node name="SpinBox" type="SpinBox" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production cost (self)"]
 layout_mode = 2
+min_value = 1.0
+value = 1.0
 size_flags_horizontal = 3
 
 [node name="Production unit" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production" instance=ExtResource("3_ad1yx")]
@@ -192,6 +195,21 @@ size_flags_horizontal = 3
 text = "Production unit"
 
 [node name="CheckBox" type="CheckBox" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production unit"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Wins when produced" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production" instance=ExtResource("3_ad1yx")]
+layout_mode = 2
+attribute_name = "wins_when_produced"
+text = "Wins when produced"
+type = 1
+
+[node name="Label" type="Label" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Wins when produced"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Wins when produced"
+
+[node name="CheckBox" type="CheckBox" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Wins when produced"]
 layout_mode = 2
 size_flags_horizontal = 3
 
@@ -411,6 +429,7 @@ layout_mode = 2
 attribute_name = "vision_range"
 text = "Vision range"
 type = 3
+default_number = 3.0
 
 [node name="Label" type="Label" parent="HBoxContainer/StatsPanel/TopVBox/ScrollContainer/ContentsVBox/Utility/Vision range"]
 layout_mode = 2
