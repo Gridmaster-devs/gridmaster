@@ -4,9 +4,10 @@ extends CanvasLayer
 
 signal opened
 
+const SPAWN_USAGE: String = 'spawn "Unit Type" X Y [--player PLAYER_ID]'
 const COMMANDS: Dictionary[String, String] = {
 	"help": "List commands and syntax.",
-	'spawn "Unit Type" X Y': "Spawn a unit at zero-based coordinates.",
+	SPAWN_USAGE: "Spawn a unit at zero-based coordinates, optionally for a specific player.",
 	"despawn X Y": "Remove the unit at zero-based coordinates.",
 	"state": "Show the current game state.",
 	"units": "List units on the board.",
@@ -102,11 +103,13 @@ func _on_text_submitted(line: String) -> void:
 func _change_units(args: Array[String]) -> Dictionary:
 	var spawning: bool = args[0] == "spawn"
 	var coordinate_start: int = 2 if spawning else 1
-	if args.size() != coordinate_start + 2:
-		var usage: String = 'spawn "Unit Type" X Y' if spawning else "despawn X Y"
+	var coordinate_end: int = coordinate_start + 2
+	var has_player: bool = spawning and args.size() == coordinate_end + 2 and args[coordinate_end] == "--player"
+	if args.size() != coordinate_end and not has_player:
+		var usage: String = SPAWN_USAGE if spawning else "despawn X Y"
 		return DeveloperCommands.result("invalid_arguments", "Usage: %s" % usage)
 	var coordinates: Array[int] = []
-	for value: String in args.slice(coordinate_start):
+	for value: String in args.slice(coordinate_start, coordinate_end):
 		if not value.is_valid_int():
 			return DeveloperCommands.result("invalid_coordinates", "Coordinates must be integers.")
 		var digits: String = value.lstrip("+-").lstrip("0")
@@ -117,9 +120,10 @@ func _change_units(args: Array[String]) -> Dictionary:
 	var x: int = coordinates[0]
 	var y: int = coordinates[1]
 	if spawning:
+		var player_id_text: Variant = args[coordinate_end + 1] if has_player else null
 		if is_multiplayer_session():
-			return await Networking.developer_console_rpc.spawn(args[1], x, y)
-		return _game_master.spawn_local_unit(args[1], x, y)
+			return await Networking.developer_console_rpc.spawn(args[1], x, y, player_id_text)
+		return _game_master.spawn_local_unit(args[1], x, y, player_id_text)
 	if is_multiplayer_session():
 		return await Networking.developer_console_rpc.despawn(x, y)
 	return _game_master.despawn_local_unit(x, y)

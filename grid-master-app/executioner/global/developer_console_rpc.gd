@@ -2,7 +2,7 @@ class_name DeveloperConsoleRPC
 extends Node
 ## Reliable messages on /root/Networking/DeveloperConsoleRPC.
 
-signal spawn_requested(peer_id: int, request_id: int, type_name: String, x: int, y: int)
+signal spawn_requested(peer_id: int, request_id: int, type_name: String, x: int, y: int, player_id_text: Variant)
 signal despawn_requested(peer_id: int, request_id: int, x: int, y: int)
 signal resource_change_requested(peer_id: int, request_id: int, player_id_text: String, resource_name: String, delta_text: String)
 signal unit_spawned(snapshot: Dictionary)
@@ -10,15 +10,15 @@ signal unit_despawned(unit_id: int)
 signal resource_balance_changed(player_id: int, resource_name: String, amount: int)
 signal _command_resolved(result: Dictionary)
 
-const REVISION: int = 3
+const REVISION: int = 4
 const COMMAND_TIMEOUT_SECONDS: float = 5.0
 
 var _last_request_id: int = 0
 var _pending_request_id: int = 0
 
 
-func spawn(type_name: String, x: int, y: int) -> Dictionary:
-	return await _request_command(&"request_spawn", [type_name, x, y], "spawn_pending")
+func spawn(type_name: String, x: int, y: int, player_id_text: Variant = null) -> Dictionary:
+	return await _request_command(&"request_spawn", [type_name, x, y, player_id_text], "spawn_pending")
 
 
 func despawn(x: int, y: int) -> Dictionary:
@@ -34,9 +34,9 @@ func cancel_pending_command(code: String, message: String) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func request_spawn(request_id: int, type_name: String, x: int, y: int) -> void:
+func request_spawn(request_id: int, type_name: String, x: int, y: int, player_id_text: Variant) -> void:
 	if multiplayer.is_server():
-		spawn_requested.emit(multiplayer.get_remote_sender_id(), request_id, type_name, x, y)
+		spawn_requested.emit(multiplayer.get_remote_sender_id(), request_id, type_name, x, y, player_id_text)
 
 
 @rpc("any_peer", "call_remote", "reliable")

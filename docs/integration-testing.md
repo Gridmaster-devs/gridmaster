@@ -28,7 +28,7 @@ Ctrl-C stops the server and all clients. Use `--clients N` for a different numbe
 
 > ./local-multiplayer.sh --smoke [path/to/game.tres]
 
-This runs headless: it uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players to different teams, plays one turn, and exits 0 on success. With the default loopback binding, it also checks that both clients observe the same spawn and despawn before the turn advances and report the same server turn duration.
+The headless test uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players on different teams, plays one turn, and exits 0 on success. With the default loopback binding, the first client uses `spawn --player` to create a unit for the second client. Both clients use `DEBUG_execute("units")` to verify its owner, observe its removal before the turn advances, and report the same server turn duration.
 
 ### Developer console
 
@@ -40,7 +40,9 @@ godot --headless --path grid-master-app res://server/Server.tscn
 
 The source server starts at `ws://127.0.0.1:8082`. Follow the upload and team selection steps above. Use matching debug builds of the server and clients to open the console.
 
-Press **F2** to open the console, **Enter** to run the command and **Esc** to close it. Try `types` to find an exact unit type name, then `spawn "Heavy Infantry" 3 5` if that type is registered and the tile is empty. Coordinates are zero-based. In multiplayer, the new unit belongs to the player mapped to the requesting peer and appears on the clients' boards subject to the normal fog of war. Use `units` to inspect the full board state.
+Press **F2** to open the console, **Enter** to run the command and **Esc** to close it. Try `types` to find an exact unit type name, then `spawn "Heavy Infantry" 3 5` if that type is registered and the tile is empty. Coordinates are zero-based. By default, the unit belongs to the local player in single-player, falling back to neutral, or to the requesting player in multiplayer.
+
+Add `--player PLAYER_ID` after the coordinates to spawn for any registered player, including neutral `-1`. Use `player_resources` to find player IDs. In multiplayer, the requester must have joined the match. The target player can be unconnected. The server updates all joined clients, and units appear on their boards subject to the normal fog of war. Use `units` to inspect the full board state.
 
 Run `despawn 3 5` to remove the unit on that tile, regardless of which player owns it. If the tile is empty, the console reports that there is no unit there. In multiplayer, the server applies the removal immediately and updates all joined clients.
 
@@ -72,7 +74,7 @@ Each result has `ok` (boolean), `code` (string), `message` (display text), and `
 | Command | Success data |
 | --- | --- |
 | `help` | `commands`, a dictionary from command names to syntax |
-| `spawn "Unit Type" X Y` | `unit_id` |
+| `spawn "Unit Type" X Y [--player PLAYER_ID]` | `unit_id` |
 | `despawn X Y` | `unit_id` |
 | `state` | `game_name`, `mode` (`singleplayer` or `multiplayer`), `turn_number` (completed turns), `width`, `height`, `active_player_id` (this client's player), `unit_count`, `game_over` |
 | `units` | `units`, an array of entries with `id`, `type`, `player_id`, `x`, `y`, and `hp` |
@@ -83,6 +85,23 @@ Each result has `ok` (boolean), `code` (string), `message` (display text), and `
 | `perf` | `fps` and `turn_processing_ms`. Headless FPS and the turn sample before the first completed turn are `null`, displayed as `N/A`. |
 
 Stable error codes are `unavailable`, `empty_command`, `unknown_command`, `invalid_syntax`, `invalid_arguments`, `invalid_coordinates`, `unknown_unit_type`, `out_of_bounds`, `occupied`, `empty_tile`, `unknown_player`, `unknown_resource`, `resource_overflow`, `game_over`, `not_joined`, `spawn_pending`, `despawn_pending`, `change_resource_pending`, `request_failed`, `disconnected`, `session_changed`, and `timeout`.
+
+`spawn` returns `invalid_arguments` when the `--player` value is missing, malformed, or outside the signed 64-bit integer range. It returns `unknown_player` when the ID is valid but absent from the game. Both errors leave the board unchanged.
+
+To set up an attack test, spawn an enemy on an empty tile and look it up by the returned ID. This example assumes player `2` is an opponent and `Heavy Infantry` is a registered type.
+
+```gdscript
+var spawn_result: Dictionary = await console.DEBUG_execute('spawn "Heavy Infantry" 3 5 --player 2')
+assert_true(spawn_result["ok"], spawn_result["message"])
+var target_id: int = spawn_result["data"]["unit_id"]
+var units: Array = (await console.DEBUG_execute("units"))["data"]["units"]
+var targets: Array = units.filter(func(unit: Dictionary) -> bool: return unit["id"] == target_id)
+assert_eq(targets.size(), 1)
+assert_eq(targets[0]["player_id"], 2)
+var starting_hp: int = targets[0]["hp"]
+```
+
+After attacking through the normal gameplay path, run `units` again and look up `target_id` to check the remaining HP or confirm the unit was removed.
 
 Multiplayer permits one pending mutation per client across `spawn`, `despawn`, and `change_resource`. After a five-second timeout, an authoritative update can still arrive. Inspect `units` or `player_resources` before retrying the corresponding command.
 

@@ -60,7 +60,7 @@ func test_availability_and_inspection() -> void:
 	assert_eq(help.keys(), ["ok", "code", "message", "data"])
 	assert_true(help["ok"])
 	assert_eq(help["code"], "ok")
-	assert_has(help["data"]["commands"], "spawn")
+	assert_eq(help["data"]["commands"].get("spawn"), 'spawn "Unit Type" X Y [--player PLAYER_ID]')
 	assert_eq(help["data"]["commands"].get("despawn"), "despawn X Y")
 	assert_eq(help["data"]["commands"].get("resources"), "resources")
 	assert_eq(help["data"]["commands"].get("player_resources"), "player_resources")
@@ -218,6 +218,46 @@ func test_quoted_spawn_uses_local_player_and_refreshes_board() -> void:
 	tile = DEBUG_find_empty_tile()
 	result = await console.DEBUG_execute('spawn "Heavy \\"Infantry\\" \\\\ Support" %d %d' % [tile.x, tile.y])
 	assert_true(result["ok"])
+
+
+func test_spawn_for_another_player_and_neutral_reports_owner_by_unit_id() -> void:
+	game_master.local_init_game(GAME)
+	var manager: GameDataManager = game_master.data_manager
+	var unit: Unit = manager.get_units().values()[0]
+	var max_hp: int = int(unit.type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MAX_HP])
+	assert_ne(manager.get_client_player_id(), 2)
+	for player_id: int in [2, -1]:
+		var tile: Vector2i = DEBUG_find_empty_tile()
+		var result: Dictionary = await console.DEBUG_execute('spawn "%s" %d %d --player %d' % [
+			unit.type.unit_name, tile.x, tile.y, player_id,
+		])
+		assert_true(result["ok"], result["message"])
+		var unit_id: int = result["data"].get("unit_id", -1)
+		var units: Array = (await console.DEBUG_execute("units"))["data"]["units"]
+		assert_has(units, {
+			"id": unit_id, "type": unit.type.unit_name, "player_id": player_id,
+			"x": tile.x, "y": tile.y, "hp": max_hp,
+		})
+
+
+func test_invalid_spawn_player_leaves_board_unchanged() -> void:
+	game_master.local_init_game(GAME)
+	var unit: Unit = game_master.data_manager.get_units().values()[0]
+	var tile: Vector2i = DEBUG_find_empty_tile()
+	var command: String = 'spawn "%s" %d %d' % [unit.type.unit_name, tile.x, tile.y]
+	var before: Dictionary = (await console.DEBUG_execute("units"))["data"]
+	var errors: Dictionary = {
+		" --player": "invalid_arguments",
+		' --player ""': "invalid_arguments",
+		" --player 1.5": "invalid_arguments",
+		" --player 9223372036854775808": "invalid_arguments",
+		" --player -9223372036854775809": "invalid_arguments",
+		" --owner 2": "invalid_arguments",
+		" --player 999": "unknown_player",
+	}
+	for suffix: String in errors:
+		assert_eq((await console.DEBUG_execute(command + suffix))["code"], errors[suffix], suffix)
+		assert_eq_deep((await console.DEBUG_execute("units"))["data"], before)
 
 
 func test_despawn_removes_selected_unit_and_refreshes_board() -> void:
@@ -489,6 +529,24 @@ func test_spawn_update_requires_joined_match_but_not_console_access() -> void:
 	assert_null(manager.get_unit_by_id(1001))
 
 
+func test_multiplayer_spawn_forwards_explicit_player() -> void:
+	var update: Dictionary = DEBUG_prepare_network_game()
+	update["dev_console_revision"] = DeveloperConsoleRPC.REVISION
+	game_master._on_game_state_received(update)
+	var mock := SpawnMultiplayer.new()
+	get_tree().set_multiplayer(mock)
+	var replies: Array[Dictionary] = []
+	DEBUG_record_console_reply('spawn "Heavy Infantry" 3 5 --player -1', replies)
+	assert_eq(mock.requests.size(), 1)
+	if mock.requests.is_empty():
+		return
+	var request: Array = mock.requests[0]
+	assert_eq(request.slice(1), ["Heavy Infantry", 3, 5, "-1"])
+	var reply: Dictionary = DeveloperCommands.result("ok", "Spawned unit", {"unit_id": 1000})
+	Networking.developer_console_rpc.receive_command_reply(request[0], reply)
+	assert_eq(replies, [reply])
+
+
 func test_spawn_waits_for_matching_reply_and_resolves_on_disconnect() -> void:
 	var mock := SpawnMultiplayer.new()
 	get_tree().set_multiplayer(mock)
@@ -561,6 +619,11 @@ func DEBUG_prepare_network_game() -> Dictionary:
 ## TESTING Starts a request so the test can deliver unrelated and matching replies.
 func DEBUG_record_spawn_reply(rpc: DeveloperConsoleRPC, replies: Array[Dictionary]) -> void:
 	replies.append(await rpc.spawn("Infantry", 0, 0))
+
+
+## TESTING Runs a command while the test controls when the server replies.
+func DEBUG_record_console_reply(command: String, replies: Array[Dictionary]) -> void:
+	replies.append(await console.DEBUG_execute(command))
 
 
 ## TESTING Finds an empty coordinate without depending on fixture layout.

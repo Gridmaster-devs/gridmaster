@@ -9,10 +9,17 @@ static func result(code: String, message: String, data: Dictionary = {}) -> Dict
 
 static func spawn(
 	manager: GameDataManager, game_over: bool, player: Player,
-	type_name: String, x: int, y: int
+	type_name: String, x: int, y: int, player_id_text: Variant = null
 ) -> Dictionary:
 	if game_over:
 		return result("game_over", "The match has ended.")
+	if player_id_text != null:
+		var player_id: Variant = _parse_int64(player_id_text) if player_id_text is String else null
+		if player_id == null:
+			return result("invalid_arguments", "Player ID must be a signed 64-bit integer.")
+		player = manager.get_players().get(player_id)
+		if player == null:
+			return result("unknown_player", "Unknown player ID %d. See player_resources." % player_id)
 	var unit_type: UnitType
 	for registered_type: UnitType in manager.get_game_defintion().unit_types.values():
 		if registered_type.unit_name == type_name:

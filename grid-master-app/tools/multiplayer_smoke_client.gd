@@ -10,9 +10,10 @@
 ## other players can join, ends its turn and exits 0 once the server finishes
 ## the turn. It prints "[smoke] turns: start=N end=M" so the launcher can check
 ## that all players shared the same turn. Any failure or a 30 s timeout exits 1.
-## With --check-dev-console, both players use the Executioner scene and wait to
-## observe the same spawn and despawn before submitting their turn. Pass both clients
-## the same fresh --join-ready-file path so player 1 can signal when it has joined.
+## With --check-dev-console, the first client spawns a unit for the second
+## client. Both check its owner through the console and observe its despawn
+## before submitting their turn. Pass both clients the same fresh
+## --join-ready-file path so the second client can share its player ID.
 extends SceneTree
 
 const TIMEOUT_SECONDS := 30.0
@@ -28,6 +29,7 @@ var _check_console: bool = false
 var _join_ready_file: String = ""
 var _game_master: Node
 var _console: Node
+var _spawn_owner_id: int = -1
 var _spawned_unit_id: int = -1
 var _despawned_unit_id: int = -1
 
@@ -126,16 +128,33 @@ func _on_game_state_received(state: Dictionary) -> void:
 	if not perf["ok"] or perf["data"]["fps"] != null or perf["data"]["turn_processing_ms"] != null:
 		_done(false, "expected an available console with no samples before turn %d, got %s" % [_start_turn, perf])
 		return
+	var console_state: Dictionary = await _console.DEBUG_execute("state")
+	if not console_state["ok"] or console_state["data"]["active_player_id"] < 0:
+		_done(false, "could not identify the joined player: %s" % console_state["message"])
+		return
+	var active_player_id: int = console_state["data"]["active_player_id"]
 	_log("joined match on turn %d" % _start_turn)
 	if player_index != 0:
+		_spawn_owner_id = active_player_id
 		var ready_file: FileAccess = FileAccess.open(_join_ready_file, FileAccess.WRITE)
 		if ready_file == null:
 			_done(false, "could not signal join readiness: %s" % error_string(FileAccess.get_open_error()))
 			return
+		ready_file.store_line(str(_spawn_owner_id))
 		ready_file.close()
 		return
 
-	while not _finished and not FileAccess.file_exists(_join_ready_file):
+	while not _finished:
+		if FileAccess.file_exists(_join_ready_file):
+			var ready_line: String = FileAccess.get_file_as_string(_join_ready_file)
+			# The file can appear before the other client finishes writing it.
+			if ready_line.ends_with("\n"):
+				var owner_id_text: String = ready_line.strip_edges()
+				_spawn_owner_id = owner_id_text.to_int() if owner_id_text.is_valid_int() else -1
+				if _spawn_owner_id < 0 or _spawn_owner_id == active_player_id:
+					_done(false, "expected the other client's player ID, got %s" % owner_id_text)
+					return
+				break
 		await create_timer(0.05).timeout
 	if _finished:
 		return
@@ -147,7 +166,9 @@ func _on_game_state_received(state: Dictionary) -> void:
 		return
 	var type_name: String = types["data"]["types"][0]
 	var quoted_name: String = type_name.replace("\\", "\\\\").replace('"', '\\"')
-	var spawn: Dictionary = await _console.DEBUG_execute('spawn "%s" %d %d' % [quoted_name, tile.x, tile.y])
+	var spawn: Dictionary = await _console.DEBUG_execute('spawn "%s" %d %d --player %d' % [
+		quoted_name, tile.x, tile.y, _spawn_owner_id,
+	])
 	if not spawn["ok"] or spawn["data"]["unit_id"] != _spawned_unit_id:
 		_done(false, "spawn reply does not match the unit observed on the board: %s" % spawn["message"])
 		return
@@ -179,12 +200,26 @@ func _find_spawn_tile(manager: Object) -> Vector2i:
 
 func _on_unit_spawned(snapshot: Dictionary) -> void:
 	var manager: Object = _game_master.data_manager
-	var unit: Object = manager.get_unit_by_id(snapshot["id"])
-	if unit == null or unit.grid_position != snapshot["position"] or manager.get_turn_number() != _start_turn:
+	var result: Dictionary = await _console.DEBUG_execute("units")
+	if not result["ok"]:
+		_done(false, "could not inspect spawned unit: %s" % result["message"])
+		return
+	var units: Array = result["data"]["units"]
+	var matches: Array = units.filter(func(unit: Dictionary) -> bool: return unit["id"] == snapshot["id"])
+	if matches.size() != 1 or manager.get_turn_number() != _start_turn:
 		_done(false, "incremental unit update did not reach the board before the turn ended")
 		return
-	_spawned_unit_id = unit.getId()
-	_log("spawned unit: %d" % _spawned_unit_id)
+	var unit: Dictionary = matches[0]
+	if Vector2i(unit["x"], unit["y"]) != snapshot["position"]:
+		_done(false, "spawned unit %d appeared at the wrong tile" % unit["id"])
+		return
+	if unit["player_id"] != _spawn_owner_id:
+		_done(false, "spawned unit %d belongs to player %d, expected player %d" % [
+			unit["id"], unit["player_id"], _spawn_owner_id,
+		])
+		return
+	_spawned_unit_id = unit["id"]
+	_log("spawned unit: %d (player %d)" % [_spawned_unit_id, _spawn_owner_id])
 
 
 func _on_unit_despawned(unit_id: int) -> void:

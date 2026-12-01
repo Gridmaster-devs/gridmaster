@@ -22,17 +22,35 @@ func test_console_requires_debug_loopback_server() -> void:
 
 func test_spawn_requires_enabled_console_and_joined_player() -> void:
 	state.join(2)
-	assert_eq(server._process_spawn_request(2, "Infantry", 0, 0)["code"], "unavailable")
+	assert_eq(server._process_spawn_request(2, "Infantry", 0, 0, "2")["code"], "unavailable")
 	assert_false(server._create_state_update_dict().has("dev_console_revision"))
 	server._dev_console_enabled = true
-	assert_eq(server._process_spawn_request(2, "Infantry", 0, 0)["code"], "not_joined")
-	assert_eq(server._process_spawn_request(3, "Infantry", 0, 0)["code"], "not_joined")
+	assert_eq(server._process_spawn_request(2, "Infantry", 0, 0, "2")["code"], "not_joined")
+	assert_eq(server._process_spawn_request(3, "Infantry", 0, 0, "2")["code"], "not_joined")
 	state.assign_peer_to_team(2, 1)
 	state.game_over = true
 	assert_eq(server._process_spawn_request(2, "Infantry", 0, 0)["code"], "game_over")
 	var update: Dictionary = server._create_state_update_dict()
 	assert_eq(update["dev_console_revision"], DeveloperConsoleRPC.REVISION)
 	assert_null(update["turn_processing_ms"])
+
+
+func test_spawn_assigns_requested_owner_without_a_peer_for_that_player() -> void:
+	server._dev_console_enabled = true
+	state.join(2)
+	state.assign_peer_to_team(2, 1)
+	assert_eq(state.active_clients(), 1)
+	assert_ne(state.get_peer_player_id(2), 2)
+	var manager: GameDataManager = state.data_manager
+	var original: Unit = manager.get_units().values()[0]
+	var tile: Vector2i = DEBUG_find_empty_tile(manager)
+	var result: Dictionary = server._process_spawn_request(2, original.type.unit_name, tile.x, tile.y, "+0002")
+	assert_true(result["ok"], result["message"])
+	var spawned: Unit = manager.get_unit_by_id(result["data"].get("unit_id", -1))
+	assert_not_null(spawned)
+	if spawned != null:
+		assert_eq(spawned.get_player_id(), 2)
+		assert_eq(spawned.grid_position, tile)
 
 
 func test_despawn_requires_enabled_console_and_joined_player() -> void:

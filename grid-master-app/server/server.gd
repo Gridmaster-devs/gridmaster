@@ -234,17 +234,17 @@ func _get_joined_player(peer_id: int) -> Player:
 	return server_state.data_manager.get_players().get(player_id)
 
 
-func _process_spawn_request(peer_id: int, type_name: String, x: int, y: int) -> Dictionary:
+func _process_spawn_request(peer_id: int, type_name: String, x: int, y: int, player_id_text: Variant = null) -> Dictionary:
 	if not _dev_console_enabled:
 		return DeveloperCommands.result("unavailable", "The server has disabled developer commands.")
 	var player: Player = _get_joined_player(peer_id)
 	if player == null:
 		return DeveloperCommands.result("not_joined", "Join the match before spawning a unit.")
-	return DeveloperCommands.spawn(server_state.data_manager, server_state.game_over, player, type_name, x, y)
+	return DeveloperCommands.spawn(server_state.data_manager, server_state.game_over, player, type_name, x, y, player_id_text)
 
 
-func _on_spawn_requested(peer_id: int, request_id: int, type_name: String, x: int, y: int) -> void:
-	var result: Dictionary = _process_spawn_request(peer_id, type_name, x, y)
+func _on_spawn_requested(peer_id: int, request_id: int, type_name: String, x: int, y: int, player_id_text: Variant) -> void:
+	var result: Dictionary = _process_spawn_request(peer_id, type_name, x, y, player_id_text)
 	var rpc: DeveloperConsoleRPC = Networking.developer_console_rpc
 	if result["ok"]:
 		var unit: Unit = server_state.data_manager.get_unit_by_id(result["data"]["unit_id"])

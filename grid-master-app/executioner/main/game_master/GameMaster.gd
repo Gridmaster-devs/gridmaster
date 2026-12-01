@@ -119,9 +119,9 @@ func is_game_over() -> bool:
 	return _game_over
 
 
-func spawn_local_unit(type_name: String, x: int, y: int) -> Dictionary:
+func spawn_local_unit(type_name: String, x: int, y: int, player_id_text: Variant = null) -> Dictionary:
 	var player: Player = data_manager.get_players().get(data_manager.get_client_player_id(), Player.NEUTRAL_PLAYER)
-	var result: Dictionary = DeveloperCommands.spawn(data_manager, _game_over, player, type_name, x, y)
+	var result: Dictionary = DeveloperCommands.spawn(data_manager, _game_over, player, type_name, x, y, player_id_text)
 	if result["ok"]:
 		_refresh_after_unit_change()
 	return result
