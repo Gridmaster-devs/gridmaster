@@ -557,6 +557,7 @@ func _finish_game_from_state(state_update: Dictionary) -> void:
 
 func _end_game(message: String, show_popup: bool = true) -> void:
 	_game_over = true
+	developer_console.reset_perf_overlay()
 	if show_popup:
 		_display_result_popup(message)
 	if gui_scene is InGameDefaultGUI:

@@ -304,6 +304,58 @@ func test_performance_before_and_after_turn_and_reload() -> void:
 	assert_eq((await console.DEBUG_execute("state"))["data"]["game_name"], "Second match")
 
 
+func test_perf_toggles_overlay_and_refreshes() -> void:
+	var overlay: CanvasLayer = console.get_node("PerfOverlay")
+	var panel: PanelContainer = overlay.get_node("Panel")
+	var label: Label = panel.get_node("Metrics")
+	var timer: Timer = overlay.get_node("RefreshTimer")
+	assert_false(overlay.visible)
+	assert_true(timer.is_stopped())
+
+	game_master.local_init_game(GAME)
+	assert_false(console.visible)
+	assert_false(overlay.visible)
+	assert_true(timer.is_stopped())
+	var help: Dictionary = await console.DEBUG_execute("help")
+	assert_eq(help["data"]["commands"].get("perf"), "perf")
+	assert_string_contains(help["message"], "Toggle the performance overlay")
+	var invalid: Dictionary = await console.DEBUG_execute("perf overlay")
+	assert_eq(invalid["code"], "invalid_arguments")
+	assert_eq(invalid["message"], "perf takes no arguments. See help.")
+	assert_false(overlay.visible)
+
+	DEBUG_push_key(KEY_F2)
+	assert_true(console.visible)
+	var input: LineEdit = console.get_node("%CommandLine")
+	input.text = "perf"
+	DEBUG_push_key(KEY_ENTER)
+	var transcript: RichTextLabel = console.get_node("%Transcript")
+	assert_string_contains(transcript.get_parsed_text(), "Performance overlay is on.")
+	assert_true(label.is_visible_in_tree())
+	assert_string_contains(label.text, "Turn processing: N/A")
+	assert_false(timer.is_stopped())
+	DEBUG_push_key(KEY_ESCAPE)
+	assert_false(console.visible)
+	assert_true(panel.is_visible_in_tree())
+	assert_true(label.is_visible_in_tree())
+	game_master.end_turn()
+	assert_eq(game_master.data_manager.get_turn_number(), 1)
+	await wait_for_signal(timer.timeout, 1.0)
+	assert_string_contains(label.text, "Turn processing: %.3f ms" % game_master.turn_processing_ms)
+
+	assert_eq((await console.DEBUG_execute("perf"))["message"], "Performance overlay is off.")
+	assert_false(overlay.visible)
+	assert_true(timer.is_stopped())
+	await console.DEBUG_execute("perf")
+	game_master.local_init_game(GAME)
+	assert_false(overlay.visible)
+	assert_true(timer.is_stopped())
+	await console.DEBUG_execute("perf")
+	game_master._end_game("Game over.", false)
+	assert_false(overlay.visible)
+	assert_true(timer.is_stopped())
+
+
 func test_spawn_falls_back_to_the_neutral_player() -> void:
 	game_master.local_init_game(GAME)
 	var manager: GameDataManager = game_master.data_manager
@@ -354,10 +406,12 @@ func test_console_focus_submission_and_gameplay_input() -> void:
 
 func test_network_console_requires_both_loopback_and_matching_revision() -> void:
 	var update: Dictionary = DEBUG_prepare_network_game()
+	var overlay: CanvasLayer = console.get_node("PerfOverlay")
 	update["dev_console_revision"] = DeveloperConsoleRPC.REVISION
 	Networking._server_endpoint = "ws://example.test:8082"
 	game_master._on_game_state_received(update)
 	assert_eq((await console.DEBUG_execute("help"))["code"], "unavailable")
+	assert_false(overlay.visible)
 	Networking._server_endpoint = "ws://127.0.0.1:8082@example.test"
 	game_master._on_game_state_received(update)
 	assert_eq((await console.DEBUG_execute("help"))["code"], "unavailable")
@@ -373,10 +427,13 @@ func test_network_console_requires_both_loopback_and_matching_revision() -> void
 	assert_eq((await console.DEBUG_execute("help"))["code"], "unavailable")
 	game_master._on_game_state_received(update)
 	assert_eq((await console.DEBUG_execute("state"))["data"]["turn_number"], 4)
+	assert_false(overlay.visible)
 	assert_eq((await console.DEBUG_execute("perf"))["data"]["turn_processing_ms"], 1.25)
+	assert_true(overlay.visible)
 	previous_multiplayer.server_disconnected.emit()
 	assert_null(game_master.turn_processing_ms)
 	assert_eq((await console.DEBUG_execute("perf"))["code"], "unavailable")
+	assert_false(overlay.visible)
 
 
 func test_incremental_spawn_preserves_turn_and_queued_action() -> void:

@@ -1,4 +1,4 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://executioner/main/game_master/developer_console.gd" id="1_console"]
 
@@ -8,6 +8,13 @@ content_margin_top = 20.0
 content_margin_right = 24.0
 content_margin_bottom = 20.0
 bg_color = Color(0.065, 0.078, 0.1, 0.98)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_perf"]
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 6.0
+bg_color = Color(0.065, 0.078, 0.1, 0.92)
 
 [node name="DeveloperConsole" type="CanvasLayer"]
 layer = 100
@@ -60,3 +67,28 @@ focus_previous = NodePath(".")
 theme_override_font_sizes/font_size = 20
 placeholder_text = "Type help for commands"
 keep_editing_on_text_submit = true
+
+[node name="PerfOverlay" type="CanvasLayer" parent="."]
+layer = 101
+visible = false
+
+[node name="Panel" type="PanelContainer" parent="PerfOverlay"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -20.0
+offset_top = 70.0
+offset_right = -20.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_perf")
+
+[node name="Metrics" type="Label" parent="PerfOverlay/Panel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 18
+
+[node name="RefreshTimer" type="Timer" parent="PerfOverlay"]
+wait_time = 0.25
+
+[connection signal="timeout" from="PerfOverlay/RefreshTimer" to="." method="_refresh_perf_overlay"]

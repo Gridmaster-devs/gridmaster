@@ -54,6 +54,8 @@ To check resource synchronization, join with two loopback clients and load a gam
 
 For an overlay check, open the console over a loaded game, verify the input has focus, and try clicking the board and **End Turn** while it is open. Close it with **Esc** and check that gameplay input works again. **F2** should leave the overlay closed in release builds and on servers without console support.
 
+The performance overlay starts off. Run `perf` to toggle it. It stays visible after closing the console and clears when the game ends or reloads.
+
 #### Headless GDScript API
 
 In a GUT test, instantiate the Executioner scene, add it to the tree, and load a game. The same runner used by the overlay is available without opening it.

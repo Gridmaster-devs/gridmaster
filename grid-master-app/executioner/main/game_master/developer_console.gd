@@ -1,6 +1,6 @@
 class_name DeveloperConsole
 extends CanvasLayer
-## Modal developer command input and scrollable transcript.
+## Modal developer command input, scrollable transcript, and performance overlay.
 
 signal opened
 
@@ -14,7 +14,7 @@ const COMMANDS: Dictionary[String, String] = {
 	"resources": "List defined global resources.",
 	"player_resources": "List global resource balances for every player.",
 	'change_resource PLAYER_ID "Resource Name" DELTA': "Add or subtract from a player's global resource balance.",
-	"perf": "Show FPS and the last turn processing time.",
+	"perf": "Toggle the performance overlay for FPS and the last turn processing time.",
 }
 
 var _mode: String = ""
@@ -24,6 +24,9 @@ var _session_id: int = 0
 @onready var _game_master: GameMaster = get_parent()
 @onready var _transcript: RichTextLabel = %Transcript
 @onready var _command_line: LineEdit = %CommandLine
+@onready var _perf_overlay: CanvasLayer = $PerfOverlay
+@onready var _perf_label: Label = $PerfOverlay/Panel/Metrics
+@onready var _perf_timer: Timer = $PerfOverlay/RefreshTimer
 
 
 func _ready() -> void:
@@ -51,7 +54,7 @@ func _unhandled_input(_event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-## An empty mode closes and clears the console when leaving a game.
+## An empty mode resets the console and performance overlay when leaving a game.
 func set_session(mode: String) -> void:
 	if not OS.is_debug_build():
 		return
@@ -59,12 +62,18 @@ func set_session(mode: String) -> void:
 	if _mode.is_empty():
 		_session_id += 1
 		_close()
+		reset_perf_overlay()
 		_transcript.clear()
 		_command_line.clear()
 
 
 func is_multiplayer_session() -> bool:
 	return _mode == "multiplayer"
+
+
+func reset_perf_overlay() -> void:
+	_perf_overlay.hide()
+	_perf_timer.stop()
 
 
 func _open() -> void:
@@ -193,14 +202,30 @@ func _player_resources(manager: GameDataManager) -> Dictionary:
 	return DeveloperCommands.result("ok", "\n".join(lines), {"players": players})
 
 
-func _perf() -> Dictionary:
-	var fps: Variant = null if DisplayServer.get_name() == "headless" else Engine.get_frames_per_second()
-	var turn_ms: Variant = _game_master.turn_processing_ms
+func _perf_sample() -> Dictionary:
+	return {
+		"fps": null if DisplayServer.get_name() == "headless" else Engine.get_frames_per_second(),
+		"turn_processing_ms": _game_master.turn_processing_ms,
+	}
+
+
+func _refresh_perf_overlay() -> void:
+	var sample: Dictionary = _perf_sample()
+	var fps: Variant = sample["fps"]
+	var turn_ms: Variant = sample["turn_processing_ms"]
 	var fps_text: String = "N/A" if fps == null else "%.1f" % fps
 	var turn_text: String = "N/A" if turn_ms == null else "%.3f ms" % turn_ms
-	return DeveloperCommands.result("ok", "FPS: %s | Turn processing: %s" % [fps_text, turn_text], {
-		"fps": fps, "turn_processing_ms": turn_ms,
-	})
+	_perf_label.text = "FPS: %s | Turn processing: %s" % [fps_text, turn_text]
+
+
+func _toggle_perf_overlay() -> Dictionary:
+	if _perf_overlay.visible:
+		reset_perf_overlay()
+		return DeveloperCommands.result("ok", "Performance overlay is off.", _perf_sample())
+	_refresh_perf_overlay()
+	_perf_overlay.show()
+	_perf_timer.start()
+	return DeveloperCommands.result("ok", "Performance overlay is on.", _perf_sample())
 
 
 ## Tokenizes whitespace-delimited words and double-quoted arguments.
@@ -233,7 +258,7 @@ func _tokenize(line: String, args: Array[String]) -> bool:
 	return true
 
 
-## TESTING Runs the same command as the overlay and awaits any authoritative reply.
+## TESTING Runs a console command and awaits any authoritative reply.
 func DEBUG_execute(line: String) -> Dictionary:
 	var manager: GameDataManager = _game_master.data_manager
 	if _mode.is_empty() or manager == null:
@@ -268,6 +293,6 @@ func DEBUG_execute(line: String) -> Dictionary:
 		"player_resources":
 			return _player_resources(manager)
 		"perf":
-			return _perf()
+			return _toggle_perf_overlay()
 		_:
 			return DeveloperCommands.result("unknown_command", 'Unknown command "%s". See help.' % args[0])
