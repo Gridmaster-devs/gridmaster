@@ -61,6 +61,7 @@ func test_availability_and_inspection() -> void:
 	assert_true(help["ok"])
 	assert_eq(help["code"], "ok")
 	assert_has(help["data"]["commands"], "spawn")
+	assert_eq(help["data"]["commands"].get("despawn"), "despawn X Y")
 	var state: Dictionary = (await console.DEBUG_execute("state"))["data"]
 	var manager: GameDataManager = game_master.data_manager
 	assert_eq_deep(state, {
@@ -107,6 +108,38 @@ func test_quoted_spawn_uses_local_player_and_refreshes_board() -> void:
 	tile = DEBUG_find_empty_tile()
 	result = await console.DEBUG_execute('spawn "Heavy \\"Infantry\\" \\\\ Support" %d %d' % [tile.x, tile.y])
 	assert_true(result["ok"])
+
+
+func test_despawn_removes_selected_unit_and_refreshes_board() -> void:
+	game_master.local_init_game(GAME)
+	var manager: GameDataManager = game_master.data_manager
+	var unit: Unit = manager.get_units().values()[0]
+	var empty_tile: Vector2i = DEBUG_find_empty_tile()
+	var unit_count: int = manager.get_units().size()
+	var tile: Vector2i = unit.grid_position
+	var command: String = "despawn %d %d" % [tile.x, tile.y]
+	unit.current_action = MoveAction.new([empty_tile], unit.get_player_id(), unit, manager)
+	game_master.moved_unit = unit
+	game_master.ui_state = GameMaster.UIState.UNIT_MOVE
+	watch_signals(game_master)
+
+	for line: String in ["despawn", "despawn 1.5 0", "despawn 4294967296 0", "despawn -1 0"]:
+		assert_false((await console.DEBUG_execute(line))["ok"], line)
+	assert_same(manager.get_unit_by_position_nullable(tile), unit)
+	assert_signal_not_emitted(game_master, "units_changed")
+
+	var result: Dictionary = await console.DEBUG_execute(command)
+	assert_eq(result["data"].get("unit_id", -1), unit.getId())
+	assert_null(manager.get_unit_by_position_nullable(tile))
+	assert_null(manager.get_unit_by_id(unit.getId()))
+	assert_null(unit.current_action)
+	assert_null(game_master.moved_unit)
+	assert_eq(game_master.ui_state, GameMaster.UIState.IN_GAME_DEFAULT)
+	assert_signal_emitted(game_master, "units_changed")
+	assert_eq((await console.DEBUG_execute(command))["code"], "empty_tile")
+	assert_eq(manager.get_units().size(), unit_count - 1)
+	assert_eq(manager.get_turn_number(), 0)
+	unit.current_action = null
 
 
 func test_rejected_spawns_leave_state_unchanged() -> void:
@@ -298,14 +331,14 @@ func test_spawn_waits_for_matching_reply_and_resolves_on_disconnect() -> void:
 	assert_eq(mock.requests.size(), 1)
 	var first_request_id: int = mock.requests[0][0]
 	assert_eq((await rpc.spawn("Infantry", 0, 0))["code"], "spawn_pending")
-	rpc.receive_spawn_reply(first_request_id + 1, DeveloperCommands.result("ok", "Wrong ID"))
+	rpc.receive_command_reply(first_request_id + 1, DeveloperCommands.result("ok", "Wrong ID"))
 	assert_eq(replies.size(), 0)
-	rpc.receive_spawn_reply(first_request_id, DeveloperCommands.result("ok", "Correct ID"))
+	rpc.receive_command_reply(first_request_id, DeveloperCommands.result("ok", "Correct ID"))
 	assert_eq(replies[0]["message"], "Correct ID")
 	DEBUG_record_spawn_reply(rpc, replies)
 	previous_multiplayer.server_disconnected.emit()
 	assert_eq(replies[1]["code"], "disconnected")
-	rpc.receive_spawn_reply(mock.requests[1][0], DeveloperCommands.result("ok", "Late"))
+	rpc.receive_command_reply(mock.requests[1][0], DeveloperCommands.result("ok", "Late"))
 	assert_eq(replies.size(), 2)
 
 

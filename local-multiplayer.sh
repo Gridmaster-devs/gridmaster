@@ -105,7 +105,7 @@ smoke_turns() {
 }
 
 smoke_console() {
-	sed -n '/^\[smoke\] \(spawned unit\|turn processing ms\): /p' "$LOG_DIR/$1.log"
+	sed -n '/^\[smoke\] \(spawned unit\|despawned unit\|turn processing ms\): /p' "$LOG_DIR/$1.log"
 }
 
 case "$mode" in
@@ -158,7 +158,7 @@ case "$mode" in
 			if [[ $status -eq 0 && ${#smoke_client_args[@]} -gt 0 ]]; then
 				c0="$(smoke_console player0)"; c1="$(smoke_console player1)"
 				if [[ -z "$c0" || "$c0" != "$c1" ]]; then
-					echo "Clients did not agree on the spawned unit and turn duration." >&2
+				echo "Clients did not agree on the spawn, despawn or turn duration." >&2
 					status=1
 				fi
 			fi

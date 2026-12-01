@@ -117,6 +117,7 @@ func _ready():
 	Networking.game_state_requested.connect(_on_game_state_requested)
 	Networking.request_peer_turn_end.connect(_on_team_turn_end)
 	Networking.developer_console_rpc.spawn_requested.connect(_on_spawn_requested)
+	Networking.developer_console_rpc.despawn_requested.connect(_on_despawn_requested)
 
 	Networking.game_upload_requested.connect(_on_game_upload_requested)
 
@@ -224,6 +225,8 @@ func _on_game_state_requested(peer_id: int) -> void:
 
 
 func _get_joined_player(peer_id: int) -> Player:
+	if server_state == null:
+		return null
 	var player_id: int = server_state.get_peer_player_id(peer_id)
 	if player_id < 0 or not server_state.clients.has(peer_id):
 		return null
@@ -233,7 +236,7 @@ func _get_joined_player(peer_id: int) -> Player:
 func _process_spawn_request(peer_id: int, type_name: String, x: int, y: int) -> Dictionary:
 	if not _dev_console_enabled:
 		return DeveloperCommands.result("unavailable", "The server has disabled developer commands.")
-	var player: Player = _get_joined_player(peer_id) if server_state != null else null
+	var player: Player = _get_joined_player(peer_id)
 	if player == null:
 		return DeveloperCommands.result("not_joined", "Join the match before spawning a unit.")
 	return DeveloperCommands.spawn(server_state.data_manager, server_state.game_over, player, type_name, x, y)
@@ -248,7 +251,26 @@ func _on_spawn_requested(peer_id: int, request_id: int, type_name: String, x: in
 		for joined_peer: int in server_state.peer_player_ids:
 			if _get_joined_player(joined_peer) != null:
 				rpc.receive_spawned_unit.rpc_id(joined_peer, snapshot)
-	rpc.receive_spawn_reply.rpc_id(peer_id, request_id, result)
+	rpc.receive_command_reply.rpc_id(peer_id, request_id, result)
+
+
+func _process_despawn_request(peer_id: int, x: int, y: int) -> Dictionary:
+	if not _dev_console_enabled:
+		return DeveloperCommands.result("unavailable", "The server has disabled developer commands.")
+	if _get_joined_player(peer_id) == null:
+		return DeveloperCommands.result("not_joined", "Join the match before despawning a unit.")
+	return DeveloperCommands.despawn(server_state.data_manager, server_state.game_over, x, y)
+
+
+func _on_despawn_requested(peer_id: int, request_id: int, x: int, y: int) -> void:
+	var result: Dictionary = _process_despawn_request(peer_id, x, y)
+	var rpc: DeveloperConsoleRPC = Networking.developer_console_rpc
+	if result["ok"]:
+		var unit_id: int = result["data"]["unit_id"]
+		for joined_peer: int in server_state.peer_player_ids:
+			if _get_joined_player(joined_peer) != null:
+				rpc.receive_despawned_unit.rpc_id(joined_peer, unit_id)
+	rpc.receive_command_reply.rpc_id(peer_id, request_id, result)
 
 
 func _unit_snapshot(unit: Unit) -> Dictionary:

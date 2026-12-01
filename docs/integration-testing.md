@@ -28,7 +28,7 @@ Ctrl-C stops the server and all clients. Use `--clients N` for a different numbe
 
 > ./local-multiplayer.sh --smoke [path/to/game.tres]
 
-This runs headless: it uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players to different teams, plays one turn, and exits 0 on success. With the default loopback binding, it also checks that both clients observe the same spawn before the turn advances and report the same server turn duration.
+This runs headless: it uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players to different teams, plays one turn, and exits 0 on success. With the default loopback binding, it also checks that both clients observe the same spawn and despawn before the turn advances and report the same server turn duration.
 
 ### Developer console
 
@@ -41,6 +41,8 @@ godot --headless --path grid-master-app res://server/Server.tscn
 The source server starts at `ws://127.0.0.1:8082`. Follow the upload and team selection steps above. Use matching debug builds of the server and clients to open the console.
 
 Press **F2** to open the console, **Enter** to run the command and **Esc** to close it. Try `types` to find an exact unit type name, then `spawn "Heavy Infantry" 3 5` if that type is registered and the tile is empty. Coordinates are zero-based. In multiplayer, the new unit belongs to the player mapped to the requesting peer and appears on the clients' boards subject to the normal fog of war. Use `units` to inspect the full board state.
+
+Run `despawn 3 5` to remove the unit on that tile, regardless of which player owns it. If the tile is empty, the console reports that there is no unit there. In multiplayer, the server applies the removal immediately and updates all joined clients.
 
 Within double quotes, type `\"` for a quote and `\\` for a backslash in a unit name.
 
@@ -63,12 +65,13 @@ Each result has `ok` (boolean), `code` (string), `message` (display text), and `
 | --- | --- |
 | `help` | `commands`, a dictionary from command names to syntax |
 | `spawn "Unit Type" X Y` | `unit_id` |
+| `despawn X Y` | `unit_id` |
 | `state` | `game_name`, `mode` (`singleplayer` or `multiplayer`), `turn_number` (completed turns), `width`, `height`, `active_player_id` (this client's player), `unit_count`, `game_over` |
 | `units` | `units`, an array of entries with `id`, `type`, `player_id`, `x`, `y`, and `hp` |
 | `types` | `types`, an array of exact registered names |
 | `perf` | `fps` and `turn_processing_ms`. Headless FPS and the turn sample before the first completed turn are `null`, displayed as `N/A`. |
 
-Stable error codes are `unavailable`, `empty_command`, `unknown_command`, `invalid_syntax`, `invalid_arguments`, `invalid_coordinates`, `unknown_unit_type`, `out_of_bounds`, `occupied`, `game_over`, `not_joined`, `spawn_pending`, `request_failed`, `disconnected`, `session_changed`, and `timeout`. Multiplayer permits one pending spawn per client. After a five-second timeout, an authoritative update can still reach the board. Inspect `units` before retrying.
+Stable error codes are `unavailable`, `empty_command`, `unknown_command`, `invalid_syntax`, `invalid_arguments`, `invalid_coordinates`, `unknown_unit_type`, `out_of_bounds`, `occupied`, `empty_tile`, `game_over`, `not_joined`, `spawn_pending`, `despawn_pending`, `request_failed`, `disconnected`, `session_changed`, and `timeout`. Multiplayer permits one pending spawn or despawn per client. After a five-second timeout, an authoritative update can still reach the board. Inspect `units` before retrying.
 
 ### Notes
 

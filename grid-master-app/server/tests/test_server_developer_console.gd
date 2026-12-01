@@ -35,6 +35,24 @@ func test_spawn_requires_enabled_console_and_joined_player() -> void:
 	assert_null(update["turn_processing_ms"])
 
 
+func test_despawn_requires_enabled_console_and_joined_player() -> void:
+	var manager: GameDataManager = state.data_manager
+	var unit: Unit = manager.get_units().values()[0]
+	var tile: Vector2i = unit.grid_position
+	assert_eq(server._process_despawn_request(2, tile.x, tile.y)["code"], "unavailable")
+	server._dev_console_enabled = true
+	state.join(2)
+	assert_eq(server._process_despawn_request(2, tile.x, tile.y)["code"], "not_joined")
+	state.assign_peer_to_team(2, 1)
+	state.game_over = true
+	assert_eq(server._process_despawn_request(2, tile.x, tile.y)["code"], "game_over")
+	assert_same(manager.get_unit_by_id(unit.getId()), unit)
+	state.game_over = false
+	assert_eq(server._process_despawn_request(2, tile.x, tile.y)["data"].get("unit_id", -1), unit.getId())
+	assert_null(manager.get_unit_by_id(unit.getId()))
+	assert_eq(server._process_despawn_request(2, tile.x, tile.y)["code"], "empty_tile")
+
+
 func test_two_joined_peers_competing_for_a_tile_create_one_unit() -> void:
 	server._dev_console_enabled = true
 	state.join(2)

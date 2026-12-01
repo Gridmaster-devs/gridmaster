@@ -7,6 +7,7 @@ signal opened
 const COMMANDS: Dictionary[String, String] = {
 	"help": "List commands and syntax.",
 	'spawn "Unit Type" X Y': "Spawn a unit at zero-based coordinates.",
+	"despawn X Y": "Remove the unit at zero-based coordinates.",
 	"state": "Show the current game state.",
 	"units": "List units on the board.",
 	"types": "List registered unit types.",
@@ -86,9 +87,14 @@ func _on_text_submitted(line: String) -> void:
 		_transcript.add_text("%s\n" % result["message"])
 
 
-func _spawn(args: Array[String]) -> Dictionary:
+func _change_units(args: Array[String]) -> Dictionary:
+	var spawning: bool = args[0] == "spawn"
+	var coordinate_start: int = 2 if spawning else 1
+	if args.size() != coordinate_start + 2:
+		var usage: String = 'spawn "Unit Type" X Y' if spawning else "despawn X Y"
+		return DeveloperCommands.result("invalid_arguments", "Usage: %s" % usage)
 	var coordinates: Array[int] = []
-	for value: String in args.slice(2):
+	for value: String in args.slice(coordinate_start):
 		if not value.is_valid_int():
 			return DeveloperCommands.result("invalid_coordinates", "Coordinates must be integers.")
 		var digits: String = value.lstrip("+-").lstrip("0")
@@ -96,9 +102,15 @@ func _spawn(args: Array[String]) -> Dictionary:
 			return DeveloperCommands.result("out_of_bounds", "The requested tile is outside the map.")
 		var coordinate: int = digits.to_int()
 		coordinates.append(-coordinate if value.begins_with("-") else coordinate)
+	var x: int = coordinates[0]
+	var y: int = coordinates[1]
+	if spawning:
+		if is_multiplayer_session():
+			return await Networking.developer_console_rpc.spawn(args[1], x, y)
+		return _game_master.spawn_local_unit(args[1], x, y)
 	if is_multiplayer_session():
-		return await Networking.developer_console_rpc.spawn(args[1], coordinates[0], coordinates[1])
-	return _game_master.spawn_local_unit(args[1], coordinates[0], coordinates[1])
+		return await Networking.developer_console_rpc.despawn(x, y)
+	return _game_master.despawn_local_unit(x, y)
 
 
 func _state(manager: GameDataManager) -> Dictionary:
@@ -189,7 +201,7 @@ func _tokenize(line: String, args: Array[String]) -> bool:
 	return true
 
 
-## TESTING Runs the same command as the overlay and awaits an authoritative spawn reply.
+## TESTING Runs the same command as the overlay and awaits any authoritative reply.
 func DEBUG_execute(line: String) -> Dictionary:
 	var manager: GameDataManager = _game_master.data_manager
 	if _mode.is_empty() or manager == null:
@@ -199,10 +211,8 @@ func DEBUG_execute(line: String) -> Dictionary:
 		return DeveloperCommands.result("invalid_syntax", "Double quotes must enclose a whole argument.")
 	if args.is_empty():
 		return DeveloperCommands.result("empty_command", "Enter a command. See help.")
-	if args[0] == "spawn":
-		if args.size() != 4:
-			return DeveloperCommands.result("invalid_arguments", 'Usage: spawn "Unit Type" X Y')
-		return await _spawn(args)
+	if args[0] in ["spawn", "despawn"]:
+		return await _change_units(args)
 	if args.size() != 1:
 		return DeveloperCommands.result("invalid_arguments", "%s takes no arguments. See help." % args[0])
 	match args[0]:

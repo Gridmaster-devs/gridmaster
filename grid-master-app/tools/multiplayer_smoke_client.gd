@@ -11,7 +11,7 @@
 ## the turn. It prints "[smoke] turns: start=N end=M" so the launcher can check
 ## that all players shared the same turn. Any failure or a 30 s timeout exits 1.
 ## With --check-dev-console, both players use the Executioner scene and wait to
-## observe the same spawned unit before submitting their turn. Pass both clients
+## observe the same spawn and despawn before submitting their turn. Pass both clients
 ## the same fresh --join-ready-file path so player 1 can signal when it has joined.
 extends SceneTree
 
@@ -29,6 +29,7 @@ var _join_ready_file: String = ""
 var _game_master: Node
 var _console: Node
 var _spawned_unit_id: int = -1
+var _despawned_unit_id: int = -1
 
 
 func _initialize() -> void:
@@ -85,6 +86,7 @@ func _start_player() -> void:
 		root.add_child(_game_master)
 		_console = _game_master.get_node("DeveloperConsole")
 		net.developer_console_rpc.unit_spawned.connect(_on_unit_spawned)
+		net.developer_console_rpc.unit_despawned.connect(_on_unit_despawned)
 	net.connected_to_server_signal.connect(func(): _log("connected to %s" % url))
 	net.teams_received.connect(_on_teams_received)
 	net.game_file_received.connect(_on_game_file_received)
@@ -149,6 +151,10 @@ func _on_game_state_received(state: Dictionary) -> void:
 	if not spawn["ok"] or spawn["data"]["unit_id"] != _spawned_unit_id:
 		_done(false, "spawn reply does not match the unit observed on the board: %s" % spawn["message"])
 		return
+	var despawn: Dictionary = await _console.DEBUG_execute("despawn %d %d" % [tile.x, tile.y])
+	if not despawn["ok"] or despawn["data"]["unit_id"] != _despawned_unit_id:
+		_done(false, "despawn reply does not match the removal observed on the board: %s" % despawn["message"])
+		return
 	_game_master.end_turn()
 
 
@@ -179,6 +185,15 @@ func _on_unit_spawned(snapshot: Dictionary) -> void:
 		return
 	_spawned_unit_id = unit.getId()
 	_log("spawned unit: %d" % _spawned_unit_id)
+
+
+func _on_unit_despawned(unit_id: int) -> void:
+	var manager: Object = _game_master.data_manager
+	if unit_id != _spawned_unit_id or manager.get_unit_by_id(unit_id) != null or manager.get_turn_number() != _start_turn:
+		_done(false, "unit removal did not reach the board before the turn ended")
+		return
+	_despawned_unit_id = unit_id
+	_log("despawned unit: %d" % unit_id)
 	if player_index != 0:
 		# Let the current RPC finish before sending the turn.
 		_game_master.end_turn.call_deferred()
@@ -188,8 +203,8 @@ func _on_turn_ended(state: Dictionary) -> void:
 	var end_turn := int(state.get("turn_number", -1))
 	if _check_console:
 		var perf: Dictionary = await _console.DEBUG_execute("perf")
-		if _spawned_unit_id < 0 or not perf["ok"] or not perf["data"]["turn_processing_ms"] is float:
-			_done(false, "missing spawned unit or authoritative turn duration")
+		if _despawned_unit_id < 0 or not perf["ok"] or not perf["data"]["turn_processing_ms"] is float:
+			_done(false, "missing despawn or authoritative turn duration")
 			return
 		_log("turn processing ms: %.3f" % perf["data"]["turn_processing_ms"])
 	# local-multiplayer.sh compares these lines across players.

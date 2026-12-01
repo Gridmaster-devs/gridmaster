@@ -48,7 +48,7 @@ func is_loopback_game_connection() -> bool:
 
 func _on_server_disconnected() -> void:
 	_server_endpoint = ""
-	developer_console_rpc.cancel_pending_spawn("disconnected", "The server disconnected.")
+	developer_console_rpc.cancel_pending_command("disconnected", "The server disconnected.")
 
 
 # ---
