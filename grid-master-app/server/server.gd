@@ -118,6 +118,7 @@ func _ready():
 	Networking.request_peer_turn_end.connect(_on_team_turn_end)
 	Networking.developer_console_rpc.spawn_requested.connect(_on_spawn_requested)
 	Networking.developer_console_rpc.despawn_requested.connect(_on_despawn_requested)
+	Networking.developer_console_rpc.resource_change_requested.connect(_on_resource_change_requested)
 
 	Networking.game_upload_requested.connect(_on_game_upload_requested)
 
@@ -270,6 +271,25 @@ func _on_despawn_requested(peer_id: int, request_id: int, x: int, y: int) -> voi
 		for joined_peer: int in server_state.peer_player_ids:
 			if _get_joined_player(joined_peer) != null:
 				rpc.receive_despawned_unit.rpc_id(joined_peer, unit_id)
+	rpc.receive_command_reply.rpc_id(peer_id, request_id, result)
+
+
+func _process_change_resource_request(peer_id: int, player_id_text: String, resource_name: String, delta_text: String) -> Dictionary:
+	if not _dev_console_enabled:
+		return DeveloperCommands.result("unavailable", "The server has disabled developer commands.")
+	if _get_joined_player(peer_id) == null:
+		return DeveloperCommands.result("not_joined", "Join the match before changing resources.")
+	return DeveloperCommands.change_resource(server_state.data_manager, server_state.game_over, player_id_text, resource_name, delta_text)
+
+
+func _on_resource_change_requested(peer_id: int, request_id: int, player_id_text: String, resource_name: String, delta_text: String) -> void:
+	var result: Dictionary = _process_change_resource_request(peer_id, player_id_text, resource_name, delta_text)
+	var rpc: DeveloperConsoleRPC = Networking.developer_console_rpc
+	if result["ok"]:
+		var balance: Dictionary = result["data"]
+		for joined_peer: int in server_state.peer_player_ids:
+			if _get_joined_player(joined_peer) != null:
+				rpc.receive_resource_balance.rpc_id(joined_peer, balance["player_id"], balance["resource_name"], balance["amount"])
 	rpc.receive_command_reply.rpc_id(peer_id, request_id, result)
 
 

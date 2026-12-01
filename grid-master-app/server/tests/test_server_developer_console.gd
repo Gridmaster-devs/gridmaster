@@ -53,6 +53,27 @@ func test_despawn_requires_enabled_console_and_joined_player() -> void:
 	assert_eq(server._process_despawn_request(2, tile.x, tile.y)["code"], "empty_tile")
 
 
+func test_change_resource_requires_enabled_console_and_joined_player() -> void:
+	var manager: GameDataManager = state.data_manager
+	manager.get_game_defintion().resources = ["Iron Ore"]
+	assert_eq(server._process_change_resource_request(2, "2", "Iron Ore", "5")["code"], "unavailable")
+	server._dev_console_enabled = true
+	assert_eq(server._process_change_resource_request(2, "2", "Iron Ore", "5")["code"], "not_joined")
+	state.join(2)
+	assert_eq(server._process_change_resource_request(2, "2", "Iron Ore", "5")["code"], "not_joined")
+	state.assign_peer_to_team(2, 1)
+	state.game_over = true
+	assert_eq(server._process_change_resource_request(2, "2", "Iron Ore", "5")["code"], "game_over")
+	assert_eq(manager.get_player_resources(2)["Iron Ore"], 0)
+	state.game_over = false
+	assert_eq(server._process_change_resource_request(2, "2", "Iron Ore", "9223372036854775808")["code"], "invalid_arguments")
+	var result: Dictionary = server._process_change_resource_request(2, "2", "Iron Ore", "5")
+	assert_eq_deep(result["data"], {"player_id": 2, "resource_name": "Iron Ore", "amount": 5})
+	assert_eq(manager.get_player_resources(2)["Iron Ore"], 5)
+	assert_eq(manager.get_player_resources(1)["Iron Ore"], 0)
+	assert_eq(manager.get_turn_number(), 0)
+
+
 func test_two_joined_peers_competing_for_a_tile_create_one_unit() -> void:
 	server._dev_console_enabled = true
 	state.join(2)

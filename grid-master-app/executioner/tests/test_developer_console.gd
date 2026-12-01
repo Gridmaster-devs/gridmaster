@@ -62,6 +62,9 @@ func test_availability_and_inspection() -> void:
 	assert_eq(help["code"], "ok")
 	assert_has(help["data"]["commands"], "spawn")
 	assert_eq(help["data"]["commands"].get("despawn"), "despawn X Y")
+	assert_eq(help["data"]["commands"].get("resources"), "resources")
+	assert_eq(help["data"]["commands"].get("player_resources"), "player_resources")
+	assert_eq(help["data"]["commands"].get("change_resource"), 'change_resource PLAYER_ID "Resource Name" DELTA')
 	var state: Dictionary = (await console.DEBUG_execute("state"))["data"]
 	var manager: GameDataManager = game_master.data_manager
 	assert_eq_deep(state, {
@@ -81,6 +84,113 @@ func test_availability_and_inspection() -> void:
 		"id": unit.getId(), "type": unit.type.unit_name, "player_id": unit.get_player_id(),
 		"x": unit.grid_position.x, "y": unit.grid_position.y, "hp": unit.hp,
 	})
+
+
+func test_lists_resources_in_definition_order_and_all_players() -> void:
+	var game: GameDefinitionResource = GAME.duplicate()
+	game.resources = ["Zinc", "Iron Ore"]
+	game_master.local_init_game(game)
+	var manager: GameDataManager = game_master.data_manager
+	manager.set_resource_amount(2, "Iron Ore", 7)
+	var resources: Dictionary = await console.DEBUG_execute("resources")
+	assert_eq(resources["data"].get("resources"), ["Zinc", "Iron Ore"])
+	assert_eq(resources["message"], "Zinc\nIron Ore")
+	var players: Array = (await console.DEBUG_execute("player_resources"))["data"].get("players", [])
+	assert_eq(players.size(), manager.get_players().size())
+	for player: Player in manager.get_players().values():
+		assert_has(players, {
+			"player_id": player.player_id, "player_name": player.player_name,
+			"resources": {"Zinc": 0, "Iron Ore": 7 if player.player_id == 2 else 0},
+		})
+
+
+func test_resource_commands_report_empty_definitions() -> void:
+	var game: GameDefinitionResource = GAME.duplicate()
+	game.resources = []
+	game_master.local_init_game(game)
+	var resources: Dictionary = await console.DEBUG_execute("resources")
+	assert_eq(resources["message"], "No global resources defined.")
+	assert_eq(resources["data"].get("resources"), [])
+	var balances: Dictionary = await console.DEBUG_execute("player_resources")
+	assert_string_contains(balances["message"], "No global resources defined.")
+	var players: Array = balances["data"].get("players", [])
+	assert_eq(players.size(), game_master.data_manager.get_players().size())
+	for player: Dictionary in players:
+		assert_eq(player["resources"], {})
+
+
+func test_change_resource_handles_quoted_names_and_refreshes_toolbar_immediately() -> void:
+	var game: GameDefinitionResource = GAME.duplicate()
+	var resource_name: String = 'Iron "Ore" \\ Stock'
+	game.resources = [resource_name]
+	game_master.local_init_game(game)
+	var manager: GameDataManager = game_master.data_manager
+	var player_id: int = manager.get_client_player_id()
+	var gui: InGameDefaultGUI = game_master.gui_scene
+	var command: String = 'change_resource %d "Iron \\"Ore\\" \\\\ Stock" ' % player_id
+	var result: Dictionary = await console.DEBUG_execute(command + "+0009")
+	assert_eq_deep(result["data"], {"player_id": player_id, "resource_name": resource_name, "amount": 9})
+	assert_eq(gui._resources_container.get_child(0)._amount_label.text, "9")
+	assert_eq((await console.DEBUG_execute(command + "-4"))["data"].get("amount"), 5)
+	assert_eq(gui._resources_container.get_child(0)._amount_label.text, "5")
+	assert_eq((await console.DEBUG_execute(command + "0"))["data"].get("amount"), 5)
+	assert_eq((await console.DEBUG_execute(command + "-9223372036854775808"))["data"].get("amount"), 0)
+	assert_eq(gui._resources_container.get_child(0)._amount_label.text, "0")
+	assert_eq(manager.get_turn_number(), 0)
+	await wait_process_frames(1)
+
+
+func test_change_resource_rejects_invalid_input_without_changing_balance() -> void:
+	var game: GameDefinitionResource = GAME.duplicate()
+	game.resources = ["Iron Ore"]
+	game_master.local_init_game(game)
+	var command: String = 'change_resource -1 "Iron Ore" '
+	assert_eq((await console.DEBUG_execute(command + "9223372036854775807"))["data"].get("amount"), 9223372036854775807)
+	var errors: Dictionary = {
+		'change_resource -1 "Iron Ore"': "invalid_arguments",
+		'change_resource -1 "Iron Ore 1': "invalid_syntax",
+		'change_resource 1.0 "Iron Ore" 1': "invalid_arguments",
+		'change_resource 9223372036854775808 "Iron Ore" 1': "invalid_arguments",
+		'change_resource 999 "Iron Ore" 1': "unknown_player",
+		'change_resource -1 "iron ore" 1': "unknown_resource",
+		command + "1.5": "invalid_arguments",
+		command + "+": "invalid_arguments",
+		command + "9223372036854775808": "invalid_arguments",
+		command + "-9223372036854775809": "invalid_arguments",
+		command + "1": "resource_overflow",
+	}
+	for line: String in errors:
+		assert_eq((await console.DEBUG_execute(line))["code"], errors[line], line)
+	game_master._game_over = true
+	assert_eq((await console.DEBUG_execute(command + "-1"))["code"], "game_over")
+	assert_eq(game_master.data_manager.get_player_resources(-1)["Iron Ore"], 9223372036854775807)
+
+
+func test_absolute_resource_update_preserves_queued_action_and_turn() -> void:
+	var update: Dictionary = DEBUG_prepare_network_game()
+	update["dev_console_revision"] = DeveloperConsoleRPC.REVISION
+	var manager: GameDataManager = game_master.data_manager
+	manager.get_game_defintion().resources = ["Iron Ore"]
+	var player_id: int = manager.get_client_player_id()
+	var rpc: DeveloperConsoleRPC = Networking.developer_console_rpc
+	rpc.receive_resource_balance(player_id, "Iron Ore", 17)
+	assert_eq(manager.get_player_resources(player_id)["Iron Ore"], 0)
+	game_master._on_game_state_received(update)
+	var unit: Unit = manager.get_units().values()[0]
+	var action := MoveAction.new([DEBUG_find_empty_tile()], unit.get_player_id(), unit, manager)
+	unit.current_action = action
+	var gui: InGameDefaultGUI = game_master.gui_scene
+	for replay: int in range(2):
+		rpc.receive_resource_balance(player_id, "Iron Ore", 17)
+		assert_eq(manager.get_player_resources(player_id)["Iron Ore"], 17)
+		assert_eq(gui._resources_container.get_child(0)._amount_label.text, "17")
+		assert_same(manager.get_unit_by_id(unit.getId()).current_action, action)
+		assert_eq(manager.get_turn_number(), 4)
+	unit.current_action = null
+	previous_multiplayer.server_disconnected.emit()
+	rpc.receive_resource_balance(player_id, "Iron Ore", 21)
+	assert_eq(manager.get_player_resources(player_id)["Iron Ore"], 17)
+	await wait_process_frames(1)
 
 
 func test_quoted_spawn_uses_local_player_and_refreshes_board() -> void:
@@ -331,6 +441,7 @@ func test_spawn_waits_for_matching_reply_and_resolves_on_disconnect() -> void:
 	assert_eq(mock.requests.size(), 1)
 	var first_request_id: int = mock.requests[0][0]
 	assert_eq((await rpc.spawn("Infantry", 0, 0))["code"], "spawn_pending")
+	assert_eq((await rpc.change_resource("2", "Iron Ore", "5"))["code"], "change_resource_pending")
 	rpc.receive_command_reply(first_request_id + 1, DeveloperCommands.result("ok", "Wrong ID"))
 	assert_eq(replies.size(), 0)
 	rpc.receive_command_reply(first_request_id, DeveloperCommands.result("ok", "Correct ID"))

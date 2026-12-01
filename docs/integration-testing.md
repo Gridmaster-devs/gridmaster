@@ -44,7 +44,13 @@ Press **F2** to open the console, **Enter** to run the command and **Esc** to cl
 
 Run `despawn 3 5` to remove the unit on that tile, regardless of which player owns it. If the tile is empty, the console reports that there is no unit there. In multiplayer, the server applies the removal immediately and updates all joined clients.
 
-Within double quotes, type `\"` for a quote and `\\` for a backslash in a unit name.
+Run `resources` to list the exact global resource names in game-definition order. Run `player_resources` to see each player's ID, name, and full balance, including zero amounts and neutral player `-1`. Both commands report when the game defines no resources.
+
+Run `change_resource PLAYER_ID "Resource Name" DELTA` to adjust one balance. Use the exact resource name and a signed 64-bit integer delta. For example, `change_resource 2 "Iron Ore" -5` subtracts up to five. Balances stop at zero, a zero delta reports the current balance, and an edit that would exceed the integer limit is rejected. Edits are disabled after game over.
+
+Within double quotes, type `\"` for a quote and `\\` for a backslash in a unit or resource name.
+
+To check resource synchronization, join with two loopback clients and load a game that defines a global resource. Use `player_resources` to find the second client's player ID, then add to that player's balance from the first client's console. Before either client ends the turn, check `player_resources` on both clients and the second client's resource bar for the new amount.
 
 For an overlay check, open the console over a loaded game, verify the input has focus, and try clicking the board and **End Turn** while it is open. Close it with **Esc** and check that gameplay input works again. **F2** should leave the overlay closed in release builds and on servers without console support.
 
@@ -69,9 +75,14 @@ Each result has `ok` (boolean), `code` (string), `message` (display text), and `
 | `state` | `game_name`, `mode` (`singleplayer` or `multiplayer`), `turn_number` (completed turns), `width`, `height`, `active_player_id` (this client's player), `unit_count`, `game_over` |
 | `units` | `units`, an array of entries with `id`, `type`, `player_id`, `x`, `y`, and `hp` |
 | `types` | `types`, an array of exact registered names |
+| `resources` | `resources`, an array of exact global resource names in game-definition order |
+| `player_resources` | `players`, an array of rows with `player_id`, `player_name`, and `resources`, a map from resource names to integer balances |
+| `change_resource PLAYER_ID "Resource Name" DELTA` | `player_id`, `resource_name`, and `amount`, the resulting integer balance |
 | `perf` | `fps` and `turn_processing_ms`. Headless FPS and the turn sample before the first completed turn are `null`, displayed as `N/A`. |
 
-Stable error codes are `unavailable`, `empty_command`, `unknown_command`, `invalid_syntax`, `invalid_arguments`, `invalid_coordinates`, `unknown_unit_type`, `out_of_bounds`, `occupied`, `empty_tile`, `game_over`, `not_joined`, `spawn_pending`, `despawn_pending`, `request_failed`, `disconnected`, `session_changed`, and `timeout`. Multiplayer permits one pending spawn or despawn per client. After a five-second timeout, an authoritative update can still reach the board. Inspect `units` before retrying.
+Stable error codes are `unavailable`, `empty_command`, `unknown_command`, `invalid_syntax`, `invalid_arguments`, `invalid_coordinates`, `unknown_unit_type`, `out_of_bounds`, `occupied`, `empty_tile`, `unknown_player`, `unknown_resource`, `resource_overflow`, `game_over`, `not_joined`, `spawn_pending`, `despawn_pending`, `change_resource_pending`, `request_failed`, `disconnected`, `session_changed`, and `timeout`.
+
+Multiplayer permits one pending mutation per client across `spawn`, `despawn`, and `change_resource`. After a five-second timeout, an authoritative update can still arrive. Inspect `units` or `player_resources` before retrying the corresponding command.
 
 ### Notes
 

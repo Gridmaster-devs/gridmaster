@@ -11,6 +11,9 @@ const COMMANDS: Dictionary[String, String] = {
 	"state": "Show the current game state.",
 	"units": "List units on the board.",
 	"types": "List registered unit types.",
+	"resources": "List defined global resources.",
+	"player_resources": "List global resource balances for every player.",
+	'change_resource PLAYER_ID "Resource Name" DELTA': "Add or subtract from a player's global resource balance.",
 	"perf": "Show FPS and the last turn processing time.",
 }
 
@@ -113,6 +116,14 @@ func _change_units(args: Array[String]) -> Dictionary:
 	return _game_master.despawn_local_unit(x, y)
 
 
+func _change_resource(args: Array[String]) -> Dictionary:
+	if args.size() != 4:
+		return DeveloperCommands.result("invalid_arguments", 'Usage: change_resource PLAYER_ID "Resource Name" DELTA')
+	if is_multiplayer_session():
+		return await Networking.developer_console_rpc.change_resource(args[1], args[2], args[3])
+	return _game_master.change_local_resource(args[1], args[2], args[3])
+
+
 func _state(manager: GameDataManager) -> Dictionary:
 	var data: Dictionary = {
 		"game_name": manager.get_game_name(),
@@ -159,6 +170,27 @@ func _types(manager: GameDataManager) -> Dictionary:
 	types.sort()
 	var message: String = "No registered unit types." if types.is_empty() else "\n".join(types)
 	return DeveloperCommands.result("ok", message, {"types": types})
+
+
+func _resources(manager: GameDataManager) -> Dictionary:
+	var resources: Array[String] = manager.get_game_defintion().resources.duplicate()
+	var message: String = "No global resources defined." if resources.is_empty() else "\n".join(resources)
+	return DeveloperCommands.result("ok", message, {"resources": resources})
+
+
+func _player_resources(manager: GameDataManager) -> Dictionary:
+	var players: Array[Dictionary] = []
+	var lines: PackedStringArray = []
+	if manager.get_game_defintion().resources.is_empty():
+		lines.append("No global resources defined.")
+	for player: Player in manager.get_players().values():
+		var amounts: Dictionary[String, int] = manager.get_player_resources(player.player_id)
+		players.append({"player_id": player.player_id, "player_name": player.player_name, "resources": amounts})
+		var line: String = "Player %d (%s)" % [player.player_id, player.player_name]
+		for resource_name: String in amounts:
+			line += " | %s: %d" % [resource_name, amounts[resource_name]]
+		lines.append(line)
+	return DeveloperCommands.result("ok", "\n".join(lines), {"players": players})
 
 
 func _perf() -> Dictionary:
@@ -213,6 +245,8 @@ func DEBUG_execute(line: String) -> Dictionary:
 		return DeveloperCommands.result("empty_command", "Enter a command. See help.")
 	if args[0] in ["spawn", "despawn"]:
 		return await _change_units(args)
+	if args[0] == "change_resource":
+		return await _change_resource(args)
 	if args.size() != 1:
 		return DeveloperCommands.result("invalid_arguments", "%s takes no arguments. See help." % args[0])
 	match args[0]:
@@ -229,6 +263,10 @@ func DEBUG_execute(line: String) -> Dictionary:
 			return _units(manager)
 		"types":
 			return _types(manager)
+		"resources":
+			return _resources(manager)
+		"player_resources":
+			return _player_resources(manager)
 		"perf":
 			return _perf()
 		_:

@@ -45,7 +45,7 @@ var _game_over_popup: GameOverPopup = null
 var _game_over := false
 var _client_player_eliminated := false
 var _eliminated_players: Array[int] = []
-var _accepts_unit_updates: bool = false
+var _accepts_console_updates: bool = false
 var turn_processing_ms: Variant = null
 
 const GAME_OVER_POPUP_SCENE := preload("res://executioner/main/game_master/gui_scenes/gui_elements/game_over_popup.tscn")
@@ -73,6 +73,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	Networking.developer_console_rpc.unit_spawned.connect(_apply_spawned_unit)
 	Networking.developer_console_rpc.unit_despawned.connect(_apply_despawned_unit)
+	Networking.developer_console_rpc.resource_balance_changed.connect(_apply_resource_balance)
 	developer_console.opened.connect(_click_tracker.reset)
 	switch_gui_scene(LOAD_GAME_GUI, null)
 
@@ -84,7 +85,7 @@ func _ready() -> void:
 ## Initializes the data  when a [GameDefinitionResource] is available
 func initGameDataFromGameDefinition(game_definition_resource : GameDefinitionResource) -> void:
 	turn_processing_ms = null
-	_accepts_unit_updates = false
+	_accepts_console_updates = false
 	if developer_console != null:
 		developer_console.set_session("")
 		Networking.developer_console_rpc.cancel_pending_command("session_changed", "A new game was loaded.")
@@ -133,8 +134,23 @@ func despawn_local_unit(x: int, y: int) -> Dictionary:
 	return result
 
 
+func change_local_resource(player_id_text: String, resource_name: String, delta_text: String) -> Dictionary:
+	var result: Dictionary = DeveloperCommands.change_resource(data_manager, _game_over, player_id_text, resource_name, delta_text)
+	if result["ok"] and result["data"]["player_id"] == data_manager.get_client_player_id():
+		_update_resources_gui()
+	return result
+
+
+func _apply_resource_balance(player_id: int, resource_name: String, amount: int) -> void:
+	if not _accepts_console_updates:
+		return
+	data_manager.set_resource_amount(player_id, resource_name, amount)
+	if player_id == data_manager.get_client_player_id():
+		_update_resources_gui()
+
+
 func _apply_spawned_unit(snapshot: Dictionary) -> void:
-	if not _accepts_unit_updates:
+	if not _accepts_console_updates:
 		return
 	if data_manager.get_unit_by_id(snapshot["id"]) != null:
 		return
@@ -143,7 +159,7 @@ func _apply_spawned_unit(snapshot: Dictionary) -> void:
 
 
 func _apply_despawned_unit(unit_id: int) -> void:
-	if not _accepts_unit_updates:
+	if not _accepts_console_updates:
 		return
 	var unit: Unit = data_manager.get_unit_by_id(unit_id)
 	if unit == null:
@@ -319,7 +335,7 @@ func _on_connection_failed():
 	_set_load_game_status("Connection to the server failed.")
 
 func _on_server_disconnected() -> void:
-	_accepts_unit_updates = false
+	_accepts_console_updates = false
 	if developer_console.is_multiplayer_session():
 		developer_console.set_session("")
 	turn_processing_ms = null
@@ -368,8 +384,8 @@ func _on_game_state_received(state_update: Dictionary) -> void:
 	_apply_state_update(state_update)
 	switch_gui_scene(IN_GAME_DEFAULT_GUI, data_manager.get_game_name())
 	if Global.game_type == Global.GameType.MULTIPLAYER:
-		_accepts_unit_updates = state_update.get("dev_console_revision") == DeveloperConsoleRPC.REVISION
-		var can_open_console: bool = _accepts_unit_updates and Networking.is_loopback_game_connection()
+		_accepts_console_updates = state_update.get("dev_console_revision") == DeveloperConsoleRPC.REVISION
+		var can_open_console: bool = _accepts_console_updates and Networking.is_loopback_game_connection()
 		developer_console.set_session("multiplayer" if can_open_console else "")
 	_update_server_turn_sample(state_update)
 	_apply_eliminated_players_from_state(state_update)
