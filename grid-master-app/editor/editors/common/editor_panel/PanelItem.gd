@@ -59,7 +59,7 @@ func get_value():
 		PanelType.SPINBOX:
 			var node : SpinBox = get_content() as SpinBox
 			node.apply()
-			return node.get_line_edit().text as float
+			return node.value
 			
 func set_value(val): 
 	match type:
