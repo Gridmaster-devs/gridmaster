@@ -420,7 +420,13 @@ func test_unit_editor_production_cost_spin_box() -> void:
 	item.load_from_unit_resource(resource)
 	assert_eq(cost.value, 1.0)
 	await wait_process_frames(1)
-	cost.get_line_edit().text = "0"
+	var cost_input: LineEdit = cost.get_line_edit()
+	cost_input.edit()
+	assert_true(cost_input.is_editing())
+	cost_input.text = "5"
+	item.save_to_unit_resource(resource)
+	assert_eq(resource.get_attribute_value("production_cost"), 5.0)
+	cost_input.text = "0"
 	item.save_to_unit_resource(resource)
 	assert_eq(resource.get_attribute_value("production_cost"), 1.0)
 

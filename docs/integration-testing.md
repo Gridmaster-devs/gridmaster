@@ -28,13 +28,13 @@ Ctrl-C stops the server and all clients. Use `--clients N` for a different numbe
 
 > ./local-multiplayer.sh --smoke [path/to/game.tres]
 
-This runs headless: it uploads a game (default `grid-master-app/Production test.tres`), joins two players to different teams, plays one turn, and exits 0 on success. Run it after changing networking or server code.
+This runs headless: it uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players to different teams, plays one turn, and exits 0 on success. Run it after changing networking or server code.
 
 ### Notes
 
 - **Port:** the server listens on port 443 by default, which is what the Docker image and Azure expect. On Linux, including WSL, ports below 1024 need root, so the script uses port 8082. To run the server by hand, pass `-- --port=8082` after the scene path, or set `GRIDMASTER_PORT`.
 - **Network access:** the script makes the server listen on `127.0.0.1` only. The server accepts game uploads from anyone without authentication, and a game file can contain code, so don't expose it on a network you don't trust. To test from another device, set `GRIDMASTER_BIND=0.0.0.0` (or pass `-- --bind=0.0.0.0` when running the server by hand).
-- **Old game files:** `game.tres`, `orcs_humans_elves.tres` and `game_cats_dogs*.tres` were saved before units had IDs, and the server rejects them. Re-saving them in the editor doesn't add the IDs, so use `Production test.tres` or a game made in the current editor.
+- **Legacy units:** The game editor assigns IDs to units without one when importing legacy games such as `game_cats_dogs*.tres`.
 - **File size:** uploads and game file downloads are limited to 10 MB, the WebSocket buffer size. `game editor test.tres` is 25 MB and doesn't fit.
 
 ## Docker compose

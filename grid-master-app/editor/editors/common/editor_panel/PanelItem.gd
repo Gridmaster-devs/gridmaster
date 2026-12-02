@@ -58,7 +58,9 @@ func get_value():
 			return index
 		PanelType.SPINBOX:
 			var node : SpinBox = get_content() as SpinBox
-			node.apply()
+			# The line edit can still show the previous unit's value until redraw.
+			if node.get_line_edit().is_editing():
+				node.apply()
 			return node.value
 			
 func set_value(val): 

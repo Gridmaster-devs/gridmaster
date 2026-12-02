@@ -31,6 +31,7 @@ func remove_selected_from_tree():
 	if (selected != null):
 		index = selected.get_index()
 		tree_root.remove_child(selected)
+		selected.free()
 		units -= 1
 	return index
 
@@ -41,6 +42,7 @@ func reset_units():
 	unit_resources.clear()
 	for child in tree_root.get_children():
 		tree_root.remove_child(child)
+		child.free()
 	
 	# TODO clean up the signals between file tree panel and unit editor, might be enough to use the 
 	# single units_changed instead of a mix of multiple signals and direct function calls i.e.
@@ -80,7 +82,7 @@ func add_unit_from_resource(unit_resource : UnitResource) -> bool:
 		item.set_text(0, "Unnamed unit")
 	else:
 		item.set_text(0, unit_name)
-		
+
 	unit_resources.append(unit_resource)
 	
 	#tree_id_to_unit_resource_id[units] = unit_resource.id
@@ -130,9 +132,10 @@ func link_unit_editor(ue : UnitEditor):
 
 func get_units() -> Array[UnitResource]:
 	return unit_resources
-	
 
-func set_units(units_p : Array[UnitResource]) -> bool:
+
+## Rejects duplicate explicit IDs before changing the current unit collection.
+func validate_units(units_p: Array[UnitResource]) -> bool:
 	var ids: Array[int] = []
 	for unit in units_p:
 		if unit.get_attribute_value("id") == null:
@@ -141,6 +144,12 @@ func set_units(units_p : Array[UnitResource]) -> bool:
 			_show_duplicate_id_error(unit.id)
 			return false
 		ids.append(unit.id)
+	return true
+
+
+func set_units(units_p : Array[UnitResource]) -> bool:
+	if not validate_units(units_p):
+		return false
 	var reserved_ids := _reserved_ids(units_p)
 	for unit in units_p:
 		if unit.get_attribute_value("id") == null:

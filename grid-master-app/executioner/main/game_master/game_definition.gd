@@ -22,6 +22,9 @@ var unit_types : Dictionary[int, UnitType] = {} ## All the types of units in the
 var players : Dictionary[int, Player] = {-1 : Player.NEUTRAL_PLAYER} ## All the players in the game
 var teams : Dictionary[int, Team] = {-1 : Team.NEUTRAL_TEAM} ## All the teams in the game
 
+var resources : Array[String] = [] ## The names of the global resources in the game
+var resource_icons : Dictionary[String, Texture2D] = {} ## The icons of the global resources by name
+
 # These are used for generating team and player ids
 var teams_index = 0 # Count for how many teams there are
 var players_index = 0 # Count for how many players there are
@@ -31,12 +34,35 @@ var players_index = 0 # Count for how many players there are
 func initUnitTypesFromResource(game_definition : GameDefinitionResource, 
 								unit_name_type_dict: Dictionary[String, int]) -> void:
 	var gd_units : Array[UnitResource] = game_definition.load_units()
-	var fallback_id: int = 0
+
+	# Leave unresolved production references unresolved when assigning legacy IDs.
+	var reserved_ids: Dictionary[int, bool] = {}
 	for unit in gd_units:
-		var cur_unit_type = UnitType.initFromUnitResource(unit, fallback_id)
+		if unit.get_attribute_value("id") != null:
+			reserved_ids[unit.id] = true
+		var references: Variant = unit.get_attribute_value("producible_units")
+		if references is Array:
+			for reference in references:
+				if reference is int:
+					reserved_ids[reference] = true
+
+	var next_free_id: int = 0
+	for unit in gd_units:
+		var cur_unit_type: UnitType = UnitType.initFromUnitResource(unit)
+		var has_explicit_id: bool = unit.get_attribute_value("id") != null
+		if not has_explicit_id or unit_types.has(cur_unit_type.type_id):
+			# Ascending IDs keep the server and clients in agreement.
+			while reserved_ids.has(next_free_id):
+				next_free_id += 1
+			if next_free_id > UnitResource.MAX_ID:
+				push_error("GameDefinition.initUnitTypesFromResource: No available unit type IDs in the signed 32-bit range.")
+				return
+			if has_explicit_id:
+				GML.log("Unit type %s has a duplicate ID %d, using ID %d instead." % [cur_unit_type.unit_name, cur_unit_type.type_id, next_free_id], GML.LogLevel.WARN)
+			cur_unit_type.type_id = next_free_id
+			next_free_id += 1
 		unit_types.set(cur_unit_type.type_id, cur_unit_type)
 		unit_name_type_dict[ cur_unit_type.unit_name] = cur_unit_type.type_id
-		fallback_id += 1
 	for unit_type in unit_types.values():
 		unit_type.populate_producible_units(unit_types)
 		

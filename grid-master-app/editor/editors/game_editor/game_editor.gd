@@ -64,9 +64,13 @@ func _ready() -> void:
 	#tab container
 	_tab_container.tab_changed.connect(_on_tab_changed)
 
+	#resources
+	_game_rules.resources_changed.connect(_on_resources_changed)
+
 # links the editor_main object
 func link_editor_main(editor_main_p : EditorMain):
 	editor_main = editor_main_p
+	editor_main.set_resources(_game_rules.get_resources())
 
 func _reload() -> void:
 	#sync team uis in game editor teams tab
@@ -176,12 +180,14 @@ func _clear_players() -> void:
 	_players.clear()
 	for player_ui in _player_uis:
 		_players_container.remove_child(player_ui)
+		player_ui.queue_free()
 	_player_uis.clear()
 
 func _clear_teams() -> void: 
 	_teams.clear()
 	for team_ui in _team_uis: 
 		_teams_container.remove_child(team_ui)
+		team_ui.queue_free()
 	_team_uis.clear()
 
 #update team_uis based on unit editor units
@@ -306,9 +312,13 @@ func _on_player_name_changed(new_player_name: String, sender: PlayerUi) -> void:
 		return
 	_players[indx].set_name(new_player_name)
 
-func _on_tab_changed(tab_id: int) -> void: 
+func _on_tab_changed(tab_id: int) -> void:
 	if tab_id == MAP_TAB_ID:
 		_sync_player_libraries()
+
+#resources#
+func _on_resources_changed(resources: Array[String]) -> void:
+	editor_main.set_resources(resources)
 
 
 ##IMPORT / EXPORT 
@@ -328,14 +338,23 @@ func save_to_file():
 	game_resource.save_team_uis(_get_team_uis_res())
 	game_resource.save_player_uis(_get_player_uis_res())
 	game_resource.save_rules(_game_rules.get_rules())
+	game_resource.save_resources(_game_rules.get_resources())
+	game_resource.save_resource_icons(_game_rules.get_resource_icons())
 	ftm.download_data(game_resource, game_name + ".tres", "*.tres", true)
 
 func load_from_file() -> void:
 	ftm.upload_data("*.tres", true)
 
-func load_from_resource(resource : GameDefinitionResource):
-	if not editor_main.set_units(resource.load_units()):
+func load_from_resource(resource : GameDefinitionResource) -> void:
+	var units: Array[UnitResource] = resource.load_units()
+	if not editor_main.unit_editor.validate_units(units):
 		return
+
+	# Action panels need the incoming resource names when units are installed.
+	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons())
+	if not editor_main.set_units(units):
+		return
+
 	set_game_name(resource.game_name)
 	editor_main.setMap(resource.loadMap())
 	_unit_painter.reload_layer(resource.load_unit_layer(), _unit_layer_id)
