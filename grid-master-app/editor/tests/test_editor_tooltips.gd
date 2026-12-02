@@ -565,13 +565,18 @@ func test_new_unit_avoids_existing_and_unresolved_ids() -> void:
 	var editor: UnitEditor = load("res://editor/editors/unit_editor/UnitEditor.tscn").instantiate()
 	add_child_autofree(editor)
 	var producer := UnitResource.new()
-	var next_id: int = UnitResource._next_id
-	producer.set_attribute("id", next_id)
-	producer.set_attribute("producible_units", [next_id + 1])
+	seed(42)
+	var existing_id := UnitResource.new().id
+	var unresolved_id := UnitResource.new().id
+	var available_id := UnitResource.new().id
+	producer.set_attribute("id", existing_id)
+	producer.set_attribute("producible_units", [unresolved_id])
 	editor.set_units([producer])
+	seed(42)
 	editor.tree_panel.add_unit()
-	assert_eq(editor.tree_panel.get_units()[1].id, next_id + 2)
-	assert_eq(producer.get_attribute_value("producible_units"), [next_id + 1])
+	randomize()
+	assert_eq(editor.tree_panel.get_units()[1].id, available_id)
+	assert_eq(producer.get_attribute_value("producible_units"), [unresolved_id])
 
 
 func test_legacy_unit_imports_reserve_ids_and_references() -> void:
@@ -579,23 +584,34 @@ func test_legacy_unit_imports_reserve_ids_and_references() -> void:
 	add_child_autofree(editor)
 	var legacy_a := UnitResource.new()
 	var legacy_b := UnitResource.new()
+	seed(42)
 	var modern := UnitResource.new()
+	var unresolved_id := UnitResource.new().id
+	var first_available_id := UnitResource.new().id
+	var second_available_id := UnitResource.new().id
+	var modern_id := modern.id
 	legacy_a.attributes.erase("id")
 	legacy_b.attributes.erase("id")
-	var next_id := UnitResource._next_id
-	modern.set_attribute("id", next_id)
-	legacy_b.set_attribute("producible_units", [next_id + 1])
-	assert_true(editor.set_units([legacy_a, legacy_b, modern]))
-	assert_eq(modern.id, next_id)
-	assert_eq(legacy_a.id, next_id + 2)
-	assert_eq(legacy_b.id, next_id + 3)
-	assert_eq(legacy_b.get_attribute_value("producible_units"), [next_id + 1])
+	legacy_b.set_attribute("producible_units", [unresolved_id])
+	seed(42)
+	var imported := editor.set_units([legacy_a, legacy_b, modern])
+	randomize()
+	assert_true(imported)
+	assert_eq(modern.id, modern_id)
+	assert_eq(legacy_a.id, first_available_id)
+	assert_eq(legacy_b.id, second_available_id)
+	assert_eq(legacy_b.get_attribute_value("producible_units"), [unresolved_id])
 	var individual := UnitResource.new()
 	individual.attributes.erase("id")
-	var next_individual_id := UnitResource._next_id
-	modern.set_attribute("producible_units", [next_individual_id])
-	assert_true(editor.tree_panel.add_unit_from_resource(individual))
-	assert_eq(individual.id, next_individual_id + 1)
+	seed(43)
+	var individual_unresolved_id := UnitResource.new().id
+	var individual_available_id := UnitResource.new().id
+	modern.set_attribute("producible_units", [individual_unresolved_id])
+	seed(43)
+	var individual_imported := editor.tree_panel.add_unit_from_resource(individual)
+	randomize()
+	assert_true(individual_imported)
+	assert_eq(individual.id, individual_available_id)
 
 
 func test_cats_and_dogs_legacy_units_import() -> void:
