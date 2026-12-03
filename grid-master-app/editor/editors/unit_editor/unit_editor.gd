@@ -99,7 +99,7 @@ func get_units() -> Array[UnitResource]:
 func unit_resource_removed() -> void:
 	unit_resource = null
 	production_options.hide()
-	production_options._reset_chosen()
+	production_options.clear_chosen()
 	get_tree().call_group("panel_items", "reset")
 	get_tree().call_group("info_panel", "reset")
 	get_tree().call_group("action_panel_items", "self_destruct")

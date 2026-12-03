@@ -2,8 +2,8 @@ class_name UnitResource
 extends Resource
 ## Resource that describes a unit as defined by the unit editor
 
-# Production choices use signed 32-bit OptionButton item IDs.
-const MAX_ID := 0x7fffffff
+## Inclusive upper bound for newly assigned unit IDs.
+const MAX_ID: int = 0x7fffffff
 
 # holds string : Attribute pairs
 @export var attributes : Dictionary

@@ -446,3 +446,243 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	assert_eq(saved_move_cost.amount, 2)
 	assert_eq(saved_move_cost.mode, MoveCost.Mode.REQUIRE)
 	await wait_process_frames(1)
+
+
+## Exercises the production picker, saved game resource, game import, and runtime lookup.
+func test_production_picker_preserves_full_unit_ids() -> void:
+	var incoming: GameDefinitionResource = ProductionGame.duplicate_deep()
+	var ids: Array[int] = [1, 0, 2147483647, 2147483648, 2147483649]
+	incoming.units[0].set_attribute("id", 2)
+	incoming.units[0].set_attribute("producible_units", [])
+	for id: int in ids.slice(1):
+		var target: UnitResource = incoming.units[1].duplicate_deep()
+		target.set_attribute("id", id)
+		target.set_attribute("name", "Target %d" % id)
+		incoming.units.append(target)
+	game_editor.ftm.resource_uploaded.emit(incoming)
+	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
+	unit_editor.tree_panel.tree_root.get_child(0).select(0)
+	await wait_process_frames(1)
+
+	var options: PanelItemEditableList = unit_editor.production_options
+	var popup: PopupMenu = options.drop_down.get_popup()
+	var viewport: Viewport = options.get_viewport()
+	assert_eq(options.drop_down.item_count, ids.size())
+	for index: int in range(ids.size()):
+		options.drop_down.show_popup()
+		popup.set_focused_item(index)
+		_press_enter(viewport)
+		assert_eq(options.drop_down.selected, index)
+		assert_eq(options.drop_down.text, incoming.units[index + 1].name)
+		options.add_button.grab_focus()
+		_press_enter(viewport)
+		assert_eq(options.chosen_list, ids.slice(0, index + 1))
+		_press_enter(viewport)
+		assert_eq(options.chosen_list, ids.slice(0, index + 1), "Adding twice creates one reference.")
+
+	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+	game_editor.save_to_file()
+	var path: String = "user://production_picker_ids_test.tres"
+	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
+	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_eq(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)), OK)
+	assert_not_null(saved)
+	if saved == null:
+		return
+	assert_eq(saved.units[0].get_attribute_value("producible_units"), ids)
+	game_editor.ftm.resource_uploaded.emit(saved)
+	var installed: Array[UnitResource] = unit_editor.tree_panel.get_units()
+	assert_eq(installed[0].get_attribute_value("producible_units"), ids)
+
+	var definition := GameDefinition.new()
+	var ids_by_name: Dictionary[String, int] = {}
+	definition.initUnitTypesFromResource(saved, ids_by_name)
+	var producer_type: UnitType = definition.unit_types[installed[0].id]
+	var targets: Array[UnitType] = []
+	for index: int in range(ids.size()):
+		var target: UnitResource = incoming.units[index + 1]
+		assert_eq(installed[index + 1].id, ids[index])
+		assert_eq(ids_by_name.get(target.name), ids[index])
+		targets.append(definition.unit_types.get(ids[index]))
+	assert_eq(producer_type.producible_units, targets)
+
+	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
+	unit_editor.tree_panel.tree_root.get_child(0).select(0)
+	await wait_process_frames(1)
+	assert_eq(options.chosen_list, ids)
+	for index: int in range(ids.size()):
+		var row: HBoxContainer = options._chosen_rows.get(ids[index])
+		assert_not_null(row, "Production row for ID %d" % ids[index])
+		if row == null:
+			continue
+		assert_eq(row.get_child(0).text, incoming.units[index + 1].name)
+		var remove_button: Button = row.get_child(1)
+		remove_button.grab_focus()
+		_press_enter(viewport)
+		assert_eq(options.chosen_list, ids.slice(index + 1))
+	assert_eq(unit_editor.get_units()[0].get_attribute_value("producible_units"), [])
+	await wait_process_frames(1)
+
+
+## Keeps the user's pending target when editing the producer's name.
+func test_production_picker_preserves_target_during_producer_rename() -> void:
+	var producer: UnitResource = _make_unit("Producer", 2)
+	var first_target: UnitResource = _make_unit("First target", 1)
+	var selected_target: UnitResource = _make_unit("Selected target", 72)
+	await _open_production_picker(producer, [first_target, selected_target])
+	var options: PanelItemEditableList = unit_editor.production_options
+	_select_production_option(1)
+	assert_eq(options.drop_down.get_selected_metadata(), 72)
+
+	_rename_edited_unit("Renamed producer")
+	assert_eq(producer.name, "Renamed producer")
+	assert_eq(options.drop_down.get_selected_metadata(), 72)
+	_press_production_add()
+	assert_eq(options.chosen_list, [72])
+	assert_eq(unit_editor.get_units()[0].get_attribute_value("producible_units"), [72])
+
+
+## Retains the selected ID after replacing the unit list in a different order.
+func test_production_picker_preserves_target_when_options_reorder() -> void:
+	var producer: UnitResource = _make_unit("Producer", 2)
+	var other_target: UnitResource = _make_unit("Target", 1)
+	var selected_target: UnitResource = _make_unit("Target", 72)
+	await _open_production_picker(producer, [selected_target, other_target])
+	var options: PanelItemEditableList = unit_editor.production_options
+	_select_production_option(0)
+	assert_eq(options.drop_down.get_selected_metadata(), 72)
+
+	assert_true(editor.set_units([producer, other_target, selected_target]))
+	unit_editor.tree_panel.tree_root.get_child(0).select(0)
+	assert_eq(options.drop_down.selected, 1)
+	assert_eq(options.drop_down.get_selected_metadata(), 72)
+	_press_production_add()
+	assert_eq(options.chosen_list, [72])
+
+
+## Retains full-width IDs when a target is renamed and the producer is edited again.
+func test_production_picker_preserves_renamed_target(
+	target_id: int = use_parameters([72, 0, 2147483649]),
+) -> void:
+	var producer: UnitResource = _make_unit("Producer", 2)
+	var first_target: UnitResource = _make_unit("First target", 1)
+	var selected_target: UnitResource = _make_unit("Selected target", target_id)
+	await _open_production_picker(producer, [first_target, selected_target])
+	var options: PanelItemEditableList = unit_editor.production_options
+	var root: TreeItem = unit_editor.tree_panel.tree_root
+	_select_production_option(1)
+	root.get_child(2).select(0)
+	_rename_edited_unit("Renamed target")
+	root.get_child(0).select(0)
+
+	assert_eq(options.drop_down.get_selected_metadata(), target_id)
+	assert_eq(options.drop_down.text, "Renamed target")
+	_press_production_add()
+	assert_eq(options.chosen_list, [target_id])
+
+
+## Requires a fresh selection after the pending target is removed or becomes ineligible.
+func test_production_picker_keeps_unavailable_target_cleared(
+	remove_target: bool = use_parameters([true, false]),
+) -> void:
+	var producer: UnitResource = _make_unit("Producer", 2)
+	var first_target: UnitResource = _make_unit("First target", 1)
+	var selected_target: UnitResource = _make_unit("Selected target", 72)
+	await _open_production_picker(producer, [first_target, selected_target])
+	var options: PanelItemEditableList = unit_editor.production_options
+	var tree_panel: FileTreePanel = unit_editor.tree_panel
+	_select_production_option(1)
+	tree_panel.tree_root.get_child(2).select(0)
+	if remove_target:
+		tree_panel.remove_button.button_up.emit()
+	else:
+		var checkbox: CheckBox = unit_editor.producible_item.get_content()
+		checkbox.button_pressed = false
+	tree_panel.tree_root.get_child(0).select(0)
+
+	assert_eq(options.drop_down.item_count, 1)
+	assert_eq(options.drop_down.selected, -1)
+	_press_production_add()
+	assert_eq(options.chosen_list, [])
+	for name_suffix: String in ["Once", "Twice"]:
+		_rename_edited_unit("Renamed producer " + name_suffix)
+		assert_eq(options.drop_down.selected, -1)
+		_press_production_add()
+		assert_eq(options.chosen_list, [])
+	assert_eq(unit_editor.get_units()[0].get_attribute_value("producible_units"), [])
+
+	_select_production_option(0)
+	_press_production_add()
+	assert_eq(options.chosen_list, [1])
+
+
+## Selects the initial eligible target and keeps the picker selection when changing producers.
+func test_production_picker_initial_selection_and_unit_switching() -> void:
+	var producer: UnitResource = _make_unit("Producer", 2)
+	var second_producer: UnitResource = _make_unit("Second producer", 3)
+	second_producer.set_attribute("is_production_unit", true)
+	var first_target: UnitResource = _make_unit("First target", 1)
+	var selected_target: UnitResource = _make_unit("Selected target", 72)
+	await _open_production_picker(producer, [])
+	var options: PanelItemEditableList = unit_editor.production_options
+	assert_eq(options.drop_down.item_count, 0)
+	assert_eq(options.drop_down.selected, -1)
+	unit_editor.load_resource(second_producer)
+	for target: UnitResource in [first_target, selected_target]:
+		target.set_attribute("is_producible_unit", true)
+		unit_editor.load_resource(target)
+	assert_eq(options.drop_down.get_selected_metadata(), 1)
+	_press_production_add()
+	assert_eq(options.chosen_list, [1])
+	_select_production_option(1)
+
+	var root: TreeItem = unit_editor.tree_panel.tree_root
+	root.get_child(1).select(0)
+	assert_eq(options.drop_down.get_selected_metadata(), 72)
+	assert_eq(options.chosen_list, [])
+	_press_production_add()
+	assert_eq(options.chosen_list, [72])
+	root.get_child(0).select(0)
+	assert_eq(options.drop_down.get_selected_metadata(), 72)
+	assert_eq(options.chosen_list, [1])
+	assert_eq(second_producer.get_attribute_value("producible_units"), [72])
+	await wait_process_frames(1)
+
+
+func _open_production_picker(producer: UnitResource, targets: Array[UnitResource]) -> void:
+	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
+	producer.set_attribute("is_production_unit", true)
+	var units: Array[UnitResource] = [producer]
+	for target: UnitResource in targets:
+		target.set_attribute("is_producible_unit", true)
+		units.append(target)
+	assert_true(editor.set_units(units))
+	unit_editor.tree_panel.tree_root.get_child(0).select(0)
+	await wait_process_frames(1)
+
+
+func _rename_edited_unit(new_name: String) -> void:
+	var name_line: LineEdit = unit_editor.info_panel.name_line
+	name_line.text = new_name
+	name_line.text_changed.emit(name_line.text)
+
+
+func _select_production_option(index: int) -> void:
+	var drop_down: OptionButton = unit_editor.production_options.drop_down
+	drop_down.show_popup()
+	drop_down.get_popup().set_focused_item(index)
+	_press_enter(drop_down.get_viewport())
+	assert_eq(drop_down.selected, index)
+
+
+func _press_production_add() -> void:
+	var add_button: Button = unit_editor.production_options.add_button
+	add_button.grab_focus()
+	assert_true(add_button.has_focus())
+	_press_enter(add_button.get_viewport())
+
+
+func _press_enter(viewport: Viewport) -> void:
+	# The containing viewport forwards input to the embedded popup when it is open.
+	viewport.push_input(GutInputFactory.key_down(KEY_ENTER))
+	viewport.push_input(GutInputFactory.key_up(KEY_ENTER))
