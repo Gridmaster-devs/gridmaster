@@ -31,10 +31,10 @@ func update(tile_attribute_types: Dictionary[String, Variant]) -> void:
 		
 		##checks what type of attribute the current value in the dictionary is
 		##and approriately creates a matching ui element
-		if value is int or value is float or value is String:
+		if value is int or value is float or value is String or value is StringName:
 			tile_attribute_value_ui = _create_line_edit()
 			tile_attribute_value_ui.text = str(value)
-		elif value is Texture2D:
+		elif value is Texture2D or (key == MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID and value == null):
 			tile_attribute_value_ui = _create_texture_rect()
 			tile_attribute_value_ui.texture = value
 		elif value is Array: 

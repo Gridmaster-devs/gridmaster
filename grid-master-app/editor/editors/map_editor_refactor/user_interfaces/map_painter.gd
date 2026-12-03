@@ -42,6 +42,10 @@ var _paint_libraries: Dictionary[String, PaintLibrary]
 var _width: int
 var _height: int
 var settings_tooltip_context: String = "map"
+## Whether Settings can change the grid dimensions.
+var can_edit_map_size: bool = true
+## Optional check before applying a size requested in Settings.
+var can_resize_from_settings: Callable
 
 
 ##Variables used for painting 
@@ -208,6 +212,16 @@ func remove_library(lib_name: String) -> void:
 	_content_vbox.remove_child(_paint_libraries[lib_name])
 	_paint_libraries.erase(lib_name)
 
+
+## Discards the paint libraries without changing the existing cells.
+func clear_libraries() -> void:
+	for library: PaintLibrary in _paint_libraries.values():
+		_content_vbox.remove_child(library)
+		library.queue_free()
+	_paint_libraries.clear()
+	_lib_items_data.clear()
+
+
 #reloads a library completely from external data
 #item in: 
 #only in data -> add
@@ -256,6 +270,20 @@ func resize(width, height) -> void:
 	_height = height
 	_background_grid.regenerate(width, height)
 
+
+## Checks whether the configured layer can load the grid without changing the painter.
+func can_reload_layer(
+	grid: Array2D,
+	layer_id: int,
+	configured_attributes: Dictionary[String, Variant] = {},
+) -> bool:
+	return (
+		layer_id >= 0
+		and layer_id < layers.size()
+		and layers[layer_id].can_load_grid(grid, configured_attributes)
+	)
+
+
 #reloads a layer absed on an attribute grid
 func reload_layer(attribute_grid: Array2D, layer_id: int) -> void: 
 	if layer_id >= layers.size():
@@ -278,6 +306,37 @@ func get_layer(layer_id: int) -> Array2D:
 func import(path: String) -> void:
 	var res: MapPainterRes = ResourceLoader.load(path) as MapPainterRes
 	import_from_resource(res)
+
+
+## Checks the layers and libraries the painter will read when it imports this resource.
+func can_import_resource(res: MapPainterRes) -> bool:
+	if res == null:
+		return false
+	var attribute_grids: Array[Array2D] = res.get_attribute_grids()
+	if attribute_grids.size() < layers.size():
+		return false
+	for layer_id: int in range(layers.size()):
+		var grid: Array2D = attribute_grids[layer_id]
+		if (
+			not layers[layer_id].can_load_grid(grid)
+			or grid.width != res.get_width()
+			or grid.height != res.get_height()
+		):
+			return false
+
+	var library_items: Dictionary[String, Array] = res.get_lib_items()
+	for library_name: String in _paint_libraries:
+		var library: PaintLibrary = _paint_libraries[library_name]
+		var layer_id: int = library.get_layer_id()
+		var tile_texture_id: Variant = layers[layer_id].get_tile_texture_id()
+		if (
+			not library_items.has(library_name)
+			or not library.can_load_items(library_items[library_name], tile_texture_id)
+			or not library.can_load_cells(attribute_grids[layer_id], tile_texture_id)
+		):
+			return false
+	return true
+
 
 func import_from_resource(res: MapPainterRes) -> void: 
 	_width = res.get_width()
@@ -333,19 +392,19 @@ func _change_state(new_state: InputState) -> void:
 		_background_grid.regenerate(_width, _height)
 
 
-#callback from settings popup (called from popup manager) 
-#updates the state of the painter, calls updateGrids() 
+## Applies settings and preserves existing cells inside the requested dimensions.
 func update_settings(settings: Dictionary[String, Variant]) -> void:
-	if settings.has("width"): 
-		_width = settings["width"]
-	if settings.has("height"):
-		_height = settings["height"]
+	var current_size: Vector2i = Vector2i(_width, _height)
+	var new_size: Vector2i = current_size
+	if can_edit_map_size:
+		new_size = Vector2i(settings.get("width", _width), settings.get("height", _height))
+	if new_size != current_size:
+		if can_resize_from_settings.is_valid() and not can_resize_from_settings.call(new_size):
+			return
+		resize(new_size.x, new_size.y)
 	if settings.has("map_name"):
 		_map_name = settings["map_name"]
 		_map_name_label.text = _map_name
-	for layer in layers:
-		layer.update_grids(_width, _height)
-	_background_grid.regenerate(_width, _height)
 
 #update all libraries with _lib_items_data
 func _update_libraries() -> void: 
@@ -465,6 +524,8 @@ func _find_dictionary_item(data: Array, item_id: String, id_value: Variant) -> i
 	return -1
 
 func _generate_settigns_dict() -> Dictionary[String, Variant]:
+	if not can_edit_map_size:
+		return {"map_name": _map_name}
 	return {"width": _width, "height": _height, "map_name": _map_name}
 #checks if the cursor is not in the paint area 
 func _mouse_on_map() -> bool: 
@@ -523,11 +584,10 @@ func set_active_layer(layer_id: int) -> void:
 func get_attribute_grid() -> Array2D:
 	return layers[_active_layer].get_attribute_grid()
 
-#will return an approximation texture of the map
-#the result texture will have the same dimensions as the map
-#each pixel on the texture will be the average color of the matching
-#tile texture on the map
-func get_map_as_thumbnail() -> Texture2D: 
+## Returns a thumbnail with one pixel per tile, or null for a map with no area.
+func get_map_as_thumbnail() -> Texture2D:
+	if _width == 0 or _height == 0:
+		return null
 	var thumbnail_img : Image = Image.create(_width, _height, false, Image.FORMAT_RGBA8)
 	var attribute_grid = layers[_active_layer].get_attribute_grid()
 	var tile_tex_id = layers[_active_layer].get_tile_texture_id()

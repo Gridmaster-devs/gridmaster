@@ -247,7 +247,7 @@ func test_registry_and_warning_set() -> void:
 				assert_false(status in tip)
 			if EditorTooltips.has_warning(context, key):
 				warnings += 1
-	assert_eq(count, 91)
+	assert_eq(count, 89)
 	assert_eq(warnings, 12)
 	assert_eq(EditorTooltips.WARNING_TEXT, "This feature is not fully implemented yet.")
 	assert_eq(EditorTooltips.get_tooltip("unit", "health"), "How much damage the unit can take before being destroyed.")
@@ -761,27 +761,38 @@ func test_save_tooltips_follow_map_mode() -> void:
 
 
 func test_game_settings_warning_and_context_stay_in_popup() -> void:
-	var editor = load("res://editor/editors/game_editor/GameEditor.tscn").instantiate()
+	var editor: EditorMain = preload("res://editor/editors/editor_main/EditorMain.tscn").instantiate()
 	add_child_autofree(editor)
-	var painter = editor._unit_painter
-	assert_eq(painter.settings_tooltip_context, "game_painter")
-	assert_eq(painter._settings_button.tooltip_text, EditorTooltips.get_tooltip("game_painter", "settings"))
-	assert_true(painter._settings_button.has_node("UnusedFeatureWarning"))
-	for context in ["map", painter.settings_tooltip_context]:
-		var popup = load("res://editor/editors/map_editor_refactor/popup_windows/settings_popup.tscn").instantiate()
-		add_child_autofree(popup)
-		popup.tooltip_context = context
-		var settings: Dictionary[String, Variant] = {"width": 10, "height": 10, "map_name": "Test"}
-		popup.init(settings)
-		var header = popup.get_node("EditorPanel/TopVBox/TopLabel")
-		assert_eq(header.has_node("UnusedFeatureWarning"), context == "game_painter")
-		var rows = popup.get_node("EditorPanel/TopVBox/ScrollContainer/ContentsVBox/SettingsVbox")
-		for row in rows.get_children():
-			var label = row.get_child(0)
+	var placement_painter: MapPainter = editor.game_editor._unit_painter
+	var context: String = placement_painter.settings_tooltip_context
+	assert_eq(context, "game_painter")
+	assert_eq(placement_painter._settings_button.tooltip_text, EditorTooltips.get_tooltip(context, "settings"))
+	assert_string_contains(placement_painter._settings_button.tooltip_text, "dimensions follow the strategic map")
+	assert_true(placement_painter._settings_button.has_node("UnusedFeatureWarning"))
+
+	var painters: Array[MapPainter] = [editor.map_editor._strategic_painter, placement_painter]
+	for painter: MapPainter in painters:
+		var is_placement: bool = painter == placement_painter
+		context = painter.settings_tooltip_context
+		painter._settings_button.pressed.emit()
+		var popup: SettingsPopup = Global.popup_manager._popups.get("settings_popup")
+		assert_not_null(popup)
+		if popup == null:
+			return
+		var fields: Array = ["map_name"] if is_placement else ["width", "height", "map_name"]
+		assert_eq(popup.get_settings_data().keys(), fields)
+		var header: Label = popup.get_node("EditorPanel/TopVBox/TopLabel")
+		assert_eq(header.has_node("UnusedFeatureWarning"), is_placement)
+		if is_placement:
+			assert_eq(header.tooltip_text, placement_painter._settings_button.tooltip_text)
+		for row: Node in popup._settings_container.get_children():
+			var label: Label = row.get_child(0)
 			assert_eq(label.tooltip_text, EditorTooltips.get_tooltip(context, label.text))
 			assert_false(label.has_node("UnusedFeatureWarning"))
 		assert_eq(popup._save_button.tooltip_text, EditorTooltips.get_tooltip("painter" if context == "map" else context, "settings_save"))
 		assert_false(popup._save_button.has_node("UnusedFeatureWarning"))
+		popup._cancel_button.pressed.emit()
+		await wait_process_frames(1)
 
 
 func test_library_tooltips_use_item_kind() -> void:

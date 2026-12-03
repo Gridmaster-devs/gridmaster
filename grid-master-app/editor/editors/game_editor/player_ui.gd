@@ -34,7 +34,7 @@ func sync_teams(teams: Array) -> void:
 	_sync_ui()
 
 func reload_teams(teams: Dictionary) -> void:
-	_teams = teams
+	_teams = teams.duplicate()
 	for team in _teams.keys():
 		if _teams[team]:
 			team_selected.emit(team)
@@ -153,7 +153,7 @@ func _apply_imported_key_unit(unit_name: String) -> void:
 
 func export() -> PlayerUiRes: 
 	var res = PlayerUiRes.new()
-	res.init(_teams, _player_name_ui.text, _get_selected_key_unit_name())
+	res.init(_teams.duplicate(), _player_name_ui.text, _get_selected_key_unit_name())
 	return res
 
 

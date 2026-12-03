@@ -8,6 +8,10 @@ enum MapMode {
 }
 
 
+## Checks whether the game editor's placements fit a proposed strategic map size.
+var strategic_size_allowed: Callable
+
+
 @onready var _main_container: VBoxContainer = $MainContainer
 @onready var _map_mode_button: Button = $MainContainer/TopBar/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/MapMode
 @onready var _save_button: Button = $MainContainer/TopBar/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/Save
@@ -27,6 +31,7 @@ func _ready() -> void:
 	TooltipHelper.apply(_map_mode_button, "map", "map_mode")
 	_tactical_painter = create_tactical_painter()
 	_strategic_painter = create_strategic_painter()
+	_strategic_painter.can_resize_from_settings = _can_resize_strategic_map
 	_tactical_painter.visible = false
 	_map_mode = MapMode.STRATEGIC
 	_map_mode_button.pressed.connect(_change_map_mode)
@@ -133,18 +138,65 @@ func _save_map(map_name: String):
 func _load_map() -> void:
 	_ftm.upload_data("*.tres", true)
 
-#function that is conected to "resource uploaded" signal in fmt
-func load_map_from_resource(res : MapResource) -> void:
-	if res is not MapResource:
-		print("Resource was not a map resource on load")
+
+## Prepares and installs a standalone map received from the file transfer manager.
+func load_map_from_resource(resource: Resource) -> void:
+	if resource is not MapResource:
+		_show_map_error("Invalid map file", "Select a Gridmaster map.")
 		return
-	_tactical_maps = res.get_tactical_maps()
-	_strategic_painter.import_from_resource(res.get_strategic_map())
-	if !_tactical_maps.is_empty():
-		var first_key = _tactical_maps.keys()[0]
-		_tactical_painter.import_from_resource(_tactical_maps[first_key])
+	var prepared_map: PreparedMap = prepare_map(resource)
+	if prepared_map == null:
+		_show_map_error("Invalid map file", "The file contains missing or invalid map data.")
+		return
+	var strategic_map: MapPainterRes = prepared_map.strategic_map
+	if _can_resize_strategic_map(Vector2i(strategic_map.get_width(), strategic_map.get_height())):
+		install_map(prepared_map)
+
+
+func _can_resize_strategic_map(size: Vector2i) -> bool:
+	if not strategic_size_allowed.is_valid() or strategic_size_allowed.call(size):
+		return true
+	_show_map_error("Placements outside map", "Remove the affected unit placements before making the strategic map smaller.")
+	return false
+
+
+func _show_map_error(title: String, message: String) -> void:
+	var dialog: AcceptDialog = AcceptDialog.new()
+	dialog.title = title
+	dialog.dialog_text = message
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered()
+
+
+## Validates the strategic map and every retained tactical map before choosing which map to open.
+func prepare_map(resource: MapResource) -> PreparedMap:
+	if resource == null:
+		return null
+	var prepared_map: PreparedMap = PreparedMap.new()
+	prepared_map.strategic_map = resource.get_strategic_map()
+	if not _strategic_painter.can_import_resource(prepared_map.strategic_map):
+		return null
+
+	prepared_map.tactical_maps = resource.get_tactical_maps()
+	for tactical_map: MapPainterRes in prepared_map.tactical_maps.values():
+		if not _tactical_painter.can_import_resource(tactical_map):
+			return null
+	if not prepared_map.tactical_maps.is_empty():
+		prepared_map.initial_tactical_map = prepared_map.tactical_maps.values()[0]
+	return prepared_map
+
+
+## Installs the strategic map and initial tactical map from [method prepare_map].
+func install_map(prepared_map: PreparedMap) -> void:
+	_tactical_maps = prepared_map.tactical_maps
+	_strategic_painter.import_from_resource(prepared_map.strategic_map)
+	if prepared_map.initial_tactical_map != null:
+		_tactical_painter.import_from_resource(prepared_map.initial_tactical_map)
 	else:
 		_tactical_painter.reset(10, 10)
+
 
 #returns the map as a resource while preserving data
 func get_map_as_resource() -> MapResource: 
@@ -156,4 +208,12 @@ func get_map_layer() -> Array2D:
 	return _strategic_painter.get_layer(0)
 
 
-###
+class PreparedMap extends RefCounted:
+	## Painter resources accepted during map preparation.
+
+	## Strategic map opened by the strategic painter.
+	var strategic_map: MapPainterRes
+	## Tactical maps retained by the map editor.
+	var tactical_maps: Dictionary[String, MapPainterRes]
+	## Tactical map opened on import, or null if the game has no tactical maps.
+	var initial_tactical_map: MapPainterRes

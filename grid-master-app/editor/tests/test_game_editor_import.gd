@@ -4,6 +4,11 @@ const EditorScene = preload("res://editor/editors/editor_main/EditorMain.tscn")
 const ProductionGame = preload("res://test_games/Production test.tres")
 const ChessGame = preload("res://Definitely Not Chess.tres")
 const ResourceIcon = preload("res://icon.svg")
+const PLACEMENT_NAME_KEYS: Array[String] = [
+	MapAttributes.UNIT_UNIT_LIB_ITEM_ID,
+	MapAttributes.UNIT_TEAM_ID,
+	MapAttributes.UNIT_PLAYER_ID,
+]
 
 var editor: EditorMain
 var game_editor: GameEditor
@@ -165,7 +170,7 @@ func _import_unit_file(unit: UnitResource) -> void:
 	await _open_picker_file(unit_editor.ftm, path)
 
 
-func _open_picker_file(manager: FileTransferManager, path: String) -> void:
+func _open_picker_file(manager: FileTransferManager, path: String, expect_resource: bool = true) -> void:
 	var picker: FileDialog = manager.current_dialog
 	assert_not_null(picker)
 	if picker == null:
@@ -183,269 +188,24 @@ func _open_picker_file(manager: FileTransferManager, path: String) -> void:
 
 	watch_signals(manager)
 	var previous_uploads: int = maxi(0, get_signal_emit_count(manager, "resource_uploaded"))
-	var check_picker_hidden: Callable = func(_resource: Resource) -> void:
-		assert_false(picker.visible, "The picker has hidden before upload handlers run")
-	manager.resource_uploaded.connect(check_picker_hidden, CONNECT_ONE_SHOT)
+	if expect_resource:
+		var check_picker_hidden: Callable = func(_resource: Resource) -> void:
+			assert_false(picker.visible, "The picker has hidden before upload handlers run")
+		manager.resource_uploaded.connect(check_picker_hidden, CONNECT_ONE_SHOT)
 	_activate_picker_button(picker, open_button)
 	assert_false(picker.visible, "The Open button closes the picker")
 	await wait_process_frames(1)
-	assert_signal_emit_count(manager, "resource_uploaded", previous_uploads + 1)
+	assert_signal_emit_count(manager, "resource_uploaded", previous_uploads + int(expect_resource))
 	assert_signal_not_emitted(manager, "file_upload_cancelled")
 	assert_null(manager.current_dialog)
 	assert_false(manager.process_ongoing)
 
 
-func _activate_picker_button(picker: FileDialog, button: Button) -> void:
+func _activate_picker_button(picker: Window, button: Button) -> void:
 	button.grab_focus()
 	assert_true(button.has_focus())
 	picker.push_input(GutInputFactory.key_down(KEY_SPACE), true)
 	picker.push_input(GutInputFactory.key_up(KEY_SPACE), true)
-
-
-func test_cancel_desktop_game_import_preserves_current_game() -> void:
-	game_editor.load_from_resource(ProductionGame.duplicate_deep())
-	var installed: Array[UnitResource] = unit_editor.tree_panel.get_units().duplicate()
-	var map_layer: Array2D = editor.map_editor.get_map_layer()
-	var manager: FileTransferManager = game_editor.ftm
-	watch_signals(manager)
-
-	game_editor.load_game_button.button_up.emit()
-	var picker: FileDialog = manager.current_dialog
-	assert_not_null(picker)
-	if picker == null:
-		return
-	assert_true(picker.visible)
-	await wait_process_frames(1)
-	_activate_picker_button(picker, picker.get_cancel_button())
-
-	await wait_process_frames(1)
-	assert_false(is_instance_valid(picker))
-	assert_null(manager.current_dialog)
-	assert_false(manager.process_ongoing)
-	assert_signal_emit_count(manager, "file_upload_cancelled", 1)
-	assert_signal_not_emitted(manager, "resource_uploaded")
-	assert_eq(game_editor.get_game_name(), ProductionGame.game_name)
-	assert_eq(unit_editor.tree_panel.get_units(), installed)
-	assert_same(editor.map_editor.get_map_layer(), map_layer)
-	assert_false(game_editor.get_children().any(func(child: Node) -> bool: return child is AcceptDialog))
-	assert_false(unit_editor.tree_panel.get_children().any(
-		func(child: Node) -> bool: return child is AcceptDialog
-	))
-
-
-func _assert_import_dialog(parent: Node, title: String, message: String) -> void:
-	var dialogs: Array[Node] = parent.get_children().filter(
-		func(child: Node) -> bool: return child is AcceptDialog
-	)
-	assert_eq(dialogs.size(), 1)
-	if dialogs.size() == 1:
-		var dialog: AcceptDialog = dialogs[0]
-		assert_true(dialog.visible)
-		assert_eq(dialog.title, title)
-		assert_string_contains(dialog.dialog_text, message)
-
-
-func test_referenced_duplicate_unit_ids_reject_the_entire_game_import() -> void:
-	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
-	var duplicate_id := incoming.units[0].id
-	incoming.units[1].set_attribute("id", duplicate_id)
-	incoming.units.back().set_attribute("producible_units", [duplicate_id])
-	await _assert_game_import_preserves_state(incoming, "Duplicate unit ID", "production list references")
-
-
-func test_repeated_idless_unit_rejects_the_entire_game_import() -> void:
-	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
-	var repeated: UnitResource = incoming.units[0]
-	repeated.attributes.erase("id")
-	incoming.units.append(repeated)
-	await _assert_game_import_preserves_state(incoming, "Repeated unit resource", "same unit resource")
-	assert_null(repeated.get_attribute_value("id"))
-
-
-func _assert_game_import_preserves_state(incoming: GameDefinitionResource, dialog_title: String, message: String) -> void:
-	var current_game: GameDefinitionResource = ProductionGame.duplicate_deep()
-	current_game.save_resources(["Gold"])
-	current_game.save_resource_icons({"Gold": ResourceIcon})
-	current_game.save_rules({"combat_rounds": 3})
-	game_editor.ftm.resource_uploaded.emit(current_game)
-	var tree_panel := unit_editor.tree_panel
-	var installed: Array[UnitResource] = tree_panel.get_units()
-	var units: Array[UnitResource] = installed.duplicate()
-	var selected := tree_panel.tree_root.get_child(0)
-	selected.select(0)
-	var description: Variant = units[0].get_attribute_value("description")
-	unit_editor.info_panel.description_box.text = "Pending description edit"
-	unit_editor.production_options.add_chosen(99)
-	var map_layer: Array2D = editor.map_editor.get_map_layer()
-	var placements: Array2D = game_editor._unit_painter.get_layer(game_editor._unit_layer_id)
-	var teams: Array[GameTeam] = game_editor._teams.duplicate()
-	var players: Array[GamePlayer] = game_editor._players.duplicate()
-
-	incoming.save_resources(["Wood"])
-	incoming.save_rules({"combat_rounds": 7})
-	watch_signals(tree_panel)
-	watch_signals(unit_editor)
-	watch_signals(game_editor._game_rules)
-	game_editor.ftm.resource_uploaded.emit(incoming)
-
-	assert_eq(game_editor.get_game_name(), current_game.game_name)
-	assert_true(is_same(tree_panel.get_units(), installed))
-	assert_eq(installed, units)
-	assert_same(tree_panel.tree.get_selected(), selected)
-	assert_same(unit_editor.unit_resource, units[0])
-	assert_eq(unit_editor.info_panel.description_box.text, "Pending description edit")
-	assert_eq(units[0].get_attribute_value("description"), description)
-	assert_eq(unit_editor.production_options.chosen_list, [1, 99])
-	assert_eq(units[0].get_attribute_value("producible_units"), [1])
-	assert_eq(game_editor._game_rules.get_resources(), ["Gold"])
-	assert_eq(unit_editor.resources, ["Gold"])
-	assert_eq(game_editor._game_rules.get_resource_icons(), {"Gold": ResourceIcon})
-	assert_same(editor.map_editor.get_map_layer(), map_layer)
-	assert_same(game_editor._unit_painter.get_layer(game_editor._unit_layer_id), placements)
-	assert_eq(game_editor._teams, teams)
-	assert_eq(game_editor._players, players)
-	assert_eq(game_editor._game_rules.get_rules(), {"combat_rounds": 3})
-	assert_signal_not_emitted(tree_panel, "units_changed")
-	assert_signal_not_emitted(unit_editor, "save_to_resource")
-	assert_signal_not_emitted(game_editor._game_rules, "resources_changed")
-	assert_signal_not_emitted(game_editor._game_rules, "rules_changed")
-	var dialog: AcceptDialog = tree_panel.get_children().back() as AcceptDialog
-	assert_not_null(dialog)
-	if dialog != null:
-		assert_eq(dialog.title, dialog_title)
-		assert_string_contains(dialog.dialog_text, message)
-	await wait_process_frames(1)
-
-
-func test_legacy_chess_with_duplicate_ids_survives_import_save_and_reopen() -> void:
-	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
-	var expected_names: Array[String] = [
-		"Black Bishop", "Black King", "Black Knight", "Black Pawn", "Black Queen", "Black Rook",
-		"White Bishop", "White King", "White Knight", "White Pawn", "White Queen", "White Rook",
-	]
-	var original_ids: Array[int] = [0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5]
-	# Recreate the shipped ID layout using the current game asset.
-	for i in range(original_ids.size()):
-		incoming.units[i].set_attribute("id", original_ids[i])
-		assert_eq(incoming.units[i].get_attribute_value("producible_units"), [])
-
-	var installed := unit_editor.tree_panel.get_units()
-	var notified_sizes: Array[int] = []
-	unit_editor.tree_panel.units_changed.connect(func(): notified_sizes.append(installed.size()))
-	game_editor.ftm.resource_uploaded.emit(incoming)
-
-	assert_eq(game_editor.get_game_name(), "Definitely Not Chess")
-	assert_true(is_same(unit_editor.tree_panel.get_units(), installed))
-	assert_eq(notified_sizes, [12])
-	assert_eq(installed.map(func(unit: UnitResource): return unit.name), expected_names)
-	var rows: Array[TreeItem] = unit_editor.tree_panel.tree_root.get_children()
-	assert_eq(rows.map(func(row: TreeItem): return row.get_text(0)), expected_names)
-	var repaired_ids: Array = installed.map(func(unit: UnitResource): return unit.id)
-	assert_eq(repaired_ids.slice(0, 6), original_ids.slice(0, 6))
-	var unique_ids: Dictionary[int, bool] = {}
-	for id in repaired_ids:
-		unique_ids[id] = true
-	assert_eq(unique_ids.size(), 12)
-	assert_eq(incoming.units.map(func(unit: UnitResource): return unit.id), original_ids)
-
-	game_editor.save_to_file()
-	var path := "user://legacy_chess_import_test.tres"
-	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
-	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
-	assert_eq(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)), OK)
-	assert_not_null(saved)
-	if saved == null:
-		return
-	game_editor.ftm.resource_uploaded.emit(saved)
-	assert_eq(installed.map(func(unit: UnitResource): return unit.name), expected_names)
-	assert_eq(installed.map(func(unit: UnitResource): return unit.id), repaired_ids)
-	assert_eq(notified_sizes, [12, 12])
-	await wait_process_frames(1)
-
-
-func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> void:
-	var incoming: GameDefinitionResource = ProductionGame.duplicate_deep()
-	incoming.save_resources(["Wood", "Gold"])
-	incoming.save_resource_icons({"Gold": ResourceIcon})
-	var producer: UnitResource = incoming.units[0]
-	producer.set_attribute("producible_units", [1, 2])
-	var trade := ConsumeProduce.new()
-	trade.action_name = "Trade"
-	trade.action_type = Action.Type.CONSUMEPRODUCE
-	trade.set_consumed("Wood", 3)
-	trade.set_produced("Gold", 5)
-	var move_cost := MoveCost.new()
-	move_cost.action_name = "Movement"
-	move_cost.action_type = Action.Type.MOVECOST
-	move_cost.cost_resource = "Gold"
-	move_cost.amount = 2
-	move_cost.mode = MoveCost.Mode.REQUIRE
-	producer.save_actions([trade, move_cost])
-	var legacy: UnitResource = incoming.units[1].duplicate_deep()
-	legacy.attributes.erase("id")
-	legacy.set_attribute("name", "Legacy unit")
-	incoming.units.append(legacy)
-
-	var units: Array[UnitResource] = unit_editor.tree_panel.get_units()
-	var resources: Array[String] = unit_editor.resources
-	game_editor.ftm.resource_uploaded.emit(incoming)
-	assert_true(is_same(unit_editor.tree_panel.get_units(), units))
-	assert_true(is_same(unit_editor.resources, resources))
-	assert_eq(resources, ["Wood", "Gold"])
-	assert_eq(game_editor._game_rules.get_resource_icons(), {"Gold": ResourceIcon})
-	assert_eq(units.size(), 3)
-	assert_eq(units[0].id, 0)
-	assert_eq(units[1].id, 1)
-	assert_between(units[2].id, 0, UnitResource.MAX_ID)
-	assert_false(units[2].id in [0, 1, 2])
-	assert_null(legacy.get_attribute_value("id"), "The source resource stays unchanged.")
-
-	await wait_process_frames(1)
-	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
-	var root: TreeItem = unit_editor.tree_panel.tree_root
-	root.get_child(0).select(0)
-	assert_eq(unit_editor.production_options.chosen_list, [1, 2])
-	root.get_child(1).select(0)
-	root.get_child(0).select(0)
-	assert_eq(units[1].load_actions().size(), 0, "Previous unit's panels cannot save to this unit.")
-	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
-	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
-	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
-	game_editor.save_to_file()
-	var path: String = "user://game_editor_import_test.tres"
-	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
-	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
-	assert_eq(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)), OK)
-	assert_not_null(saved)
-	if saved == null:
-		return
-
-	assert_eq(saved.load_resources(), ["Wood", "Gold"])
-	assert_eq(saved.load_resource_icons(), {"Gold": ResourceIcon})
-	assert_eq(saved.units[0].get_attribute_value("producible_units"), [1, 2])
-	assert_eq(saved.units[1].load_actions().size(), 0)
-	assert_eq(saved.units[1].get_attribute_value("production_cost"), 2.0)
-	assert_eq(saved.units[2].id, units[2].id)
-	var actions: Array[Action] = saved.units[0].load_actions()
-	assert_eq(actions.size(), 2)
-	if actions.size() != 2:
-		return
-	var saved_trade: ConsumeProduce = actions[0] as ConsumeProduce
-	var saved_move_cost: MoveCost = actions[1] as MoveCost
-	assert_not_null(saved_trade)
-	assert_not_null(saved_move_cost)
-	if saved_trade == null or saved_move_cost == null:
-		return
-	assert_eq(saved_trade.action_name, "Trade")
-	assert_eq(saved_trade.consumed_resource, "Wood")
-	assert_eq(saved_trade.consumed_amount, 3)
-	assert_eq(saved_trade.produced_resource, "Gold")
-	assert_eq(saved_trade.produced_amount, 5)
-	assert_eq(saved_move_cost.action_name, "Movement")
-	assert_eq(saved_move_cost.cost_resource, "Gold")
-	assert_eq(saved_move_cost.amount, 2)
-	assert_eq(saved_move_cost.mode, MoveCost.Mode.REQUIRE)
-	await wait_process_frames(1)
 
 
 ## Exercises the production picker, saved game resource, game import, and runtime lookup.
@@ -686,3 +446,1293 @@ func _press_enter(viewport: Viewport) -> void:
 	# The containing viewport forwards input to the embedded popup when it is open.
 	viewport.push_input(GutInputFactory.key_down(KEY_ENTER))
 	viewport.push_input(GutInputFactory.key_up(KEY_ENTER))
+
+
+func test_referenced_duplicate_unit_ids_reject_the_entire_game_import() -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var duplicate_id := incoming.units[0].id
+	incoming.units[1].set_attribute("id", duplicate_id)
+	incoming.units.back().set_attribute("producible_units", [duplicate_id])
+	await _assert_game_import_preserves_state(
+		incoming, unit_editor.tree_panel, "Duplicate unit ID", "production list references"
+	)
+
+
+func test_repeated_idless_unit_rejects_the_entire_game_import() -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var repeated: UnitResource = incoming.units[0]
+	repeated.attributes.erase("id")
+	incoming.units.append(repeated)
+	await _assert_game_import_preserves_state(
+		incoming, unit_editor.tree_panel, "Repeated unit resource", "same unit resource", null, true
+	)
+	assert_null(repeated.get_attribute_value("id"))
+
+
+func test_invalid_map_rejects_the_entire_game_import(
+	defect: String = use_parameters([
+		"missing map",
+		"missing strategic map",
+		"missing strategic grid",
+		"negative strategic width",
+		"nonempty zero-width strategic grid",
+		"missing strategic cell",
+		"malformed strategic library entry",
+		"missing first tactical grid",
+	])
+) -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	match defect:
+		"missing map":
+			incoming.map = null
+		"missing strategic map":
+			incoming.map = MapResource.new()
+		"missing strategic grid":
+			var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+			strategic_map.get_attribute_grids().clear()
+			incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
+		"negative strategic width", "nonempty zero-width strategic grid", "missing strategic cell":
+			var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+			var grid: Array2D = strategic_map.get_attribute_grids()[0]
+			if defect == "missing strategic cell":
+				grid.internal_array.pop_back()
+			else:
+				grid.width = -1 if defect == "negative strategic width" else 0
+				strategic_map._width = grid.width
+			incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
+		"malformed strategic library entry":
+			var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+			strategic_map.get_lib_items()[MapAttributes.STRATEGIC_TILE_LIB_NAME].append(99)
+			incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
+		"missing first tactical grid":
+			var cats_game: GameDefinitionResource = load("res://game_cats_dogs.tres")
+			var tactical_maps: Dictionary[String, MapPainterRes] = cats_game.map.get_tactical_maps()
+			var first_key: String = tactical_maps.keys()[0]
+			tactical_maps[first_key] = MapPainterRes.new()
+			incoming.map.init(incoming.map.get_strategic_map(), tactical_maps)
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid game map", "requires a valid map", null, defect == "missing map"
+	)
+
+
+func test_standalone_tactical_map_requires_atlas_backing(
+	has_backing: bool = use_parameters([false, true])
+) -> void:
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_tactical_atlas_import", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var map_editor: MapEditor = editor.map_editor
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	var cats_game: GameDefinitionResource = load("res://game_cats_dogs.tres")
+	map_editor._ftm.resource_uploaded.emit(cats_game.map)
+	var strategic_layer: Array2D = map_editor.get_map_layer()
+	var painter: MapPainter = map_editor._tactical_painter
+	var tactical_layer: Array2D = painter.get_layer(0)
+	var tactical_maps: Dictionary[String, MapPainterRes] = map_editor._tactical_maps
+	var tactical_cells: Array[Variant] = tactical_layer.internal_array.duplicate(true)
+	var tactical_map: MapPainterRes = tactical_maps.values()[0].duplicate_deep()
+	var cell: Dictionary = tactical_map.get_attribute_grids()[0].getItem(0, 0)
+	var backing: Texture2D = cell[MapAttributes.TACTICAL_TEXTURE_ID] if has_backing else null
+	cell[MapAttributes.TACTICAL_TEXTURE_ID] = _make_paint_atlas(backing)
+	var incoming: MapResource = MapResource.new()
+	incoming.init(cats_game.map.get_strategic_map(), {"Incoming atlas map": tactical_map})
+	var path: String = directory.get_current_dir().path_join("atlas-map.tres")
+	var save_error: Error = ResourceSaver.save(incoming, path)
+	assert_eq(save_error, OK)
+	if save_error != OK:
+		return
+
+	map_editor._load_button.pressed.emit()
+	await _open_picker_file(map_editor._ftm, path)
+
+	if has_backing:
+		assert_eq(map_editor._tactical_maps.keys(), ["Incoming atlas map"])
+		var installed_cell: Dictionary = painter.get_layer(0).getItem(0, 0)
+		assert_true(installed_cell[MapAttributes.TACTICAL_TEXTURE_ID] is AtlasTexture)
+		assert_not_null(painter.get_map_as_thumbnail())
+	else:
+		assert_same(map_editor.get_map_layer(), strategic_layer)
+		assert_true(is_same(map_editor._tactical_maps, tactical_maps))
+		assert_same(painter.get_layer(0), tactical_layer)
+		assert_eq(tactical_layer.internal_array, tactical_cells)
+		_assert_import_dialog(map_editor, "Invalid map file", "invalid map data")
+	await wait_process_frames(1)
+
+
+func test_malformed_later_tactical_map_preserves_current_game(
+	defect: String = use_parameters(["library entry", "painted cell", "atlas without backing"])
+) -> void:
+	var cats_game: GameDefinitionResource = load("res://game_cats_dogs.tres")
+	var existing_map: MapPainterRes = cats_game.map.get_tactical_maps().values()[0].duplicate_deep()
+	var first_map: MapPainterRes = existing_map.duplicate_deep()
+	var later_map: MapPainterRes = existing_map.duplicate_deep()
+	match defect:
+		"library entry":
+			later_map.get_lib_items()[MapAttributes.TACTICAL_TILE_LIB_NAME].append(99)
+		"painted cell":
+			var cell: Dictionary = later_map.get_attribute_grids()[0].getItem(0, 0)
+			assert_has(cell, "hiding")
+			cell["hiding"] = "bad hiding"
+		"atlas without backing":
+			var cell: Dictionary = later_map.get_attribute_grids()[0].getItem(0, 0)
+			cell[MapAttributes.TACTICAL_TEXTURE_ID] = _make_paint_atlas(null)
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	incoming.map.init(incoming.map.get_strategic_map(), {
+		"a_valid": first_map,
+		"z_malformed": later_map,
+	})
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid game map", "requires a valid map", existing_map
+	)
+
+
+func _make_paint_atlas(backing: Texture2D) -> AtlasTexture:
+	var texture: AtlasTexture = AtlasTexture.new()
+	texture.atlas = backing
+	texture.region = Rect2(0, 0, Global.tile_width, Global.tile_height)
+	return texture
+
+
+## Checks that opening a game with an empty atlas backing or disjoint region preserves editor state.
+func test_desktop_game_import_rejects_unbacked_paint_atlas(
+	defect: String = use_parameters(["empty cell backing", "empty library backing", "region outside backing"]),
+) -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+	var atlas: AtlasTexture = _make_paint_atlas(ImageTexture.new())
+	var paint_data: Dictionary = strategic_map.get_attribute_grids()[0].getItem(0, 0)
+	if defect == "empty library backing":
+		paint_data = strategic_map.get_lib_items()[MapAttributes.STRATEGIC_TILE_LIB_NAME][0]
+	elif defect == "region outside backing":
+		atlas.atlas = paint_data[MapAttributes.STRATEGIC_TEXTURE_ID]
+		atlas.region.position.x = atlas.atlas.get_width()
+	paint_data[MapAttributes.STRATEGIC_TEXTURE_ID] = atlas
+	incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
+
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid game map", "requires a valid map", null, true
+	)
+
+
+## Checks that opening a game with a viewport-backed atlas preserves editor state.
+func test_desktop_game_import_rejects_viewport_backed_paint_atlas(
+	nested: bool = use_parameters([false, true]),
+) -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+	var atlas: AtlasTexture = _make_paint_atlas(ViewportTexture.new())
+	var paint_data: Dictionary = strategic_map.get_attribute_grids()[0].getItem(0, 0)
+	if nested:
+		atlas = _make_paint_atlas(atlas)
+		paint_data = strategic_map.get_lib_items()[MapAttributes.STRATEGIC_TILE_LIB_NAME][0]
+	paint_data[MapAttributes.STRATEGIC_TEXTURE_ID] = atlas
+	incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
+
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid game map", "requires a valid map", null, true
+	)
+
+
+## Rejects scene-dependent textures opened from disk before replacing an active draft.
+func test_desktop_game_import_rejects_scene_dependent_textures(
+	location: String = use_parameters([
+		"painted cell",
+		"library preview",
+		"nested library preview",
+		"painted preview",
+	]),
+) -> void:
+	var cats_game: GameDefinitionResource = load("res://game_cats_dogs.tres")
+	var incoming: GameDefinitionResource = cats_game.duplicate_deep()
+	var existing_tactical_map: MapPainterRes = cats_game.map.get_tactical_maps().values()[0].duplicate_deep()
+	var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+	var cell: Dictionary = strategic_map.get_attribute_grids()[0].getItem(0, 0)
+	var preview_key: String = MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID
+	var viewport_texture: ViewportTexture = ViewportTexture.new()
+	match location:
+		"painted cell":
+			cell[MapAttributes.STRATEGIC_TEXTURE_ID] = viewport_texture
+		"library preview", "nested library preview":
+			var item: Dictionary = strategic_map.get_lib_items()[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME][0]
+			item[preview_key] = (
+				_make_paint_atlas(_make_paint_atlas(viewport_texture))
+				if location == "nested library preview"
+				else viewport_texture
+			)
+		"painted preview":
+			cell[preview_key] = viewport_texture
+	incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
+
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid game map", "requires a valid map", existing_tactical_map, true
+	)
+	tabs.current_tab = tabs.get_tab_idx_from_control(editor.map_editor)
+	await wait_process_frames(2)
+
+
+## Checks that atlas validation rejects a cycle in the backing chain.
+func test_painted_atlas_rejects_cyclic_backing() -> void:
+	var inner: AtlasTexture = _make_paint_atlas(null)
+	var outer: AtlasTexture = _make_paint_atlas(inner)
+	# Block change notifications while constructing the cycle, then break it before teardown.
+	inner.set_block_signals(true)
+	inner.atlas = outer
+	var can_render: bool = MapLayer.can_render_texture(outer)
+	inner.atlas = null
+	inner.set_block_signals(false)
+	assert_false(can_render)
+
+
+## Checks that atlas regions, margins, and padded pixels survive saving, opening, and painting.
+func test_painted_atlas_accepts_default_regions_and_padding(
+	shape: String = use_parameters([
+		"default",
+		"one-axis default",
+		"padding",
+		"nested",
+		"partially overlapping",
+		"offset one-axis default",
+	]),
+) -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+	var tile_size: Vector2i = Vector2i(Global.tile_width, Global.tile_height)
+	var backing_image: Image = Image.create_empty(tile_size.x, tile_size.y, false, Image.FORMAT_RGBA8)
+	backing_image.fill(Color.RED)
+	var backing: ImageTexture = ImageTexture.create_from_image(backing_image)
+	var atlas: AtlasTexture = _make_paint_atlas(backing)
+	var padded_column: int = -1
+	match shape:
+		"default":
+			atlas.region = Rect2()
+		"one-axis default":
+			atlas.region.size.x = 0
+		"padding":
+			atlas.region = Rect2(1, 1, tile_size.x - 1, tile_size.y - 1)
+			assert_false(MapLayer.can_render_texture(atlas), "The output must be at least one tile.")
+			atlas.margin = Rect2(1, 1, 1, 1)
+		"nested":
+			atlas.region.size.y = 0
+			atlas = _make_paint_atlas(atlas)
+		"partially overlapping":
+			atlas.region.position.x = -1
+			padded_column = 0
+		"offset one-axis default":
+			atlas.region.position.x = 1
+			atlas.region.size.x = 0
+			padded_column = tile_size.x - 1
+	var paint_data: Dictionary = strategic_map.get_lib_items()[MapAttributes.STRATEGIC_TILE_LIB_NAME][0]
+	paint_data[MapAttributes.STRATEGIC_TEXTURE_ID] = atlas
+	incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
+
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_painted_atlas_import", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var path: String = directory.get_current_dir().path_join("painted-atlas.tres")
+	var save_error: Error = ResourceSaver.save(incoming, path)
+	assert_eq(save_error, OK)
+	if save_error != OK:
+		return
+	game_editor.load_game_button.button_up.emit()
+	await _open_picker_file(game_editor.ftm, path)
+	assert_eq(game_editor.get_game_name(), incoming.game_name)
+	if game_editor.get_game_name() != incoming.game_name:
+		return
+
+	var painter: MapPainter = editor.map_editor._strategic_painter
+	var library: PaintLibrary = painter._paint_libraries[MapAttributes.STRATEGIC_TILE_LIB_NAME]
+	var position: Vector2i = Vector2i.ZERO
+	var layer: MapLayer = painter.layers[0]
+	layer.erase_tile(position)
+	library._items[0].get_button().pressed.emit()
+	painter._paint_tile(position)
+	var painted_cell: Dictionary = layer.get_attribute_grid().get_item_vec(position)
+	var painted: AtlasTexture = painted_cell.get(MapAttributes.STRATEGIC_TEXTURE_ID) as AtlasTexture
+	assert_not_null(painted)
+	if painted == null:
+		return
+	assert_eq(painted.region, atlas.region)
+	assert_eq(painted.margin, atlas.margin)
+	assert_eq(painted.get_size(), Vector2(tile_size))
+	if shape == "nested":
+		var nested_backing: AtlasTexture = painted.atlas as AtlasTexture
+		assert_not_null(nested_backing)
+		if nested_backing != null:
+			assert_eq(nested_backing.region, (atlas.atlas as AtlasTexture).region)
+	var tile_map: TileMapLayer = layer.get_tile_map_layer()
+	assert_eq(tile_map.get_cell_atlas_coords(position), Vector2i.ZERO)
+	if padded_column >= 0:
+		var painted_image: Image = painted.get_image()
+		assert_eq(painted_image.get_pixel(1, 0), Color.RED, "The painted atlas retains its content.")
+		assert_eq(painted_image.get_pixel(padded_column, 0).a, 0.0, "Outside the backing image is transparent.")
+	await wait_process_frames(1)
+
+
+func test_malformed_paint_attribute_rejects_the_entire_game_import(
+	attribute: String = use_parameters(["movement", "protection", "hiding", "name", "texture", "null texture"]),
+) -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+	var item: Dictionary = strategic_map.get_lib_items()[MapAttributes.STRATEGIC_TILE_LIB_NAME][0]
+	var invalid_values: Dictionary[String, Variant] = {
+		"movement": "bad movement",
+		"protection": 1.5,
+		"hiding": true,
+		"name": 17,
+		"texture": ImageTexture.create_from_image(
+			Image.create_empty(2, 3, false, Image.FORMAT_RGBA8)
+		),
+	}
+	if attribute == "null texture":
+		item["texture"] = null
+	else:
+		item[attribute] = invalid_values[attribute]
+	incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
+
+	if attribute == "movement":
+		var map_before: Array2D = editor.map_editor.get_map_layer()
+		editor.map_editor._ftm.resource_uploaded.emit(incoming.map)
+		assert_same(editor.map_editor.get_map_layer(), map_before)
+		var dialog: AcceptDialog = _assert_import_dialog(editor.map_editor, "Invalid map file", "invalid map data")
+		if dialog != null:
+			dialog.get_ok_button().pressed.emit()
+		await wait_process_frames(1)
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid game map", "requires a valid map"
+	)
+
+
+func test_malformed_painted_movement_rejects_the_entire_game_import() -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+	var cell: Dictionary = strategic_map.get_attribute_grids()[0].getItem(0, 0)
+	assert_has(cell, "movement")
+	cell["movement"] = "bad movement"
+	incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
+
+	var map_before: Array2D = editor.map_editor.get_map_layer()
+	editor.map_editor._ftm.resource_uploaded.emit(incoming.map)
+	assert_same(editor.map_editor.get_map_layer(), map_before)
+	var dialog: AcceptDialog = _assert_import_dialog(editor.map_editor, "Invalid map file", "invalid map data")
+	if dialog != null:
+		dialog.get_ok_button().pressed.emit()
+	await wait_process_frames(1)
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid game map", "requires a valid map"
+	)
+	assert_eq(cell["movement"], "bad movement")
+
+
+func test_map_preserves_legacy_names_zero_values_optional_keys_and_extra_data() -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+	var item: Dictionary = strategic_map.get_lib_items()[MapAttributes.STRATEGIC_TILE_LIB_NAME][0]
+	item["name"] = &"Legacy tile"
+	item["movement"] = 0
+	item["custom"] = {"tag": "legacy"}
+	var grid: Array2D = strategic_map.get_attribute_grids()[0]
+	var cell: Dictionary = grid.getItem(0, 0)
+	cell["name"] = &"Legacy tile"
+	cell["movement"] = 0
+	cell.erase("hiding")
+	cell["custom"] = {"tag": "legacy"}
+	grid.getItem(1, 0).clear()
+	var inspectable_cell: Dictionary = cell.duplicate()
+	inspectable_cell.erase("custom")
+	grid.setItem(0, 1, inspectable_cell)
+	incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
+
+	game_editor.ftm.resource_uploaded.emit(incoming)
+
+	assert_eq(game_editor.get_game_name(), incoming.game_name)
+	var installed: MapPainterRes = editor.map_editor.get_map_as_resource().get_strategic_map()
+	var installed_items: Array = installed.get_lib_items()[MapAttributes.STRATEGIC_TILE_LIB_NAME]
+	assert_false(installed_items.is_empty())
+	if not installed_items.is_empty():
+		var installed_item: Dictionary = installed_items[0]
+		assert_eq(installed_item["name"], &"Legacy tile")
+		assert_eq(installed_item["movement"], 0)
+		assert_eq(installed_item["custom"], {"tag": "legacy"})
+	var installed_grid: Array2D = editor.map_editor.get_map_layer()
+	var installed_cell: Dictionary = installed_grid.getItem(0, 0)
+	assert_eq(installed_cell["name"], &"Legacy tile")
+	assert_eq(typeof(installed_cell["name"]), TYPE_STRING_NAME)
+	assert_eq(installed_cell["movement"], 0)
+	assert_eq(installed_cell["custom"], {"tag": "legacy"})
+	assert_false(installed_cell.has("hiding"))
+	assert_eq(installed_grid.getItem(1, 0), {})
+	var descriptor: TileDescriptor = editor.map_editor._strategic_painter._tile_descriptor
+	descriptor.update(installed_grid.getItem(0, 1))
+	var name_controls: Array[Node] = descriptor.get_children().filter(
+		func(row: Node) -> bool: return (row.get_child(0) as Label).text == "name"
+	)
+	assert_eq(name_controls.size(), 1)
+	if name_controls.size() == 1:
+		var row: Node = name_controls[0]
+		assert_eq(row.get_child_count(), 2)
+		if row.get_child_count() == 2:
+			var name_field: LineEdit = row.get_child(1) as LineEdit
+			assert_not_null(name_field)
+			if name_field != null:
+				assert_eq(name_field.text, "Legacy tile")
+	assert_eq(typeof(installed_grid.getItem(0, 1)["name"]), TYPE_STRING_NAME)
+	await wait_process_frames(1)
+
+
+func test_game_opens_multiple_tactical_maps_with_small_previews() -> void:
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._tactical_painter
+	map_editor._change_map_mode()
+	painter.update_settings({"width": 2, "height": 3, "map_name": "First painter"})
+	map_editor._on_tactical_map_saved("Z first")
+	map_editor._change_map_mode()
+	painter.update_settings({"width": 4, "height": 5, "map_name": "Second painter"})
+	map_editor._on_tactical_map_saved("A second")
+
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	incoming.map = map_editor.get_map_as_resource()
+	incoming.unit_layer = Array2D.new()
+	game_editor.ftm.resource_uploaded.emit(incoming)
+
+	assert_eq(game_editor.get_game_name(), incoming.game_name)
+	var installed: MapResource = map_editor.get_map_as_resource()
+	var tactical_maps: Dictionary[String, MapPainterRes] = installed.get_tactical_maps()
+	assert_eq(tactical_maps.keys(), ["Z first", "A second"])
+	assert_eq(painter.get_layer(0).width, 2)
+	assert_eq(painter.get_layer(0).height, 3)
+	var later_map: MapPainterRes = tactical_maps.get("A second")
+	assert_not_null(later_map)
+	if later_map != null:
+		assert_eq(later_map.get_width(), 4)
+		assert_eq(later_map.get_height(), 5)
+	var previews: Array = installed.get_strategic_map().get_lib_items()[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME]
+	assert_eq(previews.size(), 2)
+	if previews.size() == 2:
+		tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+		await wait_process_frames(1)
+		var thumbnail: Texture2D = previews[0][MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID]
+		assert_eq(thumbnail.get_size(), Vector2(2, 3))
+		var strategic_painter: MapPainter = map_editor._strategic_painter
+		var library: PaintLibrary = strategic_painter._paint_libraries[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME]
+		assert_eq(library._items.size(), 2)
+		if library._items.size() == 2:
+			var preview_button: Button = library._items[0].get_button() as Button
+			assert_not_null(preview_button.icon)
+			if preview_button.icon != null:
+				assert_eq(preview_button.icon.get_size(), Vector2(2, 3))
+			preview_button.pressed.emit()
+			strategic_painter._paint_tile(Vector2i.ZERO)
+			var painted_cell: Dictionary = map_editor.get_map_layer().getItem(0, 0)
+			assert_eq(painted_cell.get(MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID), "Z first")
+			assert_same(painted_cell.get(MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID), preview_button.icon)
+	await wait_process_frames(1)
+
+
+func test_invalid_placement_layer_rejects_the_entire_game_import(
+	defect: String = use_parameters([
+		"missing layer",
+		"negative width",
+		"nonempty zero-width layer",
+		"missing cell",
+		"invalid cell",
+		"invalid texture",
+	])
+) -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	match defect:
+		"missing layer":
+			incoming.unit_layer = null
+		"negative width":
+			incoming.unit_layer.width = -1
+		"nonempty zero-width layer":
+			incoming.unit_layer.width = 0
+		"missing cell":
+			incoming.unit_layer.internal_array.pop_back()
+		"invalid cell":
+			incoming.unit_layer.internal_array[0] = null
+		"invalid texture":
+			var image: Image = Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
+			incoming.unit_layer.internal_array[0] = {
+				MapAttributes.UNIT_TEXTURE_ID: ImageTexture.create_from_image(image),
+			}
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid placement layer", "requires a valid unit placement layer"
+	)
+
+
+func test_desktop_game_import_rejects_invalid_placement_name(
+	key: String = use_parameters(PLACEMENT_NAME_KEYS),
+) -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var occupied_cell: Dictionary = {}
+	for cell: Dictionary in incoming.unit_layer.internal_array:
+		if cell.has_all(PLACEMENT_NAME_KEYS):
+			occupied_cell = cell
+			break
+	assert_has(occupied_cell, key)
+	occupied_cell[key] = 123
+
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid placement layer", "requires a valid unit placement layer", null, true
+	)
+
+
+func test_game_import_preserves_placement_names_and_optional_values() -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var cells: Array[Variant] = incoming.unit_layer.internal_array
+	var occupied_index: int = -1
+	var empty_index: int = -1
+	for index: int in cells.size():
+		var cell: Dictionary = cells[index]
+		if cell.has_all(PLACEMENT_NAME_KEYS):
+			occupied_index = index
+		elif cell.is_empty():
+			empty_index = index
+		if occupied_index >= 0 and empty_index >= 0:
+			break
+	assert_gte(occupied_index, 0)
+	assert_gte(empty_index, 0)
+	if occupied_index < 0 or empty_index < 0:
+		return
+
+	var occupied_cell: Dictionary = cells[occupied_index]
+	occupied_cell[MapAttributes.UNIT_UNIT_LIB_ITEM_ID] = StringName(occupied_cell[MapAttributes.UNIT_UNIT_LIB_ITEM_ID])
+	occupied_cell[MapAttributes.UNIT_PLAYER_ID] = StringName(occupied_cell[MapAttributes.UNIT_PLAYER_ID])
+	cells[empty_index] = {"metadata": {"source": "legacy"}, MapAttributes.UNIT_TEAM_ID: &"Optional team"}
+
+	game_editor.ftm.resource_uploaded.emit(incoming)
+
+	assert_eq(game_editor.get_game_name(), incoming.game_name)
+	var placement: Array2D = game_editor._unit_painter.get_layer(game_editor._unit_layer_id)
+	var installed_cell: Dictionary = placement.internal_array[occupied_index]
+	for key: String in PLACEMENT_NAME_KEYS:
+		assert_eq(installed_cell[key], occupied_cell[key])
+		assert_eq(typeof(installed_cell[key]), typeof(occupied_cell[key]))
+	assert_eq(placement.internal_array[empty_index], cells[empty_index])
+	assert_not_null(GameDataManager.initFromGameDefinition(incoming))
+	await wait_process_frames(1)
+
+
+func test_desktop_game_import_rejects_standalone_unit_file() -> void:
+	var incoming: UnitResource = _make_unit("Standalone unit", 17)
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid game file", "Select a Gridmaster game definition", null, true
+	)
+
+
+func test_placement_settings_keep_strategic_size_on_save_reopen() -> void:
+	game_editor.load_from_resource(ProductionGame.duplicate_deep())
+	var painter: MapPainter = game_editor._unit_painter
+	var strategic_grid: Array2D = editor.map_editor.get_map_layer()
+	var layer_id: int = game_editor._unit_layer_id
+	var before: Array[Variant] = painter.get_layer(layer_id).internal_array.duplicate(true)
+	assert_false(painter._generate_settigns_dict().has("width"))
+	assert_false(painter._generate_settigns_dict().has("height"))
+	painter.update_settings({"width": strategic_grid.width + 1})
+	var placement: Array2D = painter.get_layer(layer_id)
+	assert_eq(placement.width, strategic_grid.width)
+	assert_eq(placement.internal_array, before)
+
+	var player_library: PaintLibrary = painter._paint_libraries.values()[0]
+	player_library._items[0].get_button().pressed.emit()
+	var outside: Vector2i = Vector2i(strategic_grid.width, 0)
+	assert_false(painter._is_in_bounds(outside))
+	if painter._is_in_bounds(outside):
+		painter._paint_tile(outside)
+	var edge: Vector2i = outside - Vector2i.RIGHT
+	painter._paint_tile(edge)
+	var painted_cell: Dictionary = placement.get_item_vec(edge)
+	assert_true(painted_cell.has_all(PLACEMENT_NAME_KEYS))
+	var painted_placements: Array = _placement_assignments(placement)
+	var painted_texture: Texture2D = painted_cell[MapAttributes.UNIT_TEXTURE_ID]
+
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_placement_round_trip", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var path: String = directory.get_current_dir().path_join("game.tres")
+	game_editor.save_to_file()
+	game_editor.ftm.current_dialog.file_selected.emit(path)
+	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_not_null(saved)
+	if saved == null:
+		return
+	assert_eq(saved.unit_layer.width, strategic_grid.width)
+	await wait_process_frames(1)
+	game_editor.load_game_button.button_up.emit()
+	await _open_picker_file(game_editor.ftm, path)
+	var reopened: Array2D = painter.get_layer(layer_id)
+	assert_eq(_placement_assignments(reopened), painted_placements)
+	var reopened_texture: Texture2D = reopened.get_item_vec(edge).get(MapAttributes.UNIT_TEXTURE_ID)
+	assert_not_null(reopened_texture)
+	if reopened_texture != null:
+		assert_eq(reopened_texture.get_image().get_data(), painted_texture.get_image().get_data())
+
+
+func _placement_assignments(layer: Array2D) -> Array:
+	return layer.internal_array.map(func(cell: Dictionary) -> Array:
+		return PLACEMENT_NAME_KEYS.map(func(key: String) -> Variant: return cell.get(key))
+	)
+
+
+func test_oversized_placement_with_occupied_cell_preserves_draft(
+	extra_column: bool = use_parameters([true, false]),
+) -> void:
+	var incoming: GameDefinitionResource = ProductionGame.duplicate_deep()
+	incoming.game_name = "Oversized placements"
+	var map_grid: Array2D = incoming.map.get_strategic_map().get_attribute_grids()[0]
+	var layer: Array2D = Array2D.new()
+	layer.init(map_grid.width + int(extra_column), map_grid.height + int(not extra_column))
+	for index: int in range(layer.internal_array.size()):
+		layer.internal_array[index] = {}
+	var occupied: Dictionary = {}
+	for cell: Dictionary in incoming.unit_layer.internal_array:
+		if cell.has_all(PLACEMENT_NAME_KEYS):
+			occupied = cell
+			break
+	assert_false(occupied.is_empty())
+	layer.setItem(layer.width - 1, layer.height - 1, occupied)
+	incoming.unit_layer = layer
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid placement layer", "outside the strategic map", null, true
+	)
+
+
+func test_strategic_resize_keeps_placements_and_rejects_cropping(
+	open_smaller_map: bool = use_parameters([false, true]),
+) -> void:
+	game_editor.load_from_resource(ProductionGame.duplicate_deep())
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._strategic_painter
+	var placement_painter: MapPainter = game_editor._unit_painter
+	var layer_id: int = game_editor._unit_layer_id
+	var original: Array2D = placement_painter.get_layer(layer_id)
+	var width: int = original.width
+	var height: int = original.height
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	await wait_process_frames(1)
+	painter.update_settings({"width": width + 1, "height": height + 1})
+	assert_eq(map_editor.get_map_layer().width, width + 1)
+	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+	await wait_process_frames(1)
+	assert_eq(placement_painter.get_layer(layer_id).width, width + 1)
+	for y: int in range(height):
+		for x: int in range(width):
+			assert_eq(placement_painter.get_layer(layer_id).getItem(x, y), original.getItem(x, y))
+
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	painter.update_settings({"width": width, "height": height})
+	var full_size: Array2D = map_editor.get_map_layer()
+	assert_eq(full_size.width, width)
+	if open_smaller_map:
+		var empty_grid: Array2D = Array2D.new()
+		empty_grid.init(0, height)
+		var small_strategic: MapPainterRes = MapPainterRes.new()
+		small_strategic.init(0, height, [empty_grid], painter.export_as_resource().get_lib_items(), "Smaller map")
+		var small_map: MapResource = MapResource.new()
+		small_map.init(small_strategic, {})
+		map_editor.load_map_from_resource(small_map)
+	else:
+		painter.update_settings({"width": 0})
+	assert_same(map_editor.get_map_layer(), full_size)
+	_assert_import_dialog(map_editor, "Placements outside map", "Remove the affected unit placements")
+	await wait_process_frames(1)
+
+
+func test_empty_legacy_placement_grid_resizes_on_reopen() -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	incoming.unit_layer = Array2D.new()
+	var painter: MapPainter = game_editor._unit_painter
+	var strategic_grid: Array2D = incoming.map.get_strategic_map().get_attribute_grids()[0]
+	incoming.unit_layer.init(0, strategic_grid.height)
+
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_placement_import", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var path: String = directory.get_current_dir().path_join("game.tres")
+	var save_error: Error = ResourceSaver.save(incoming, path)
+	assert_eq(save_error, OK)
+	if save_error != OK:
+		return
+
+	game_editor.set_game_name("Before reopening")
+	game_editor.load_game_button.button_up.emit()
+	await _open_picker_file(game_editor.ftm, path)
+	var placement_grid: Array2D = painter.get_layer(game_editor._unit_layer_id)
+	assert_eq(game_editor.get_game_name(), incoming.game_name)
+	assert_eq(placement_grid.width, strategic_grid.width)
+	assert_eq(placement_grid.height, strategic_grid.height)
+	assert_eq(placement_grid.internal_array.size(), strategic_grid.width * strategic_grid.height)
+	assert_true(placement_grid.internal_array.all(func(cell: Variant) -> bool: return cell == {}))
+
+
+func test_cancel_desktop_game_import_preserves_current_game() -> void:
+	game_editor.load_from_resource(ProductionGame.duplicate_deep())
+	var installed: Array[UnitResource] = unit_editor.tree_panel.get_units().duplicate()
+	var map_layer: Array2D = editor.map_editor.get_map_layer()
+	var manager: FileTransferManager = game_editor.ftm
+	watch_signals(manager)
+
+	game_editor.load_game_button.button_up.emit()
+	var picker: FileDialog = manager.current_dialog
+	assert_not_null(picker)
+	if picker == null:
+		return
+	assert_true(picker.visible)
+	await wait_process_frames(1)
+	_activate_picker_button(picker, picker.get_cancel_button())
+
+	await wait_process_frames(1)
+	assert_false(is_instance_valid(picker))
+	assert_null(manager.current_dialog)
+	assert_false(manager.process_ongoing)
+	assert_signal_emit_count(manager, "file_upload_cancelled", 1)
+	assert_signal_not_emitted(manager, "resource_uploaded")
+	assert_eq(game_editor.get_game_name(), ProductionGame.game_name)
+	assert_eq(unit_editor.tree_panel.get_units(), installed)
+	assert_same(editor.map_editor.get_map_layer(), map_layer)
+	assert_false(game_editor.get_children().any(func(child: Node) -> bool: return child is AcceptDialog))
+	assert_false(unit_editor.tree_panel.get_children().any(
+		func(child: Node) -> bool: return child is AcceptDialog
+	))
+
+
+func test_zero_width_map_reopens_standalone_and_in_game_draft(
+	tactical: bool = use_parameters([false, true])
+) -> void:
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_zero_width_map_test", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var map_path: String = directory.get_current_dir().path_join("zero-width-map.tres")
+	var game_path: String = directory.get_current_dir().path_join("zero-width-game.tres")
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._tactical_painter if tactical else map_editor._strategic_painter
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	if tactical:
+		map_editor._map_mode_button.pressed.emit()
+
+	painter._settings_button.pressed.emit()
+	var settings: SettingsPopup = Global.popup_manager._popups["settings_popup"]
+	settings._tiledata_ui_map["width"].text = "0"
+	settings._tiledata_ui_map["height"].text = "3"
+	settings._save_button.pressed.emit()
+	var tactical_name: String = "Zero-width tactical map"
+	if tactical:
+		map_editor._save_button.pressed.emit()
+		var tactical_save: SaveNamePopup = Global.popup_manager._popups["save_name_popup"]
+		tactical_save._tact_map_name_ui.text = tactical_name
+		tactical_save._save_button.pressed.emit()
+		await wait_process_frames(1)
+
+	map_editor._save_button.pressed.emit()
+	var save_name: SaveNamePopup = Global.popup_manager._popups["save_name_popup"]
+	save_name._tact_map_name_ui.text = "Zero-width map"
+	save_name._save_button.pressed.emit()
+	map_editor._ftm.current_dialog.file_selected.emit(map_path)
+	await wait_process_frames(1)
+
+	if tactical:
+		var saved: MapResource = ResourceLoader.load(map_path, "", ResourceLoader.CACHE_MODE_IGNORE)
+		assert_not_null(saved)
+		if saved == null:
+			return
+		assert_eq(saved.get_tactical_maps().keys(), [tactical_name])
+		var previews: Array = saved.get_strategic_map().get_lib_items()[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME]
+		assert_eq(previews.size(), 1)
+		if previews.size() == 1:
+			var preview: Dictionary = previews[0]
+			assert_has(preview, MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID)
+			assert_null(preview[MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID])
+
+	painter.update_settings({"width": 7, "height": 6})
+	map_editor._load_button.pressed.emit()
+	await _open_picker_file(map_editor._ftm, map_path)
+	var grid: Array2D = painter.get_layer(0)
+	assert_eq(grid.width, 0)
+	assert_eq(grid.height, 3)
+	assert_true(grid.internal_array.is_empty())
+	await wait_process_frames(1)
+
+	if tactical:
+		var strategic_painter: MapPainter = map_editor._strategic_painter
+		var library: PaintLibrary = strategic_painter._paint_libraries[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME]
+		assert_eq(library._items.size(), 1)
+		if library._items.size() == 1:
+			var preview_item: LibraryItem = library._items[0]
+			preview_item.get_button().pressed.emit()
+			strategic_painter._paint_tile(Vector2i.ZERO)
+			var painted_cell: Dictionary = map_editor.get_map_layer().getItem(0, 0)
+			assert_eq(painted_cell[MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID], tactical_name)
+			assert_null(painted_cell[MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID])
+			strategic_painter._tile_descriptor.update(painted_cell)
+
+	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+	game_editor.set_game_name("Zero-width draft")
+	game_editor.save_game_button.button_up.emit()
+	game_editor.ftm.current_dialog.file_selected.emit(game_path)
+	await wait_process_frames(1)
+
+	painter.update_settings({"width": 7, "height": 6})
+	game_editor.set_game_name("Before reopening")
+	game_editor.load_game_button.button_up.emit()
+	await _open_picker_file(game_editor.ftm, game_path)
+	assert_eq(game_editor.get_game_name(), "Zero-width draft")
+	grid = painter.get_layer(0)
+	assert_eq(grid.width, 0)
+	assert_eq(grid.height, 3)
+	assert_true(grid.internal_array.is_empty())
+	if tactical:
+		var painted_cell: Dictionary = map_editor.get_map_layer().getItem(0, 0)
+		assert_eq(painted_cell[MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID], tactical_name)
+		assert_null(painted_cell[MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID])
+	var strategic_grid: Array2D = map_editor.get_map_layer()
+	var placement_grid: Array2D = game_editor._unit_painter.get_layer(game_editor._unit_layer_id)
+	assert_eq(placement_grid.width, strategic_grid.width)
+	assert_eq(placement_grid.height, strategic_grid.height)
+	assert_eq(placement_grid.internal_array.size(), strategic_grid.internal_array.size())
+	assert_true(placement_grid.internal_array.all(func(cell: Variant) -> bool: return cell == {}))
+	await wait_process_frames(1)
+
+
+func test_tracked_games_open_in_editor(
+	path: String = use_parameters([
+		"res://Definitely Not Chess.tres",
+		"res://test_games/Definitely Not Chess_0.11a.tres",
+		"res://test_games/Production test.tres",
+		"res://game_cats_dogs.tres",
+		"res://game_cats_dogs_with_vision.tres",
+		"res://executioner/test_resources/my_test_game_1.tres",
+	])
+) -> void:
+	var game: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_not_null(game)
+	if game == null:
+		return
+	game_editor.ftm.resource_uploaded.emit(game)
+	assert_eq(game_editor.get_game_name(), game.game_name)
+	assert_eq(unit_editor.tree_panel.get_units().size(), game.units.size())
+	assert_eq(editor.map_editor.get_map_layer().width, game.map.get_strategic_map().get_width())
+	var tactical_maps: Dictionary[String, MapPainterRes] = game.map.get_tactical_maps()
+	if not tactical_maps.is_empty():
+		var first_grid: Array2D = tactical_maps.values()[0].get_attribute_grids()[0]
+		var loaded_grid: Array2D = editor.map_editor._tactical_painter.get_layer(0)
+		assert_eq(loaded_grid.width, first_grid.width)
+		assert_eq(loaded_grid.height, first_grid.height)
+		assert_eq(loaded_grid.internal_array, first_grid.internal_array)
+	await wait_process_frames(1)
+
+
+func _assert_game_import_preserves_state(
+	incoming: Resource,
+	dialog_parent: Node,
+	dialog_title: String,
+	message: String,
+	existing_tactical_map: MapPainterRes = null,
+	use_file_picker: bool = false
+) -> void:
+	var current_game: GameDefinitionResource = ProductionGame.duplicate_deep()
+	var tactical_name: String = "Existing tactical map"
+	if existing_tactical_map != null:
+		current_game.map.init(current_game.map.get_strategic_map(), {tactical_name: existing_tactical_map})
+	current_game.save_resources(["Gold"])
+	current_game.save_resource_icons({"Gold": ResourceIcon})
+	current_game.save_rules({"combat_rounds": 3})
+	game_editor.ftm.resource_uploaded.emit(current_game)
+	if use_file_picker:
+		await wait_process_frames(1)
+	var tree_panel: FileTreePanel = unit_editor.tree_panel
+	var installed: Array[UnitResource] = tree_panel.get_units()
+	var units: Array[UnitResource] = installed.duplicate()
+	var selected: TreeItem = tree_panel.tree_root.get_child(0)
+	selected.select(0)
+	var description: Variant = units[0].get_attribute_value("description")
+	unit_editor.info_panel.description_box.text = "Pending description edit"
+	unit_editor.production_options.add_chosen(99)
+	var map_editor: MapEditor = editor.map_editor
+	var map_layer: Array2D = map_editor.get_map_layer()
+	var painter: MapPainter = map_editor._tactical_painter
+	var tactical_layer: Array2D = painter.get_layer(0)
+	var tactical_maps: Dictionary[String, MapPainterRes] = map_editor._tactical_maps
+	var tactical_cells: Array[Variant] = tactical_layer.internal_array.duplicate(true)
+	var tactical_libraries: Dictionary[String, Array] = painter._lib_items_data.duplicate(true)
+	var tactical_settings: Dictionary[String, Variant] = painter._generate_settigns_dict()
+	var brush: Dictionary[String, Variant]
+	if existing_tactical_map != null:
+		var library: PaintLibrary = painter._paint_libraries[MapAttributes.TACTICAL_TILE_LIB_NAME]
+		var brush_item: LibraryItem = library._items[0]
+		brush_item.get_button().pressed.emit()
+		brush = painter._overwrite_attribute_list.duplicate()
+		assert_has(brush, MapAttributes.TACTICAL_TEXTURE_ID)
+	var placements: Array2D = game_editor._unit_painter.get_layer(game_editor._unit_layer_id)
+	var player_libraries: Dictionary[String, PaintLibrary] = game_editor._unit_painter._paint_libraries.duplicate()
+	var map_cells: Array[Variant] = map_layer.internal_array.duplicate(true)
+	var placement_cells: Array[Variant] = placements.internal_array.duplicate(true)
+	var teams: Array[GameTeam] = game_editor._teams.duplicate()
+	var players: Array[GamePlayer] = game_editor._players.duplicate()
+	var unit_resources: Array[String] = unit_editor.resources
+
+	if incoming is GameDefinitionResource:
+		var incoming_game: GameDefinitionResource = incoming
+		incoming_game.save_resources(["Wood"])
+		incoming_game.save_rules({"combat_rounds": 7})
+	watch_signals(tree_panel)
+	watch_signals(unit_editor)
+	watch_signals(game_editor._game_rules)
+	if use_file_picker:
+		var directory: DirAccess = DirAccess.create_temp("gridmaster_game_import", false)
+		assert_not_null(directory)
+		if directory == null:
+			return
+		var path: String = directory.get_current_dir().path_join("game.tres")
+		var save_error: Error = ResourceSaver.save(incoming, path)
+		assert_eq(save_error, OK)
+		if save_error != OK:
+			return
+		game_editor.load_game_button.button_up.emit()
+		await _open_picker_file(game_editor.ftm, path)
+	else:
+		game_editor.ftm.resource_uploaded.emit(incoming)
+
+	assert_eq(game_editor.get_game_name(), current_game.game_name)
+	assert_true(is_same(tree_panel.get_units(), installed))
+	assert_eq(installed, units)
+	assert_same(tree_panel.tree.get_selected(), selected)
+	assert_same(unit_editor.unit_resource, units[0])
+	assert_eq(unit_editor.info_panel.description_box.text, "Pending description edit")
+	assert_eq(units[0].get_attribute_value("description"), description)
+	assert_eq(unit_editor.production_options.chosen_list, [1, 99])
+	assert_eq(units[0].get_attribute_value("producible_units"), [1])
+	assert_eq(game_editor._game_rules.get_resources(), ["Gold"])
+	assert_eq(unit_editor.resources, ["Gold"])
+	assert_true(is_same(unit_editor.resources, unit_resources))
+	assert_eq(game_editor._game_rules.get_resource_icons(), {"Gold": ResourceIcon})
+	assert_same(map_editor.get_map_layer(), map_layer)
+	assert_true(is_same(map_editor._tactical_maps, tactical_maps))
+	assert_same(painter.get_layer(0), tactical_layer)
+	assert_eq(tactical_layer.internal_array, tactical_cells)
+	assert_eq(painter._lib_items_data, tactical_libraries)
+	assert_eq(painter._generate_settigns_dict(), tactical_settings)
+	if existing_tactical_map != null:
+		assert_eq(tactical_maps.keys(), [tactical_name])
+		var retained_map: MapPainterRes = tactical_maps.get(tactical_name)
+		assert_same(retained_map, existing_tactical_map)
+		if retained_map != null:
+			assert_eq(retained_map.get_attribute_grids()[0].internal_array, tactical_cells)
+			assert_eq(retained_map.get_lib_items(), tactical_libraries)
+	assert_same(game_editor._unit_painter.get_layer(game_editor._unit_layer_id), placements)
+	assert_eq(map_layer.internal_array, map_cells)
+	assert_eq(placements.internal_array, placement_cells)
+	assert_eq(game_editor._unit_painter._paint_libraries, player_libraries)
+	assert_eq(game_editor._teams, teams)
+	assert_eq(game_editor._players, players)
+	assert_eq(game_editor._game_rules.get_rules(), {"combat_rounds": 3})
+	assert_signal_not_emitted(tree_panel, "units_changed")
+	assert_signal_not_emitted(unit_editor, "save_to_resource")
+	assert_signal_not_emitted(game_editor._game_rules, "resources_changed")
+	assert_signal_not_emitted(game_editor._game_rules, "rules_changed")
+	_assert_import_dialog(dialog_parent, dialog_title, message)
+	if existing_tactical_map != null:
+		assert_eq(painter._overwrite_attribute_list, brush)
+		assert_same(painter._paint_tex, brush.get(MapAttributes.TACTICAL_TEXTURE_ID))
+		assert_eq(painter._input_state, MapPainter.InputState.PAINT)
+		assert_true(painter._highlight)
+		var position: Vector2i = Vector2i.ZERO
+		painter.layers[0].erase_tile(position)
+		painter._paint_tile(position)
+		assert_eq(painter.get_layer(0).get_item_vec(position), brush)
+		assert_eq(painter.layers[0].get_tile_map_layer().get_cell_atlas_coords(position), Vector2i.ZERO)
+	await wait_process_frames(1)
+
+
+func _assert_import_dialog(parent: Node, title: String, message: String) -> AcceptDialog:
+	var dialogs: Array[Node] = parent.get_children().filter(
+		func(child: Node) -> bool: return child is AcceptDialog
+	)
+	assert_eq(dialogs.size(), 1)
+	if dialogs.size() == 1:
+		var dialog: AcceptDialog = dialogs[0]
+		assert_true(dialog.visible)
+		assert_eq(dialog.title, title)
+		assert_string_contains(dialog.dialog_text, message)
+		return dialog
+	return null
+
+
+func test_legacy_chess_with_duplicate_ids_survives_import_save_and_reopen() -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var expected_names: Array[String] = [
+		"Black Bishop", "Black King", "Black Knight", "Black Pawn", "Black Queen", "Black Rook",
+		"White Bishop", "White King", "White Knight", "White Pawn", "White Queen", "White Rook",
+	]
+	var original_ids: Array[int] = [0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5]
+	# Recreate the shipped ID layout using the current game asset.
+	for i in range(original_ids.size()):
+		incoming.units[i].set_attribute("id", original_ids[i])
+		assert_eq(incoming.units[i].get_attribute_value("producible_units"), [])
+
+	var installed := unit_editor.tree_panel.get_units()
+	var notified_sizes: Array[int] = []
+	unit_editor.tree_panel.units_changed.connect(func(): notified_sizes.append(installed.size()))
+	game_editor.ftm.resource_uploaded.emit(incoming)
+
+	assert_eq(game_editor.get_game_name(), "Definitely Not Chess")
+	assert_true(is_same(unit_editor.tree_panel.get_units(), installed))
+	assert_eq(notified_sizes, [12])
+	assert_eq(installed.map(func(unit: UnitResource): return unit.name), expected_names)
+	var rows: Array[TreeItem] = unit_editor.tree_panel.tree_root.get_children()
+	assert_eq(rows.map(func(row: TreeItem): return row.get_text(0)), expected_names)
+	var repaired_ids: Array = installed.map(func(unit: UnitResource): return unit.id)
+	assert_eq(repaired_ids.slice(0, 6), original_ids.slice(0, 6))
+	var unique_ids: Dictionary[int, bool] = {}
+	for id in repaired_ids:
+		unique_ids[id] = true
+	assert_eq(unique_ids.size(), 12)
+	assert_eq(incoming.units.map(func(unit: UnitResource): return unit.id), original_ids)
+
+	game_editor.save_to_file()
+	var path := "user://legacy_chess_import_test.tres"
+	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
+	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_eq(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)), OK)
+	assert_not_null(saved)
+	if saved == null:
+		return
+	game_editor.ftm.resource_uploaded.emit(saved)
+	assert_eq(installed.map(func(unit: UnitResource): return unit.name), expected_names)
+	assert_eq(installed.map(func(unit: UnitResource): return unit.id), repaired_ids)
+	assert_eq(notified_sizes, [12, 12])
+	await wait_process_frames(1)
+
+
+func test_chess_second_import_keeps_both_games_player_assignments() -> void:
+	var original: GameDefinitionResource = ChessGame.duplicate_deep()
+	var expected_assignments: Array = _player_assignments(original)
+	var expected_keys: Array = original.player_uis.map(
+		func(player: PlayerUiRes) -> String: return player.get_key_unit_type_name()
+	)
+	var original_manager: GameDataManager = GameDataManager.initFromGameDefinition(original)
+	assert_not_null(original_manager)
+	if original_manager == null:
+		return
+	var expected_placements: Array = _runtime_placements(original_manager)
+	assert_gt(expected_placements.size(), 0)
+
+	game_editor.load_from_resource(original)
+	await wait_process_frames(1)
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_chess_assignments", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var path: String = directory.get_current_dir().path_join("chess.tres")
+	game_editor.save_to_file()
+	game_editor.ftm.current_dialog.file_selected.emit(path)
+	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_not_null(saved)
+	if saved == null:
+		return
+	await wait_process_frames(1)
+	game_editor.load_from_resource(saved)
+	await wait_process_frames(1)
+
+	assert_eq(_player_assignments(original), expected_assignments)
+	assert_eq(_player_assignments(saved), expected_assignments)
+	assert_eq(saved.player_uis.map(
+		func(player: PlayerUiRes) -> String: return player.get_key_unit_type_name()
+	), expected_keys)
+	assert_eq(game_editor._player_uis[0].get_selected_team_name(), "Black")
+	assert_eq(game_editor._player_uis[1].get_selected_team_name(), "White")
+	if _player_assignments(original) == expected_assignments:
+		assert_eq(_runtime_placements(GameDataManager.initFromGameDefinition(original)), expected_placements)
+	assert_eq(_runtime_placements(GameDataManager.initFromGameDefinition(saved)), expected_placements)
+
+	var player_ui: PlayerUi = game_editor._player_uis[0]
+	player_ui._team_uis["White"].set_box_on()
+	assert_eq(player_ui.get_selected_team_name(), "White")
+	assert_eq(game_editor._players[0].get_team().get_name(), "White")
+	assert_eq(_player_assignments(saved), expected_assignments)
+
+
+func test_chess_switch_to_different_players_preserves_all_placements() -> void:
+	var original: GameDefinitionResource = ChessGame.duplicate_deep()
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var player_names: Dictionary[String, String] = {}
+	for player: PlayerUiRes in incoming.player_uis:
+		var old_name: String = player.get_player_name()
+		player._player_name = old_name + " Next"
+		player_names[old_name] = player.get_player_name()
+	for cell: Dictionary in incoming.unit_layer.internal_array:
+		if cell.has(MapAttributes.UNIT_PLAYER_ID):
+			cell[MapAttributes.UNIT_PLAYER_ID] = player_names[cell[MapAttributes.UNIT_PLAYER_ID]]
+	var expected: Array = _runtime_placements(GameDataManager.initFromGameDefinition(incoming))
+	assert_eq(expected.size(), 66)
+
+	game_editor.load_from_resource(original)
+	var painter: MapPainter = game_editor._unit_painter
+	assert_eq(painter.get_library_names(), player_names.keys())
+	game_editor.load_from_resource(incoming)
+	assert_eq(painter.get_library_names(), player_names.values())
+
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_chess_player_switch", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var path: String = directory.get_current_dir().path_join("chess.tres")
+	game_editor.save_game_button.button_up.emit()
+	game_editor.ftm.current_dialog.file_selected.emit(path)
+	await wait_process_frames(1)
+	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_not_null(saved)
+	if saved == null:
+		return
+	game_editor.load_game_button.button_up.emit()
+	await _open_picker_file(game_editor.ftm, path)
+
+	var placements: Array2D = painter.get_layer(game_editor._unit_layer_id)
+	assert_eq(_placement_assignments(placements), _placement_assignments(incoming.unit_layer))
+	var actual: Array = _runtime_placements(GameDataManager.initFromGameDefinition(saved))
+	assert_eq(actual.size(), 66)
+	assert_eq(actual, expected)
+
+
+func test_imported_team_membership_survives_edits_and_game_switches() -> void:
+	var original: GameDefinitionResource = ChessGame.duplicate_deep()
+	var source_team: TeamUiRes = original.team_uis[0]
+	var original_membership: Dictionary = source_team.get_units().duplicate()
+	var unit_name: String = "Black Bishop"
+	assert_true(original_membership[unit_name])
+
+	game_editor.load_from_resource(original)
+	var team: TeamUi = game_editor._team_uis[0]
+	team._unit_uis[unit_name].set_box_off()
+	assert_false(game_editor._teams[0].get_units().has(unit_name))
+	assert_eq(source_team.get_units(), original_membership)
+
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_chess_team_membership", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var path: String = directory.get_current_dir().path_join("chess.tres")
+	game_editor.save_game_button.button_up.emit()
+	game_editor.ftm.current_dialog.file_selected.emit(path)
+	await wait_process_frames(1)
+	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_not_null(saved)
+	if saved == null:
+		return
+	assert_false(saved.team_uis[0].get_units()[unit_name])
+
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	incoming.team_uis[0] = source_team
+	var new_name: String = "Extra unit"
+	incoming.units.append(_make_unit(new_name, 81))
+	game_editor.load_from_resource(incoming)
+	assert_true(game_editor._teams[0].get_units().has(unit_name))
+	var incoming_membership: Dictionary = game_editor._team_uis[0].export().get_units()
+	assert_has(incoming_membership, new_name)
+	assert_false(incoming_membership[new_name])
+	assert_eq(source_team.get_units(), original_membership)
+	assert_false(saved.team_uis[0].get_units()[unit_name])
+
+
+func _player_assignments(game: GameDefinitionResource) -> Array:
+	return game.player_uis.map(func(player: PlayerUiRes) -> Dictionary:
+		return player.get_teams().duplicate()
+	)
+
+
+func _runtime_placements(manager: GameDataManager) -> Array:
+	assert_not_null(manager)
+	if manager == null:
+		return []
+	return manager.get_units().values().map(func(unit: Unit) -> Array:
+		return [unit.grid_position, unit.type.unit_name, unit.player.player_name, unit.player.team.team_name]
+	)
+
+
+func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> void:
+	var incoming: GameDefinitionResource = ProductionGame.duplicate_deep()
+	incoming.save_resources(["Wood", "Gold"])
+	incoming.save_resource_icons({"Gold": ResourceIcon})
+	var producer: UnitResource = incoming.units[0]
+	producer.set_attribute("producible_units", [1, 2])
+	var trade := ConsumeProduce.new()
+	trade.action_name = "Trade"
+	trade.action_type = Action.Type.CONSUMEPRODUCE
+	trade.set_consumed("Wood", 3)
+	trade.set_produced("Gold", 5)
+	var move_cost := MoveCost.new()
+	move_cost.action_name = "Movement"
+	move_cost.action_type = Action.Type.MOVECOST
+	move_cost.cost_resource = "Gold"
+	move_cost.amount = 2
+	move_cost.mode = MoveCost.Mode.REQUIRE
+	producer.save_actions([trade, move_cost])
+	var legacy: UnitResource = incoming.units[1].duplicate_deep()
+	legacy.attributes.erase("id")
+	legacy.set_attribute("name", "Legacy unit")
+	incoming.units.append(legacy)
+
+	var units: Array[UnitResource] = unit_editor.tree_panel.get_units()
+	var resources: Array[String] = unit_editor.resources
+	game_editor.ftm.resource_uploaded.emit(incoming)
+	assert_true(is_same(unit_editor.tree_panel.get_units(), units))
+	assert_true(is_same(unit_editor.resources, resources))
+	assert_eq(resources, ["Wood", "Gold"])
+	assert_eq(game_editor._game_rules.get_resource_icons(), {"Gold": ResourceIcon})
+	assert_eq(units.size(), 3)
+	assert_eq(units[0].id, 0)
+	assert_eq(units[1].id, 1)
+	assert_between(units[2].id, 0, UnitResource.MAX_ID)
+	assert_false(units[2].id in [0, 1, 2])
+	assert_null(legacy.get_attribute_value("id"), "The source resource stays unchanged.")
+
+	await wait_process_frames(1)
+	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
+	var root: TreeItem = unit_editor.tree_panel.tree_root
+	root.get_child(0).select(0)
+	assert_eq(unit_editor.production_options.chosen_list, [1, 2])
+	root.get_child(1).select(0)
+	root.get_child(0).select(0)
+	assert_eq(units[1].load_actions().size(), 0, "Previous unit's panels cannot save to this unit.")
+	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
+	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+	game_editor.save_to_file()
+	var path: String = "user://game_editor_import_test.tres"
+	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
+	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_eq(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)), OK)
+	assert_not_null(saved)
+	if saved == null:
+		return
+
+	assert_eq(saved.load_resources(), ["Wood", "Gold"])
+	assert_eq(saved.load_resource_icons(), {"Gold": ResourceIcon})
+	assert_eq(saved.units[0].get_attribute_value("producible_units"), [1, 2])
+	assert_eq(saved.units[1].load_actions().size(), 0)
+	assert_eq(saved.units[1].get_attribute_value("production_cost"), 2.0)
+	assert_eq(saved.units[2].id, units[2].id)
+	var actions: Array[Action] = saved.units[0].load_actions()
+	assert_eq(actions.size(), 2)
+	if actions.size() != 2:
+		return
+	var saved_trade: ConsumeProduce = actions[0] as ConsumeProduce
+	var saved_move_cost: MoveCost = actions[1] as MoveCost
+	assert_not_null(saved_trade)
+	assert_not_null(saved_move_cost)
+	if saved_trade == null or saved_move_cost == null:
+		return
+	assert_eq(saved_trade.action_name, "Trade")
+	assert_eq(saved_trade.consumed_resource, "Wood")
+	assert_eq(saved_trade.consumed_amount, 3)
+	assert_eq(saved_trade.produced_resource, "Gold")
+	assert_eq(saved_trade.produced_amount, 5)
+	assert_eq(saved_move_cost.action_name, "Movement")
+	assert_eq(saved_move_cost.cost_resource, "Gold")
+	assert_eq(saved_move_cost.amount, 2)
+	assert_eq(saved_move_cost.mode, MoveCost.Mode.REQUIRE)
+	await wait_process_frames(1)

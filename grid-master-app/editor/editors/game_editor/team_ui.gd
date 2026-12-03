@@ -30,7 +30,7 @@ func _ready() -> void:
 	_team_name_ui.text_changed.connect(_on_name_changed)
 
 func reload_units(units: Dictionary) -> void:
-	_units = units
+	_units = units.duplicate()
 	_sync_ui()
 
 func init_units(units: Array) -> void: 
@@ -105,11 +105,13 @@ func _unit_unchecked(unit_name: String) -> void:
 ##IMPORT / EXPORT
 func export() -> TeamUiRes: 
 	var res: TeamUiRes = TeamUiRes.new()
-	res.init(_units, _team_name_ui.text, _color)
+	res.init(_units.duplicate(), _team_name_ui.text, _color)
 	return res
 
-func import(res: TeamUiRes) -> void: 
-	_units = res.get_units()
+
+## Copies the team's membership into the editor controls.
+func import(res: TeamUiRes) -> void:
+	_units = res.get_units().duplicate()
 	_color = res.get_team_color()
 	_team_name_ui.text = res.get_team_name()
 	

@@ -38,15 +38,21 @@ func getMap() -> MapResource:
 	return map_editor.get_map_as_resource()
 
 
-func setMap(map_p : MapResource):
-	map_editor.load_map_from_resource(map_p)
+## Prepares a map replacement without changing the map editor.
+func prepare_map(resource: MapResource) -> MapEditor.PreparedMap:
+	return map_editor.prepare_map(resource)
+
+
+## Installs the map from a successful call to [method prepare_map].
+func install_map(prepared_map: MapEditor.PreparedMap) -> void:
+	map_editor.install_map(prepared_map)
 
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	unit_editor.link_editor_main(self)
 	game_editor.link_editor_main(self) 
-	# TODO: ADD MAP EDITOR LINK
+	map_editor.strategic_size_allowed = game_editor.placements_fit_map
 	var light_mode := EditorThemes.load_light_mode()
 	EditorThemes.apply(light_mode)
 	dark_mode_switch.set_pressed_no_signal(not light_mode)
