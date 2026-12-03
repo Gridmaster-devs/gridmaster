@@ -38,6 +38,7 @@ func _ready() -> void:
 	_save_button.pressed.connect(_open_save_popup)
 	_load_button.pressed.connect(_load_map)
 	_ftm.resource_uploaded.connect(load_map_from_resource)
+	_ftm.resource_load_failed.connect(_on_map_resource_load_failed)
 
 func _init() -> void: 
 	pass
@@ -137,6 +138,10 @@ func _save_map(map_name: String):
 #loads the map by calling fmt
 func _load_map() -> void:
 	_ftm.upload_data("*.tres", true)
+
+
+func _on_map_resource_load_failed() -> void:
+	_show_map_error("Invalid map file", "The selected file could not be read as a Gridmaster map.")
 
 
 ## Prepares and installs a standalone map received from the file transfer manager.

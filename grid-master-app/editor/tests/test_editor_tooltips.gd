@@ -530,8 +530,11 @@ func test_missing_production_reference_is_visible_removable_and_resolves_on_impo
 	target.set_attribute("is_producible_unit", false)
 	editor.load_resource(target)
 	assert_eq(options._chosen_rows[62].get_child(0).text, "Tank (not producible)")
-	target.set_attribute("is_producible_unit", true)
-	editor.tree_panel.units_changed.emit()
+	editor.tree_panel.tree_root.get_child(1).select(0)
+	var checkbox: CheckBox = editor.producible_item.get_content()
+	checkbox.button_pressed = true
+	editor.tree_panel.tree_root.get_child(0).select(0)
+	assert_false(target.get_attribute_value("is_producible_unit"))
 	assert_eq(options._chosen_rows[62].get_child(0).text, "Tank")
 	editor.get_units()
 	assert_eq(producer.get_attribute_value("producible_units"), [62])

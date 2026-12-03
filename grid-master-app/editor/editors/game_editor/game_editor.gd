@@ -51,6 +51,7 @@ func _ready() -> void:
 		"unit_placement"
 	)
 	ftm.resource_uploaded.connect(_on_game_resource_uploaded)
+	ftm.resource_load_failed.connect(_on_game_resource_uploaded.bind(null))
 	save_game_button.button_up.connect(save_to_file)
 	load_game_button.button_up.connect(load_from_file)
 	visibility_changed.connect(_on_visibibility_changed)

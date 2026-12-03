@@ -71,6 +71,116 @@ func test_standalone_file_can_import_unique_ids_above_int32_max() -> void:
 	await wait_process_frames(1)
 
 
+func test_standalone_unit_picker_reads_replaced_file_and_owns_edits() -> void:
+	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_unit_reopen", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var path: String = directory.get_current_dir().path_join("unit.tres")
+	var original: UnitResource = _make_unit("Original file", 17)
+	original.set_attribute("texture", ResourceIcon)
+	var save_error: Error = ResourceSaver.save(original, path)
+	assert_eq(save_error, OK)
+	if save_error != OK:
+		return
+	# Keep the resource cached, as another caller of ResourceLoader could do.
+	var cached: UnitResource = ResourceLoader.load(path)
+	assert_not_null(cached)
+	if cached == null:
+		return
+	var sources: Array[UnitResource] = []
+	unit_editor.ftm.resource_uploaded.connect(func(source: Resource) -> void: sources.append(source))
+	unit_editor.info_panel.get_load_button().button_up.emit()
+	await _open_picker_file(unit_editor.ftm, path)
+
+	var installed: Array[UnitResource] = unit_editor.tree_panel.get_units()
+	assert_eq(installed.size(), 1)
+	assert_eq(sources.size(), 1)
+	if installed.size() != 1 or sources.size() != 1:
+		return
+	var edited: UnitResource = installed[0]
+	assert_ne(edited, sources[0])
+	assert_same(edited.get_attribute_value("texture"), ResourceIcon)
+	unit_editor.tree_panel.tree_root.get_child(0).select(0)
+	_rename_edited_unit("Edited in the draft")
+	unit_editor.info_panel.description_box.text = "Pending standalone description"
+	assert_eq(cached.name, "Original file")
+	assert_eq(sources[0].name, "Original file")
+
+	var replacement: UnitResource = _make_unit("Replacement file", 9876543210)
+	save_error = ResourceSaver.save(replacement, path)
+	assert_eq(save_error, OK)
+	if save_error != OK:
+		return
+	unit_editor.info_panel.get_load_button().button_up.emit()
+	await _open_picker_file(unit_editor.ftm, path)
+
+	assert_eq(installed.size(), 2)
+	assert_same(installed[0], edited)
+	assert_same(unit_editor.unit_resource, edited)
+	assert_eq(edited.name, "Edited in the draft")
+	assert_eq(edited.id, 17)
+	assert_eq(unit_editor.info_panel.description_box.text, "Pending standalone description")
+	if installed.size() == 2:
+		assert_eq(installed[1].name, "Replacement file")
+		assert_eq(installed[1].id, 9876543210)
+
+
+func test_standalone_unit_picker_isolates_external_actions() -> void:
+	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
+	var assets: DirAccess = DirAccess.create_temp("gridmaster_unit_action", false)
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_unit_import", false)
+	assert_not_null(assets)
+	assert_not_null(directory)
+	if assets == null or directory == null:
+		return
+
+	var source_action: MoveCost = MoveCost.new()
+	source_action.action_type = Action.Type.MOVECOST
+	source_action.amount = 7
+	var action_path: String = assets.get_current_dir().path_join("move_cost.tres")
+	var save_error: Error = ResourceSaver.save(source_action, action_path)
+	assert_eq(save_error, OK)
+	if save_error != OK:
+		return
+	source_action.take_over_path(action_path)
+
+	var source: UnitResource = _make_unit("Unit with external action", 9876543210)
+	source.actions = [source_action]
+	source.set_attribute("texture", ResourceIcon)
+	var path: String = directory.get_current_dir().path_join("unit.tres")
+	save_error = ResourceSaver.save(source, path)
+	assert_eq(save_error, OK)
+	if save_error != OK:
+		return
+	var cached: UnitResource = ResourceLoader.load(path)
+	assert_not_null(cached)
+	if cached == null:
+		return
+	assert_same(cached.actions[0], source_action, "The fixture references a separate action file.")
+
+	for _attempt: int in range(2):
+		unit_editor.info_panel.get_load_button().button_up.emit()
+		await _open_picker_file(unit_editor.ftm, path)
+	var installed: Array[UnitResource] = unit_editor.tree_panel.get_units()
+	assert_eq(installed.size(), 2)
+	if installed.size() != 2:
+		return
+	assert_eq(installed[0].id, 9876543210)
+	assert_ne(installed[1].id, installed[0].id)
+	for unit: UnitResource in installed:
+		assert_same(unit.get_attribute_value("texture"), ResourceIcon)
+
+	var first_action: MoveCost = installed[0].actions[0] as MoveCost
+	var second_action: MoveCost = installed[1].actions[0] as MoveCost
+	assert_ne(first_action, source_action)
+	assert_ne(first_action, second_action)
+	first_action.amount = 23
+	assert_eq(second_action.amount, 7)
+	assert_eq(source_action.amount, 7)
+
+
 func test_standalone_import_uses_empty_pending_production_list() -> void:
 	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
 	var producer: UnitResource = _make_unit("Producer", 1)
@@ -405,7 +515,9 @@ func test_production_picker_initial_selection_and_unit_switching() -> void:
 	root.get_child(0).select(0)
 	assert_eq(options.drop_down.get_selected_metadata(), 72)
 	assert_eq(options.chosen_list, [1])
-	assert_eq(second_producer.get_attribute_value("producible_units"), [72])
+	var installed_second: UnitResource = unit_editor.tree_panel.get_units()[1]
+	assert_eq(installed_second.get_attribute_value("producible_units"), [72])
+	assert_eq(second_producer.get_attribute_value("producible_units"), [])
 	await wait_process_frames(1)
 
 
@@ -558,6 +670,79 @@ func test_standalone_tactical_map_requires_atlas_backing(
 		assert_eq(tactical_layer.internal_array, tactical_cells)
 		_assert_import_dialog(map_editor, "Invalid map file", "invalid map data")
 	await wait_process_frames(1)
+
+
+func test_standalone_map_picker_reports_incompatible_resource_and_reopens() -> void:
+	await _assert_standalone_map_picker_recovers(false)
+
+
+func test_standalone_map_picker_reports_corrupt_resource_and_reopens() -> void:
+	await _assert_standalone_map_picker_recovers(true)
+
+
+func _assert_standalone_map_picker_recovers(corrupt_file: bool) -> void:
+	var map_editor: MapEditor = editor.map_editor
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	map_editor.load_map_from_resource(ChessGame.map)
+	var painter: MapPainter = map_editor._strategic_painter
+	painter.update_settings({"map_name": "Unsaved map name"})
+	var layer: Array2D = map_editor.get_map_layer()
+	var library: PaintLibrary = painter._paint_libraries[MapAttributes.STRATEGIC_TILE_LIB_NAME]
+	library._items[0].get_button().pressed.emit()
+	painter._paint_tile(Vector2i.ZERO)
+	var pending_cell: Dictionary = layer.getItem(0, 0).duplicate()
+	var brush: Texture2D = painter._paint_tex
+
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_map_reopen", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var invalid_path: String = directory.get_current_dir().path_join("invalid.tres")
+	if corrupt_file:
+		var file: FileAccess = FileAccess.open(invalid_path, FileAccess.WRITE)
+		assert_not_null(file)
+		if file == null:
+			return
+		file.store_string('[gd_resource type="Resource" format=3]\n[resource]\nresource_name = ')
+		file.close()
+	else:
+		var unit_error: Error = ResourceSaver.save(_make_unit("Standalone unit", 17), invalid_path)
+		assert_eq(unit_error, OK)
+		if unit_error != OK:
+			return
+
+	map_editor._load_button.pressed.emit()
+	await _open_picker_file(map_editor._ftm, invalid_path, not corrupt_file)
+	if corrupt_file:
+		assert_engine_error("Parse Error:")
+		assert_engine_error("Failed loading resource:")
+		assert_engine_error("Error loading resource:")
+		assert_signal_emit_count(map_editor._ftm, "resource_load_failed", 1)
+	var message: String = "could not be read" if corrupt_file else "Select a Gridmaster map"
+	var dialog: AcceptDialog = _assert_import_dialog(map_editor, "Invalid map file", message)
+	assert_same(map_editor.get_map_layer(), layer)
+	assert_eq(layer.getItem(0, 0), pending_cell)
+	assert_eq(painter._map_name, "Unsaved map name")
+	assert_same(painter._paint_tex, brush)
+	assert_eq(painter._input_state, MapPainter.InputState.PAINT)
+	if dialog != null:
+		_activate_picker_button(dialog, dialog.get_ok_button())
+		await wait_process_frames(1)
+		assert_false(is_instance_valid(dialog))
+
+	var map_directory: DirAccess = DirAccess.create_temp("gridmaster_valid_map", false)
+	assert_not_null(map_directory)
+	if map_directory == null:
+		return
+	var valid_path: String = map_directory.get_current_dir().path_join("map.tres")
+	var map_error: Error = ResourceSaver.save(ChessGame.map, valid_path)
+	assert_eq(map_error, OK)
+	if map_error != OK:
+		return
+	map_editor._load_button.pressed.emit()
+	await _open_picker_file(map_editor._ftm, valid_path)
+	assert_ne(map_editor.get_map_layer(), layer)
+	assert_eq(painter._map_name, ChessGame.map.get_strategic_map().get_map_name())
 
 
 func test_malformed_later_tactical_map_preserves_current_game(

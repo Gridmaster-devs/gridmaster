@@ -48,8 +48,8 @@ func save_to_file():
 ## Called when the user clicks the load button.
 
 
-func load_from_file():
-	ftm.upload_data("*.tres", true) 
+func load_from_file() -> void:
+	ftm.upload_data("*.tres", true, ResourceLoader.CACHE_MODE_IGNORE)
 
 
 ## Imports a standalone unit received from the file transfer manager.
@@ -146,6 +146,7 @@ func _ready() -> void:
 	info_panel.get_load_button().button_up.connect(load_from_file)
 	
 	ftm.resource_uploaded.connect(load_resource)
+	ftm.resource_load_failed.connect(load_resource.bind(null))
 	visibility_changed.connect(_on_visibility_changed)
 
 	update_resources.emit(resources)
