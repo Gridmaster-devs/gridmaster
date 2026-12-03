@@ -346,14 +346,14 @@ func load_from_file() -> void:
 	ftm.upload_data("*.tres", true)
 
 func load_from_resource(resource : GameDefinitionResource) -> void:
-	var units: Array[UnitResource] = resource.load_units()
-	if not editor_main.unit_editor.validate_units(units):
+	var incoming_units: Array[UnitResource] = resource.load_units()
+	var planned_ids: Dictionary[UnitResource, int] = editor_main.prepare_units(incoming_units)
+	if planned_ids.is_empty() and not incoming_units.is_empty():
 		return
 
 	# Action panels need the incoming resource names when units are installed.
 	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons())
-	if not editor_main.set_units(units):
-		return
+	editor_main.install_units(planned_ids)
 
 	set_game_name(resource.game_name)
 	editor_main.setMap(resource.loadMap())

@@ -52,26 +52,29 @@ func load_from_file():
 	ftm.upload_data("*.tres", true) 
 
 
-## Loads a resource
+## Imports a standalone unit received from the file transfer manager.
+func load_resource(resource: Resource) -> void:
+	tree_panel.add_unit_from_resource(
+		resource as UnitResource,
+		unit_resource,
+		production_options.chosen_list,
+	)
 
 
-func load_resource(resource : Resource):
-	tree_panel.add_unit_from_resource(resource)
-
-	
-
-## Loads in a new set of units from an array to replace current ones.
-##
-## Called by the editor main when loading in a game definition
+## Replaces the units if the incoming batch can be imported safely.
+func set_units(incoming_units: Array[UnitResource]) -> bool:
+	return tree_panel.set_units(incoming_units)
 
 
-func set_units(units_p : Array[UnitResource]) -> bool:
-	return tree_panel.set_units(units_p)
+## Plans IDs for the incoming batch before a game import changes editor state.
+## An empty plan for a nonempty batch indicates rejection.
+func prepare_units(incoming_units: Array[UnitResource]) -> Dictionary[UnitResource, int]:
+	return tree_panel.prepare_units(incoming_units)
 
 
-## Checks incoming units without replacing the current collection.
-func validate_units(units_p: Array[UnitResource]) -> bool:
-	return tree_panel.validate_units(units_p)
+## Installs the replacement batch from a successful call to [method prepare_units].
+func install_units(planned_ids: Dictionary[UnitResource, int]) -> void:
+	tree_panel.install_units(planned_ids)
 
 
 ## Replaces the resources that can be selected in the consume / produce actions.

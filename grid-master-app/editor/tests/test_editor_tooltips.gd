@@ -568,9 +568,37 @@ func test_duplicate_unit_import_preserves_production_references() -> void:
 	for child in editor.tree_panel.get_children():
 		if child is AcceptDialog:
 			child.free()
-	assert_false(editor.set_units([target, duplicate]))
+	assert_false(editor.set_units([target, duplicate, producer]))
 	assert_eq(editor.tree_panel.get_units(), [producer, target])
 	assert_eq(producer.get_attribute_value("producible_units"), [701])
+
+
+func test_repeated_unit_instance_is_rejected_before_changing_units(has_explicit_id = use_parameters([true, false])) -> void:
+	var editor: UnitEditor = load("res://editor/editors/unit_editor/UnitEditor.tscn").instantiate()
+	add_child_autofree(editor)
+	var current := UnitResource.new()
+	assert_true(editor.set_units([current]))
+	var selected := editor.tree_panel.tree_root.get_child(0)
+	selected.select(0)
+	var legacy := UnitResource.new()
+	legacy.attributes.erase("id")
+	var repeated := UnitResource.new()
+	if not has_explicit_id:
+		repeated.attributes.erase("id")
+	var original_id: Variant = repeated.get_attribute_value("id")
+
+	watch_signals(editor.tree_panel)
+	assert_false(editor.set_units([legacy, repeated, repeated]))
+	assert_null(legacy.get_attribute_value("id"))
+	assert_eq(repeated.get_attribute_value("id"), original_id)
+	assert_eq(editor.tree_panel.get_units(), [current])
+	assert_same(editor.tree_panel.tree.get_selected(), selected)
+	assert_same(editor.unit_resource, current)
+	assert_signal_not_emitted(editor.tree_panel, "units_changed")
+	var dialog := editor.tree_panel.get_children().back() as AcceptDialog
+	assert_not_null(dialog)
+	if dialog != null:
+		assert_eq(dialog.title, "Repeated unit resource")
 
 
 func test_new_unit_avoids_existing_and_unresolved_ids() -> void:
@@ -591,39 +619,98 @@ func test_new_unit_avoids_existing_and_unresolved_ids() -> void:
 	assert_eq(producer.get_attribute_value("producible_units"), [unresolved_id])
 
 
-func test_legacy_unit_imports_reserve_ids_and_references() -> void:
+func test_bulk_unit_import_repairs_ids_and_reserves_references() -> void:
 	var editor: UnitEditor = load("res://editor/editors/unit_editor/UnitEditor.tscn").instantiate()
 	add_child_autofree(editor)
 	var legacy_a := UnitResource.new()
 	var legacy_b := UnitResource.new()
+	var wide := UnitResource.new()
 	seed(42)
 	var modern := UnitResource.new()
 	var unresolved_id := UnitResource.new().id
 	var first_available_id := UnitResource.new().id
 	var second_available_id := UnitResource.new().id
+	var third_available_id := UnitResource.new().id
 	var modern_id := modern.id
+	var wide_id := modern_id + 4294967296
+	wide.set_attribute("id", wide_id)
+	var duplicate: UnitResource = modern.duplicate()
 	legacy_a.attributes.erase("id")
 	legacy_b.attributes.erase("id")
-	legacy_b.set_attribute("producible_units", [unresolved_id])
+	legacy_b.set_attribute("producible_units", [unresolved_id, wide_id])
 	seed(42)
-	var imported := editor.set_units([legacy_a, legacy_b, modern])
+	var incoming: Array[UnitResource] = [legacy_a, modern, duplicate, legacy_b, wide]
+	var imported := editor.set_units(incoming)
 	randomize()
 	assert_true(imported)
+	assert_eq(editor.tree_panel.get_units(), incoming)
 	assert_eq(modern.id, modern_id)
+	assert_eq(wide.id, wide_id)
 	assert_eq(legacy_a.id, first_available_id)
-	assert_eq(legacy_b.id, second_available_id)
-	assert_eq(legacy_b.get_attribute_value("producible_units"), [unresolved_id])
-	var individual := UnitResource.new()
-	individual.attributes.erase("id")
+	assert_eq(duplicate.id, second_available_id)
+	assert_eq(legacy_b.id, third_available_id)
+	assert_eq(legacy_b.get_attribute_value("producible_units"), [unresolved_id, wide_id])
+
+
+func test_individual_legacy_unit_import_reserves_existing_ids_and_references(
+	has_id: bool = use_parameters([true, false])
+) -> void:
+	var editor: UnitEditor = load("res://editor/editors/unit_editor/UnitEditor.tscn").instantiate()
+	add_child_autofree(editor)
+	var modern: UnitResource = UnitResource.new()
+	var other_producer: UnitResource = UnitResource.new()
+	var individual: UnitResource = UnitResource.new()
+	var action: MoveCost = MoveCost.new()
+	action.amount = 2
+	individual.save_actions([action])
+	individual.set_attribute("description", "Original description")
 	seed(43)
-	var individual_unresolved_id := UnitResource.new().id
-	var individual_available_id := UnitResource.new().id
-	modern.set_attribute("producible_units", [individual_unresolved_id])
+	var existing_id: int = UnitResource.new().id
+	var installed_reference: int = UnitResource.new().id
+	var incoming_reference: int = UnitResource.new().id
+	var pending_reference: int = UnitResource.new().id
+	var removed_reference: int = UnitResource.new().id
+	modern.set_attribute("id", existing_id)
+	modern.set_attribute("producible_units", [removed_reference])
+	other_producer.set_attribute("id", UnitResource.MAX_ID + 1)
+	other_producer.set_attribute("producible_units", [installed_reference])
+	individual.set_attribute("producible_units", [incoming_reference])
+	if has_id:
+		individual.set_attribute("id", existing_id)
+	else:
+		individual.attributes.erase("id")
+	var original_id: Variant = individual.get_attribute_value("id")
+	assert_true(editor.set_units([modern, other_producer]))
+	editor.tree_panel.tree_root.get_child(0).select(0)
+	editor.production_options._remove_chosen(removed_reference)
+	editor.production_options.add_chosen(pending_reference)
+
 	seed(43)
-	var individual_imported := editor.tree_panel.add_unit_from_resource(individual)
+	editor.ftm.resource_uploaded.emit(individual)
 	randomize()
-	assert_true(individual_imported)
-	assert_eq(individual.id, individual_available_id)
+	var installed: Array[UnitResource] = editor.tree_panel.get_units()
+	assert_eq(installed.size(), 3)
+	if installed.size() != 3:
+		return
+	assert_eq(modern.id, existing_id)
+	assert_eq(modern.get_attribute_value("producible_units"), [removed_reference])
+	assert_eq(other_producer.get_attribute_value("producible_units"), [installed_reference])
+	assert_eq(editor.production_options.chosen_list, [pending_reference])
+	assert_eq(individual.get_attribute_value("id"), original_id)
+	var repaired: UnitResource = installed[2]
+	assert_ne(repaired, individual)
+	assert_eq(repaired.id, removed_reference)
+	assert_eq(repaired.get_attribute_value("producible_units"), [incoming_reference])
+
+	var description: Attribute = repaired.get_attribute("description")
+	description.attribute_value = "Edited description"
+	var producible_units: Array = repaired.get_attribute_value("producible_units")
+	producible_units.append(pending_reference)
+	var repaired_action: MoveCost = repaired.load_actions()[0]
+	repaired_action.amount = 3
+	assert_eq(individual.get_attribute_value("description"), "Original description")
+	assert_eq(individual.get_attribute_value("producible_units"), [incoming_reference])
+	assert_eq(action.amount, 2)
 
 
 func test_cats_and_dogs_legacy_units_import() -> void:
