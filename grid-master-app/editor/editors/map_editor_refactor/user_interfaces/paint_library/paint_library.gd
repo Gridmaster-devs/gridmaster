@@ -175,6 +175,11 @@ func initialize_lib_items(data: Array[Variant]) -> void:
 		_add_lib_item(datapoint)
 
 
+## Clears the item that Remove would act on.
+func clear_selection() -> void:
+	_cur_item_data = {}
+
+
 #the callback function for each library button besides the "New button"
 func _button_callback(datapoint: Dictionary[String, Variant]) -> void: 
 	_cur_item_data = datapoint

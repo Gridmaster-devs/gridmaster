@@ -672,6 +672,113 @@ func test_standalone_tactical_map_requires_atlas_backing(
 	await wait_process_frames(1)
 
 
+func test_reopening_saved_tactical_map_discards_unsaved_tile_and_library_edits() -> void:
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_tactical_map_reopen", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var path: String = directory.get_current_dir().path_join("tactical-map.tres")
+	var incoming: MapResource = _map_with_tactical_tile()
+	var save_error: Error = ResourceSaver.save(incoming, path)
+	assert_eq(save_error, OK)
+	if save_error != OK:
+		return
+
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._tactical_painter
+	var library_name: String = MapAttributes.TACTICAL_TILE_LIB_NAME
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	map_editor._load_button.pressed.emit()
+	await _open_picker_file(map_editor._ftm, path)
+	var saved_cell: Dictionary = painter.get_layer(0).getItem(0, 0).duplicate(true)
+	var saved_items: Array = painter.export_as_resource().get_lib_items()[library_name].duplicate(true)
+	assert_eq(saved_cell.get("name"), "Saved tile")
+	assert_eq(saved_items.size(), 1)
+
+	painter.layers[0].overwrite_tile_attribute(Vector2i.ZERO, "movement", 9)
+	painter.layers[0].erase_tile(Vector2i.ZERO)
+	painter.export_as_resource().get_lib_items()[library_name][0]["movement"] = 9
+	painter.remove_lib_item(library_name, MapAttributes.TACTICAL_TILE_LIB_ITEM_ID, "Saved tile", 0)
+	assert_eq(painter.get_layer(0).getItem(0, 0), {})
+	assert_eq(painter.export_as_resource().get_lib_items()[library_name], [])
+
+	map_editor._load_button.pressed.emit()
+	await _open_picker_file(map_editor._ftm, path)
+	var reopened_cell: Dictionary = painter.get_layer(0).getItem(0, 0)
+	var reopened_items: Array = painter.export_as_resource().get_lib_items()[library_name]
+	assert_eq(reopened_cell, saved_cell)
+	assert_eq(reopened_items, saved_items)
+	assert_same(reopened_cell.get(MapAttributes.TACTICAL_TEXTURE_ID), ResourceIcon)
+
+
+func test_import_without_tactical_maps_clears_previous_tactical_library() -> void:
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._tactical_painter
+	var library_name: String = MapAttributes.TACTICAL_TILE_LIB_NAME
+	var library: PaintLibrary = painter._paint_libraries[library_name]
+	var incoming: MapResource = _map_with_tactical_tile()
+	map_editor._ftm.resource_uploaded.emit(incoming)
+	assert_eq(library._items.size(), 1)
+	var old_item: LibraryItem = library._items[0]
+	old_item.get_button().pressed.emit()
+	var previous_items: Array = painter.export_as_resource().get_lib_items()[library_name]
+	var replacement_tile: Dictionary[String, Variant] = previous_items[0].duplicate()
+
+	var no_tactical_maps: MapResource = MapResource.new()
+	no_tactical_maps.init(incoming.get_strategic_map(), {})
+	map_editor._ftm.resource_uploaded.emit(no_tactical_maps)
+
+	assert_true(map_editor.get_map_as_resource().get_tactical_maps().is_empty())
+	assert_eq(painter.get_layer(0).getItem(0, 0), {})
+	assert_eq(painter.export_as_resource().get_lib_items()[library_name], [])
+	assert_true(library._items.is_empty())
+	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
+
+	painter.add_new_lib_item(replacement_tile, library_name)
+	library._remove_button.pressed.emit()
+	var confirm_popup: ConfirmPopup = Global.popup_manager._popups["ok_popup"]
+	confirm_popup._ok_button.pressed.emit()
+	assert_eq(
+		painter.export_as_resource().get_lib_items()[library_name],
+		[replacement_tile],
+		"Remove must keep the new tile until it is explicitly selected.",
+	)
+	assert_eq(library._items.size(), 1)
+	if library._items.is_empty():
+		return
+
+	var new_item: LibraryItem = library._items[0]
+	new_item.get_button().pressed.emit()
+	assert_eq(painter._input_state, MapPainter.InputState.PAINT)
+	library._remove_button.pressed.emit()
+	confirm_popup = Global.popup_manager._popups["ok_popup"]
+	confirm_popup._ok_button.pressed.emit()
+	assert_eq(painter.export_as_resource().get_lib_items()[library_name], [])
+	assert_true(library._items.is_empty())
+	await wait_process_frames(1)
+
+
+func _map_with_tactical_tile() -> MapResource:
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._tactical_painter
+	var library_name: String = MapAttributes.TACTICAL_TILE_LIB_NAME
+	var tile: Dictionary[String, Variant] = {
+		MapAttributes.TACTICAL_TILE_LIB_ITEM_ID: "Saved tile",
+		MapAttributes.TACTICAL_TILE_LIB_TEXTURE_ID: ResourceIcon,
+		"protection": 1,
+		"movement": 2,
+		"hiding": 3,
+	}
+	var grid: Array2D = Array2D.new()
+	grid.init(1, 1)
+	grid.setItem(0, 0, tile.duplicate())
+	var tactical_map: MapPainterRes = MapPainterRes.new()
+	tactical_map.init(1, 1, [grid], {library_name: [tile]}, "Tactical map")
+	var incoming: MapResource = MapResource.new()
+	incoming.init(map_editor.get_map_as_resource().get_strategic_map(), {"Tactical map": tactical_map})
+	return incoming
+
+
 func test_standalone_map_picker_reports_incompatible_resource_and_reopens() -> void:
 	await _assert_standalone_map_picker_recovers(false)
 
@@ -1383,6 +1490,27 @@ func test_cancel_desktop_game_import_preserves_current_game() -> void:
 	assert_false(unit_editor.tree_panel.get_children().any(
 		func(child: Node) -> bool: return child is AcceptDialog
 	))
+
+
+func test_map_settings_reject_negative_dimensions(
+	dimensions: Array = use_parameters([["-1", "0"], ["0", "-1"], ["-4294967296", "0"]]),
+) -> void:
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._strategic_painter
+	var original_grid: Array2D = painter.get_layer(0)
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+
+	painter._settings_button.pressed.emit()
+	var settings: SettingsPopup = Global.popup_manager._popups["settings_popup"]
+	settings._tiledata_ui_map["width"].text = dimensions[0]
+	settings._tiledata_ui_map["height"].text = dimensions[1]
+	settings._tiledata_ui_map["map_name"].text = "Invalid size"
+	settings._save_button.pressed.emit()
+
+	assert_same(painter.get_layer(0), original_grid)
+	assert_eq(painter.export_as_resource().get_map_name(), "Unnamed map")
+	_assert_import_dialog(painter, "Invalid map dimensions", "zero or greater")
+	await wait_process_frames(1)
 
 
 func test_zero_width_map_reopens_standalone_and_in_game_draft(

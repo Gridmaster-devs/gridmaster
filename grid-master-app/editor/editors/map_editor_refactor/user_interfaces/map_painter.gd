@@ -222,6 +222,15 @@ func clear_libraries() -> void:
 	_lib_items_data.clear()
 
 
+## Empties the named library and clears its selection.
+func reset_library(lib_name: String) -> void:
+	var library: PaintLibrary = _paint_libraries.get(lib_name)
+	if library == null:
+		return
+	library.clear_selection()
+	sync_library([], lib_name)
+
+
 #reloads a library completely from external data
 #item in: 
 #only in data -> add
@@ -338,21 +347,23 @@ func can_import_resource(res: MapPainterRes) -> bool:
 	return true
 
 
-func import_from_resource(res: MapPainterRes) -> void: 
+## Loads editable copies of the saved grids and library entries while sharing asset resources.
+func import_from_resource(res: MapPainterRes) -> void:
 	_width = res.get_width()
 	_height = res.get_height()
 	##setup layers
 	#attribute_grids should match order with layers
-	var attribute_grids = res.get_attribute_grids()
-	for layer_id in layers.size():
+	var attribute_grids: Array[Array2D] = res.get_attribute_grids()
+	for layer_id: int in range(layers.size()):
 		if(attribute_grids.size() <= layer_id):
 			print("Attribute grid array doesn't match layers in map painter import")
 			return
-		layers[layer_id].set_attribute_grid(attribute_grids[layer_id])
+		var grid: Array2D = attribute_grids[layer_id].duplicate_deep(Resource.DEEP_DUPLICATE_NONE)
+		layers[layer_id].set_attribute_grid(grid)
 		layers[layer_id].update_tile_map()
 	
 	##libs and background
-	_lib_items_data = res.get_lib_items()
+	_lib_items_data = res.get_lib_items().duplicate(true)
 	_update_libraries()
 	
 	_background_grid.regenerate(_width, _height)
@@ -397,7 +408,18 @@ func update_settings(settings: Dictionary[String, Variant]) -> void:
 	var current_size: Vector2i = Vector2i(_width, _height)
 	var new_size: Vector2i = current_size
 	if can_edit_map_size:
-		new_size = Vector2i(settings.get("width", _width), settings.get("height", _height))
+		var width: int = settings.get("width", _width)
+		var height: int = settings.get("height", _height)
+		new_size = Vector2i(width, height)
+		if width < 0 or height < 0 or width != new_size.x or height != new_size.y:
+			var dialog: AcceptDialog = AcceptDialog.new()
+			dialog.title = "Invalid map dimensions"
+			dialog.dialog_text = "Width and height must be zero or greater and fit in a 32-bit integer."
+			dialog.confirmed.connect(dialog.queue_free)
+			dialog.canceled.connect(dialog.queue_free)
+			add_child(dialog)
+			dialog.popup_centered()
+			return
 	if new_size != current_size:
 		if can_resize_from_settings.is_valid() and not can_resize_from_settings.call(new_size):
 			return

@@ -201,6 +201,8 @@ func install_map(prepared_map: PreparedMap) -> void:
 		_tactical_painter.import_from_resource(prepared_map.initial_tactical_map)
 	else:
 		_tactical_painter.reset(10, 10)
+		_tactical_painter.reset_library(MapAttributes.TACTICAL_TILE_LIB_NAME)
+		_tactical_painter.set_to_default_state()
 
 
 #returns the map as a resource while preserving data
