@@ -359,3 +359,88 @@ func test_rejects_backslash_escapes_that_could_hide_a_word():
 		assert_false(res["valid"], "Should reject: %s" % line)
 	var ok := TresValidator.validate_text(text.replace('"Minimal"', '"say \\"hi\\" and a \\\\ backslash"'))
 	assert_true(ok["valid"], ok["reason"])
+
+
+func test_the_word_script_inside_a_name_is_allowed():
+	var text := _MINIMAL_GAME % "res://common/resources/game_definition_resource.gd"
+	for game_name in ["The script tournament", "script", "a [resource] script = x"]:
+		var res := TresValidator.validate_text(text.replace('"Minimal"', '"%s"' % game_name))
+		assert_true(res["valid"], "Should allow the name %s: %s" % [game_name, res["reason"]])
+	var loaded := FileTransferManager.load_checked_tres(
+		text.replace('"Minimal"', '"The script tournament"').to_utf8_buffer()) as GameDefinitionResource
+	assert_not_null(loaded)
+	assert_eq(loaded.game_name, "The script tournament")
+
+
+func test_rejects_script_as_a_quoted_name_or_dictionary_key():
+	var text := _MINIMAL_GAME % "res://common/resources/game_definition_resource.gd"
+	for line in [
+		'"script" = ExtResource("1")',
+		'"script"\t = ExtResource("1")',
+		'game_rules = {"script": ExtResource("1")}',
+		'game_rules = {\n"script"   :\nExtResource("1")\n}',
+		# Godot skips whitespace inside a name and joins quoted pieces to it.
+		'sc ript = ExtResource("1")',
+		's\tcript=ExtResource("1")',
+		'scr\nipt = ExtResource("1")',
+		'"scr"ipt = ExtResource("1")',
+		'"scrip"\nt = ExtResource("1")',
+		'&"scr"ipt = ExtResource("1")',
+		'sc ript = 5',
+		# A quoted piece replaces what came before it, so any character may lead.
+		':"scr"ipt = ExtResource("1")',
+		',"scr"ipt = ExtResource("1")',
+		'("scrip"t = ExtResource("1")',
+		'{"s"cript = ExtResource("1")',
+		'a["scr"ipt = ExtResource("1")',
+		':&"scr"ipt = ExtResource("1")',
+		':"scr"\nipt = ExtResource("1")',
+		'x = 1,"scr"ipt = ExtResource("1")',
+		':"scr"ipt = 5',
+		'""script = ExtResource("1")',
+		'x"junk""script" = ExtResource("1")',
+	]:
+		var res := TresValidator.validate_text(text + line + "\n")
+		assert_false(res["valid"], "Should reject: %s" % line)
+
+
+func test_header_text_inside_a_multiline_string_does_not_cover_for_a_real_tag():
+	var text := _MINIMAL_GAME % "res://common/resources/game_definition_resource.gd"
+	# The line "[resource]" below is inside a string. It must not be counted as
+	# a checked header, or it would make up for the unchecked tag after it.
+	for tail in [
+		' [ ext_resource type="Script" path="res://evil.gd" id="9"]',
+		' [ sub_resource type="Shader" id="s"]',
+		' [\text_resource type="PackedScene" path="user://evil.tscn" id="9"]',
+	]:
+		var payload := text.replace('game_name = "Minimal"',
+			'game_name = "Minimal\n[resource]\n"\ndescription = "x"' + tail)
+		var res := TresValidator.sanitize_bytes(payload.to_utf8_buffer())
+		assert_false(res["valid"], "Should reject: %s" % tail)
+		assert_eq(res["text"], "")
+
+
+func test_multiline_strings_with_header_like_lines_are_allowed_and_left_unchanged():
+	var text := _MINIMAL_GAME % "res://resources/game_definition_resource.gd"
+	var name_text := 'Minimal\n[resource]\n[ext_resource type="Script" path="res://resources/nothing.gd" id="7"]\nscript = ExtResource("7")\n'
+	var payload := text.replace('"Minimal"', '"%s"' % name_text.replace('"', '\\"'))
+	var res := TresValidator.sanitize_bytes(payload.to_utf8_buffer())
+	assert_true(res["valid"], res["reason"])
+	assert_true(res["text"].contains('path=\\"res://resources/nothing.gd\\"'), "Text inside the string must not be rewritten")
+	assert_true(res["text"].contains('path="res://common/resources/game_definition_resource.gd"'), "The real header is still rewritten")
+	var loaded := FileTransferManager.load_checked_tres(payload.to_utf8_buffer()) as GameDefinitionResource
+	assert_not_null(loaded)
+	assert_eq(loaded.game_name, name_text)
+
+
+func test_a_file_with_many_strings_is_checked_quickly():
+	var names: PackedStringArray = []
+	names.resize(20000)
+	names.fill('"abcdefgh"')
+	var text := (_MINIMAL_GAME % "res://common/resources/game_definition_resource.gd") \
+		+ "names = PackedStringArray(%s)\n" % ", ".join(names)
+	var started := Time.get_ticks_msec()
+	var res := TresValidator.sanitize_bytes(text.to_utf8_buffer())
+	var elapsed := Time.get_ticks_msec() - started
+	assert_true(res["valid"], res["reason"])
+	assert_lt(elapsed, 2000, "Checking 20,000 strings took %d ms" % elapsed)

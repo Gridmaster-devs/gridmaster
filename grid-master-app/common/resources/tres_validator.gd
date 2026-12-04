@@ -72,8 +72,13 @@ static func sanitize_bytes(file_data: PackedByteArray) -> Dictionary:
 	# line, is a Script and has an allowlisted filename.
 	var ext_regex := RegEx.new()
 	ext_regex.compile('^(\\s*\\[ext_resource\\s+type="Script"\\s+path=")([^"]+)(".*)$')
-	var lines := file_data.get_string_from_utf8().split("\n")
+	var text := file_data.get_string_from_utf8()
+	var lines := text.split("\n")
+	var masked_lines := _mask_strings(text).split("\n")
 	for i in lines.size():
+		# A line inside a multi-line string can look like a header; leave it alone.
+		if not masked_lines[i].strip_edges().begins_with("["):
+			continue
 		var m := ext_regex.search(lines[i])
 		if m != null:
 			lines[i] = m.get_string(1) + ALLOWED_SCRIPTS[m.get_string(2).get_file()] + m.get_string(3)
@@ -114,6 +119,26 @@ static func validate_text(text: String) -> Dictionary:
 	tag_regex.compile("\\[\\s*(gd_resource|ext_resource|sub_resource|resource|node|connection|editable)(?![A-Za-z0-9_])")
 	var tags_in_file := tag_regex.search_all(code).size()
 	var tags_checked := 0
+	# The same text with the contents of every string blanked out but the
+	# quotes and line breaks kept, so it lines up with the file line by line.
+	# The line checks below use it to tell code from text inside a string.
+	var masked: String = _mask_strings(text)
+	# Godot builds a property name one character at a time: it skips spaces
+	# and line breaks inside the name, and a quoted piece replaces what came
+	# before it and is joined to what follows. So it reads sc ript, "script",
+	# "scr"ipt and :"scr"ipt all as script. Count every script assignment it
+	# could see: keep only the strings that could start that name, drop every
+	# other string, all whitespace and the & of a StringName, and count
+	# "script=". Step 5 must account for each one (see the end).
+	# Side effect: a property whose name ends in "script" (my_script) is
+	# rejected. No data class has one; rename it if one is ever needed.
+	var name_piece_regex := RegEx.new()
+	name_piece_regex.compile("(?s)\"(s?|sc|scr|scri|scrip|script)\"|\"(?:[^\"\\\\]++|\\\\.)*+\"()")
+	var joiner_regex := RegEx.new()
+	joiner_regex.compile("[\\s&]+")
+	var names: String = joiner_regex.sub(name_piece_regex.sub(text, "$1", true), "", true)
+	var script_assignments := names.count("script=")
+	var script_assignments_checked := 0
 
 	# Godot writes only two escapes into strings: an escaped backslash and an
 	# escaped quote. Its parser turns a backslash before any other character
@@ -155,16 +180,18 @@ static func validate_text(text: String) -> Dictionary:
 	var any_script_token_regex := RegEx.new()
 	any_script_token_regex.compile('\\bscript\\b')
 
-	var inline_section_tag_regex := RegEx.new()
-	inline_section_tag_regex.compile('\\[(gd_resource|ext_resource|sub_resource|resource)(?:\\s|\\])')
+	var masked_lines := masked.split("\n")
 
-	for raw_line in lines:
-		var line := raw_line.strip_edges()
-		if line.is_empty() or line.begins_with(";"):
+	for i in lines.size():
+		var line := lines[i].strip_edges()
+		# What Godot reads as code on this line. A line inside a multi-line
+		# string has no code at its start, however much it looks like a header.
+		var masked_line := masked_lines[i].strip_edges()
+		if line.is_empty() or masked_line.is_empty():
 			continue
 
 		# 4. Validate section headers [...]
-		if line.begins_with("["):
+		if masked_line.begins_with("["):
 			if line.begins_with("[gd_resource "):
 				if seen_gd_resource:
 					return _fail("Multiple [gd_resource] headers found.")
@@ -197,22 +224,27 @@ static func validate_text(text: String) -> Dictionary:
 			tags_checked += 1
 			continue
 
-		if inline_section_tag_regex.search(line) != null:
+		if tag_regex.search(masked_line) != null:
 			return _fail("Section header tags must appear on their own line: %s" % line)
 
-		# 5. Validate any occurrence of the standalone word "script" outside [gd_resource]
-		if any_script_token_regex.search(line) != null:
+		# 5. Validate any occurrence of the standalone word "script" in code
+		# outside [gd_resource]. The word inside a name or description is fine;
+		# _mask_strings() keeps a "script" dictionary key visible here.
+		if any_script_token_regex.search(masked_line) != null:
 			var sm := script_assign_regex.search(line)
 			if sm == null:
 				return _fail("Forbidden script property or reference on line: %s" % line)
 			var ref_id := sm.get_string(1)
 			if not allowed_ext_ids.has(ref_id):
 				return _fail("script = ExtResource(\"%s\") references an unknown or non-allowlisted id." % ref_id)
+			script_assignments_checked += 1
 
 	if not seen_gd_resource:
 		return _fail("Missing [gd_resource] header.")
 	if tags_checked != tags_in_file:
 		return _fail("Section header tags must start their own line.")
+	if script_assignments_checked != script_assignments:
+		return _fail("A script assignment must be written as script = ExtResource(\"id\") on its own line.")
 
 	return {"valid": true, "reason": ""}
 
@@ -233,6 +265,33 @@ static func _remove_strings(text: String) -> String:
 	var string_regex := RegEx.new()
 	string_regex.compile("(?s)\"(?:[^\"\\\\]++|\\\\.)*+\"")
 	return string_regex.sub(text, " ", true)
+
+
+# Returns the text with the contents of each "..." string replaced by "_", one
+# per character. Quotes and line breaks are kept, so the result has the same
+# lines as the text. A string that is exactly "script" and is used as a
+# dictionary key or a property name is left readable, so the script check
+# still sees it. Call only after _remove_strings() found every string closed.
+static func _mask_strings(text: String) -> String:
+	var string_regex := RegEx.new()
+	string_regex.compile("(?s)\"(?:[^\"\\\\]++|\\\\.)*+\"")
+	var filler_regex := RegEx.new()
+	filler_regex.compile("[^\\n]")
+	var follower_regex := RegEx.new()
+	follower_regex.compile("\\G\\s*[:=]")
+	var parts: PackedStringArray = []
+	var position := 0
+	for m: RegExMatch in string_regex.search_all(text):
+		parts.append(text.substr(position, m.get_start() - position))
+		var string := m.get_string()
+		var inner := string.substr(1, string.length() - 2)
+		position = m.get_end()
+		if inner == "script" and follower_regex.search(text, position) != null:
+			parts.append(string)
+		else:
+			parts.append("\"" + filler_regex.sub(inner, "_", true) + "\"")
+	parts.append(text.substr(position))
+	return "".join(parts)
 
 
 static func _fail(reason: String) -> Dictionary:
