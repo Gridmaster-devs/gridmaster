@@ -503,7 +503,7 @@ func test_server_disconnect_updates_load_screen_status() -> void:
 	assert_eq(load_screen._connection_status_label.text, "Disconnected from the server.")
 
 
-func test_incremental_spawn_preserves_turn_and_queued_action() -> void:
+func test_incremental_spawn_preserves_draft_turn_and_queued_action() -> void:
 	var update: Dictionary = DEBUG_prepare_network_game()
 	update["dev_console_revision"] = DeveloperConsoleRPC.REVISION
 	game_master._on_game_state_received(update)
@@ -515,20 +515,55 @@ func test_incremental_spawn_preserves_turn_and_queued_action() -> void:
 	game_master.moved_unit = original
 	game_master.ui_state = GameMaster.UIState.UNIT_MOVE
 	game_master.current_path = [empty_tile]
+	game_master.movement_waypoints = [empty_tile]
 
 	var snapshot: Dictionary = {
 		"id": 1000, "position": empty_tile, "hp": 2,
 		"player_id": original.get_player_id(), "type_id": original.type.type_id,
 	}
-	Networking.developer_console_rpc.receive_spawned_unit(snapshot)
-	Networking.developer_console_rpc.receive_spawned_unit(snapshot)
+	for _attempt: int in range(2):
+		Networking.developer_console_rpc.receive_spawned_unit(snapshot)
+		assert_same(game_master.moved_unit, original)
+		assert_eq(game_master.ui_state, GameMaster.UIState.UNIT_MOVE)
+		assert_eq(game_master.current_path, [empty_tile] as Array[Vector2i])
+		assert_eq(game_master.movement_waypoints, [empty_tile] as Array[Vector2i])
 	assert_eq(manager.get_turn_number(), 4)
 	assert_eq(manager.get_units().size(), update["units"].size() + 1)
 	assert_eq(manager.get_unit_by_id(1000).hp, 2)
 	assert_same(original.current_action, action)
-	assert_null(game_master.moved_unit)
-	assert_eq(game_master.current_path, [] as Array[Vector2i])
 	original.current_action = null
+
+
+func test_incremental_despawn_cancels_only_the_removed_units_draft() -> void:
+	var update: Dictionary = DEBUG_prepare_network_game()
+	update["dev_console_revision"] = DeveloperConsoleRPC.REVISION
+	game_master._on_game_state_received(update)
+	var manager: GameDataManager = game_master.data_manager
+	var moving_unit: Unit = manager.get_units().values()[0]
+	var other_unit: Unit = manager.get_units().values()[1]
+	var empty_tile: Vector2i = DEBUG_find_empty_tile()
+	game_master.moved_unit = moving_unit
+	game_master.ui_state = GameMaster.UIState.UNIT_MOVE
+	game_master.current_path = [empty_tile]
+	game_master.movement_waypoints = [empty_tile]
+	watch_signals(game_master)
+
+	var rpc: DeveloperConsoleRPC = Networking.developer_console_rpc
+	rpc.receive_despawned_unit(other_unit.getId())
+	assert_null(manager.get_unit_by_position_nullable(other_unit.grid_position))
+	assert_signal_emit_count(game_master.units_changed, 1)
+	assert_same(game_master.moved_unit, moving_unit)
+	assert_eq(game_master.ui_state, GameMaster.UIState.UNIT_MOVE)
+	assert_eq(game_master.current_path, [empty_tile] as Array[Vector2i])
+	assert_eq(game_master.movement_waypoints, [empty_tile] as Array[Vector2i])
+
+	rpc.receive_despawned_unit(moving_unit.getId())
+	assert_null(manager.get_unit_by_position_nullable(moving_unit.grid_position))
+	assert_signal_emit_count(game_master.units_changed, 2)
+	assert_null(game_master.moved_unit)
+	assert_eq(game_master.ui_state, GameMaster.UIState.IN_GAME_DEFAULT)
+	assert_eq(game_master.current_path, [] as Array[Vector2i])
+	assert_eq(game_master.movement_waypoints, [] as Array[Vector2i])
 
 
 func test_spawn_update_requires_joined_match_but_not_console_access() -> void:

@@ -123,7 +123,7 @@ func spawn_local_unit(type_name: String, x: int, y: int, player_id_text: Variant
 	var player: Player = data_manager.get_players().get(data_manager.get_client_player_id(), Player.NEUTRAL_PLAYER)
 	var result: Dictionary = DeveloperCommands.spawn(data_manager, _game_over, player, type_name, x, y, player_id_text)
 	if result["ok"]:
-		_refresh_after_unit_change()
+		units_changed.emit()
 	return result
 
 
@@ -155,7 +155,7 @@ func _apply_spawned_unit(snapshot: Dictionary) -> void:
 	if data_manager.get_unit_by_id(snapshot["id"]) != null:
 		return
 	data_manager.add_unit_from_snapshot(snapshot)
-	_refresh_after_unit_change()
+	units_changed.emit()
 
 
 func _apply_despawned_unit(unit_id: int) -> void:
@@ -174,14 +174,11 @@ func _refresh_after_despawn(unit_id: int) -> void:
 	if is_instance_valid(_unit_information_popup) and _unit_information_popup.unit_id == unit_id:
 		_unit_information_popup.remove_from_tree()
 		_unit_information_popup = null
-	if ui_state != UIState.UNIT_MOVE and moved_unit != null and moved_unit.getId() == unit_id:
-		moved_unit = null
-	_refresh_after_unit_change()
-
-
-func _refresh_after_unit_change() -> void:
-	if ui_state == UIState.UNIT_MOVE and moved_unit != null:
-		_exit_unit_move()
+	if moved_unit != null and moved_unit.getId() == unit_id:
+		if ui_state == UIState.UNIT_MOVE:
+			_exit_unit_move()
+		else:
+			moved_unit = null
 	units_changed.emit()
 
 
