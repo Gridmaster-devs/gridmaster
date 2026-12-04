@@ -31,6 +31,9 @@ const MAX_IMAGE_SIDE := 2048
 ## raised or compression being added later.
 const MAX_TOTAL_IMAGE_BYTES := 32 * 1024 * 1024
 const MAX_UNITS := 1024
+## The server looks every resource name up in this list for each unit action,
+## each turn, so the list has to stay short.
+const MAX_RESOURCES := 64
 const MAX_LIST_LENGTH := 4096
 ## How deep arrays and dictionaries may nest inside a free-form value.
 const MAX_VALUE_DEPTH := 8
@@ -57,7 +60,7 @@ const IMAGE_FORMATS: Dictionary = {
 
 ## Action classes that can be stored in a unit. The key is the "kind" written
 ## to the file. Add new Action subclasses here and in _enc_action/_dec_action.
-const ACTION_KINDS: Array[String] = ["Action", "NoneAction", "ConsumeProduce"]
+const ACTION_KINDS: Array[String] = ["Action", "NoneAction", "ConsumeProduce", "MoveCost"]
 
 var _error := ""
 var _value_count := 0
@@ -132,6 +135,8 @@ func _enc_game(game: GameDefinitionResource) -> Dictionary:
 		"team_uis": team_uis,
 		"player_uis": player_uis,
 		"game_rules": _enc_dictionary(game.game_rules, 0, "game_rules"),
+		"resources": Array(game.resources),
+		"resource_icons": _enc_dictionary(game.resource_icons, 0, "resource_icons"),
 	}
 
 
@@ -168,6 +173,12 @@ func _enc_action(action: Action) -> Variant:
 		data["consumed_amount"] = action.consumed_amount
 		data["produced_resource"] = action.produced_resource
 		data["produced_amount"] = action.produced_amount
+	elif action is MoveCost:
+		data["kind"] = "MoveCost"
+		data["cost_resource"] = action.cost_resource
+		data["amount"] = action.amount
+		data["mode"] = int(action.mode)
+		data["charge"] = int(action.charge)
 	elif action is NoneAction:
 		data["kind"] = "NoneAction"
 	elif action.get_script() == Action:
@@ -443,7 +454,7 @@ static func _is_base64(text: String) -> bool:
 
 func _dec_game(value: Variant) -> GameDefinitionResource:
 	var data := _object(value, "game",
-		["game_name", "units", "map", "unit_layer", "team_uis", "player_uis", "game_rules"], [])
+		["game_name", "units", "map", "unit_layer", "team_uis", "player_uis", "game_rules", "resources", "resource_icons"], [])
 	if _error != "":
 		return null
 	var game := GameDefinitionResource.new()
@@ -471,6 +482,21 @@ func _dec_game(value: Variant) -> GameDefinitionResource:
 	game.player_uis = player_uis
 
 	game.game_rules = _dec_dictionary(_object_any(data.get("game_rules", {}), "game_rules"), 0, "game_rules")
+
+	var resources: Array[String] = []
+	var resource_list := _array(data.get("resources", []), "resources", MAX_RESOURCES)
+	for i in resource_list.size():
+		resources.append(_string(resource_list[i], "resources[%d]" % i))
+	game.resources = resources
+
+	var resource_icons: Dictionary[String, Texture2D] = {}
+	var icon_data := _dec_dictionary(_object_any(data.get("resource_icons", {}), "resource_icons"), 0, "resource_icons")
+	for resource_name in icon_data:
+		if icon_data[resource_name] is Texture2D:
+			resource_icons[resource_name] = icon_data[resource_name]
+		else:
+			_fail("resource_icons.%s: expected a texture." % resource_name)
+	game.resource_icons = resource_icons
 	return game if _error == "" else null
 
 
@@ -509,7 +535,8 @@ func _dec_unit(value: Variant, where: String) -> UnitResource:
 
 func _dec_action(value: Variant, where: String) -> Action:
 	var data := _object(value, where,
-		["kind", "action_name", "action_type", "consumed_resource", "consumed_amount", "produced_resource", "produced_amount"],
+		["kind", "action_name", "action_type", "consumed_resource", "consumed_amount", "produced_resource", "produced_amount",
+		"cost_resource", "amount", "mode", "charge"],
 		["kind"])
 	if _error != "":
 		return null
@@ -527,6 +554,18 @@ func _dec_action(value: Variant, where: String) -> Action:
 			consume_produce.produced_resource = _string(data.get("produced_resource", ""), where + ".produced_resource")
 			consume_produce.produced_amount = _int(data.get("produced_amount", 0.0), where + ".produced_amount", -MAX_SAFE_INT, MAX_SAFE_INT)
 			action = consume_produce
+		"MoveCost":
+			var move_cost := MoveCost.new()
+			move_cost.cost_resource = _string(data.get("cost_resource", ConsumeProduce.NO_RESOURCE), where + ".cost_resource")
+			move_cost.amount = _int(data.get("amount", 0.0), where + ".amount", -MAX_SAFE_INT, MAX_SAFE_INT)
+			var mode := _int(data.get("mode", 0.0), where + ".mode", -MAX_SAFE_INT, MAX_SAFE_INT)
+			var charge := _int(data.get("charge", 0.0), where + ".charge", -MAX_SAFE_INT, MAX_SAFE_INT)
+			if not MoveCost.Mode.values().has(mode) or not MoveCost.Charge.values().has(charge):
+				_fail("%s: unknown move cost mode or charge." % where)
+				return null
+			move_cost.mode = mode as MoveCost.Mode
+			move_cost.charge = charge as MoveCost.Charge
+			action = move_cost
 		_:
 			_fail("%s: unknown action kind." % where)
 			return null

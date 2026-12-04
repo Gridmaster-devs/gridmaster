@@ -25,6 +25,7 @@ const ALLOWED_SCRIPTS: Dictionary[String, String] = {
 	"unit_resource.gd": "res://common/resources/unit_editor/units/unit_resource.gd",
 	"Action.gd": "res://common/resources/unit_editor/units/Actions/Action.gd",
 	"ConsumeProduce.gd": "res://common/resources/unit_editor/units/Actions/ConsumeProduce.gd",
+	"MoveCost.gd": "res://common/resources/unit_editor/units/Actions/MoveCost.gd",
 	"NoneAction.gd": "res://common/resources/unit_editor/units/Actions/NoneAction.gd",
 	"attribute.gd": "res://common/resources/unit_editor/units/attribute.gd",
 }

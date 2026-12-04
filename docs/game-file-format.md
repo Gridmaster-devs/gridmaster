@@ -61,7 +61,9 @@ Loading files that ship inside the project (`res://...`, `preload`) with `load()
     "unit_layer": {"width": 10, "height": 10, "items": ["...100 items..."]},
     "team_uis": [{"unit_information": {"Tank": true}, "team_name": "Red", "team_color": [1, 0, 0, 1]}],
     "player_uis": [{"team_information": {"Red": true}, "player_name": "P1", "key_unit_type_name": ""}],
-    "game_rules": {"combat_rounds": 1}
+    "game_rules": {"combat_rounds": 1},
+    "resources": ["ore", "iron"],
+    "resource_icons": {"ore": {"$type": "texture", "index": 0}}
   }
 }
 ```

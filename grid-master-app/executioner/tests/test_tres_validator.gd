@@ -3,7 +3,7 @@ extends GutTest
 
 func test_valid_sample_games_pass_validation():
 	for path in [
-		"res://Production test.tres",
+		"res://test_games/Production test.tres",
 		"res://Definitely Not Chess.tres",
 		"res://game_cats_dogs.tres",
 	]:
@@ -247,14 +247,11 @@ game_name = "Minimal"
 
 func test_every_bundled_game_file_passes_validation():
 	for path in [
-		"res://game.tres",
 		"res://game_cats_dogs.tres",
 		"res://game_cats_dogs_with_vision.tres",
-		"res://orcs_humans_elves.tres",
-		"res://test.tres",
 		"res://Definitely Not Chess.tres",
-		"res://Production test.tres",
-		"res://game editor test.tres",
+		"res://test_games/Definitely Not Chess_0.11a.tres",
+		"res://test_games/Production test.tres",
 	]:
 		var res := TresValidator.sanitize_bytes(FileAccess.get_file_as_bytes(path))
 		assert_true(res["valid"], "%s should pass: %s" % [path, res["reason"]])

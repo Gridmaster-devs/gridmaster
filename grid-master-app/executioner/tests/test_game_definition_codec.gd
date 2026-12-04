@@ -5,14 +5,11 @@ extends GutTest
 ## Every game file shipped in the repo, including ones saved by older editor
 ## versions (no unit ids, no players, no rules). They must keep working.
 const BUNDLED_GAMES: Array[String] = [
-	"res://game.tres",
 	"res://game_cats_dogs.tres",
 	"res://game_cats_dogs_with_vision.tres",
-	"res://orcs_humans_elves.tres",
-	"res://test.tres",
 	"res://Definitely Not Chess.tres",
-	"res://Production test.tres",
-	"res://game editor test.tres",
+	"res://test_games/Definitely Not Chess_0.11a.tres",
+	"res://test_games/Production test.tres",
 ]
 
 
@@ -111,7 +108,7 @@ func test_bundled_games_survive_a_round_trip_unchanged():
 
 
 func test_encoding_is_stable():
-	var original := load("res://Production test.tres") as GameDefinitionResource
+	var original := load("res://test_games/Production test.tres") as GameDefinitionResource
 	var first: PackedByteArray = GameDefinitionCodec.encode(original)["bytes"]
 	var decoded: GameDefinitionResource = GameDefinitionCodec.decode(first)["game"]
 	var second: PackedByteArray = GameDefinitionCodec.encode(decoded)["bytes"]
@@ -119,9 +116,7 @@ func test_encoding_is_stable():
 
 
 func test_decoded_games_set_up_the_same_game_as_the_tres_file():
-	# These two are editor saves with unpainted maps; they never set up a game.
-	var unplayable := ["res://test.tres", "res://game editor test.tres"]
-	for path in BUNDLED_GAMES.filter(func(p): return not unplayable.has(p)):
+	for path in BUNDLED_GAMES:
 		var original := load(path) as GameDefinitionResource
 		var decoded: GameDefinitionResource = GameDefinitionCodec.decode(GameDefinitionCodec.encode(original)["bytes"])["game"]
 		var expected := GameDataManager.initFromGameDefinition(original)
@@ -137,8 +132,8 @@ func test_decoded_games_set_up_the_same_game_as_the_tres_file():
 
 
 func test_games_without_unit_ids_keep_having_no_ids():
-	var original := load("res://game.tres") as GameDefinitionResource
-	assert_null(original.units[0].get_attribute_value("id"), "game.tres is an old game without unit ids")
+	var original := load("res://game_cats_dogs.tres") as GameDefinitionResource
+	assert_null(original.units[0].get_attribute_value("id"), "game_cats_dogs.tres is an old game without unit ids")
 	var decoded: GameDefinitionResource = GameDefinitionCodec.decode(GameDefinitionCodec.encode(original)["bytes"])["game"]
 	assert_null(decoded.units[0].get_attribute_value("id"), "Decoding must not invent ids the file doesn't have")
 
@@ -251,7 +246,7 @@ func test_rejects_input_that_is_not_a_game_file():
 	_assert_rejected("[1, 2]".to_utf8_buffer(), "expected an object", "JSON array")
 	_assert_rejected('{"format": "something-else", "version": 1, "game": {}}'.to_utf8_buffer(), "Not a Gridmaster game file", "other format name")
 	_assert_rejected('{"version": 1, "game": {}}'.to_utf8_buffer(), "missing field", "no format field")
-	_assert_rejected(FileAccess.get_file_as_bytes("res://Production test.tres"), "not valid JSON", "a .tres file")
+	_assert_rejected(FileAccess.get_file_as_bytes("res://test_games/Production test.tres"), "not valid JSON", "a .tres file")
 
 
 func test_rejects_newer_and_invalid_versions():
@@ -405,3 +400,54 @@ func test_rejects_files_with_too_many_values_before_parsing_them():
 	var text := '{"format": "gridmaster-game", "version": 1, "game": {"game_rules": {"x": %s}}}' % bomb
 	_assert_rejected(text.to_utf8_buffer(), "too many values", "value bomb")
 
+
+
+func test_global_resources_icons_and_move_costs_survive_a_round_trip():
+	var move_cost := MoveCost.new()
+	move_cost.action_name = "Fuel"
+	move_cost.action_type = Action.Type.MOVECOST
+	move_cost.cost_resource = "Gold"
+	move_cost.amount = 3
+	move_cost.mode = MoveCost.Mode.REQUIRE
+	var unit := UnitResource.new()
+	unit.attributes = {}
+	unit.actions = [move_cost] as Array[Action]
+	var game := GameDefinitionResource.new()
+	game.units = [unit] as Array[UnitResource]
+	game.resources = ["Gold", "Iron Ore"] as Array[String]
+	var icon := ImageTexture.create_from_image(Image.create_empty(2, 2, false, Image.FORMAT_RGBA8))
+	game.resource_icons = {"Gold": icon} as Dictionary[String, Texture2D]
+
+	var encoded := GameDefinitionCodec.encode(game)
+	assert_true(encoded["ok"], encoded["reason"])
+	var result := GameDefinitionCodec.decode(encoded["bytes"])
+	assert_true(result["ok"], result["reason"])
+	var decoded: GameDefinitionResource = result["game"]
+	assert_eq(decoded.resources, ["Gold", "Iron Ore"] as Array[String])
+	assert_eq(decoded.resource_icons.keys(), ["Gold"])
+	assert_eq(decoded.resource_icons["Gold"].get_image().get_size(), Vector2i(2, 2))
+	var action := decoded.units[0].actions[0] as MoveCost
+	assert_not_null(action, "The move cost keeps its class")
+	assert_eq(action.action_type, Action.Type.MOVECOST)
+	assert_eq(action.cost_resource, "Gold")
+	assert_eq(action.amount, 3)
+	assert_eq(action.mode, MoveCost.Mode.REQUIRE)
+	assert_eq(action.charge, MoveCost.Charge.PER_ORDER)
+
+
+func test_rejects_bad_resources_and_move_costs():
+	var game := GameDefinitionResource.new()
+	var data: Dictionary = JSON.parse_string(GameDefinitionCodec.encode(game)["bytes"].get_string_from_utf8())
+	for bad_game in [
+		{"resources": [1]},
+		{"resources": "Gold"},
+		{"resources": range(GameDefinitionCodec.MAX_RESOURCES + 1).map(func(i: int) -> String: return "r%d" % i)},
+		{"resource_icons": {"Gold": "res://icon.svg"}},
+		{"units": [{"attributes": {}, "actions": [{"kind": "MoveCost", "mode": 7}]}]},
+		{"units": [{"attributes": {}, "actions": [{"kind": "MoveCost", "charge": 1}]}]},
+		{"units": [{"attributes": {}, "actions": [{"kind": "MoveCost", "amount": "3"}]}]},
+	]:
+		var changed := data.duplicate(true)
+		changed["game"].merge(bad_game, true)
+		var result := GameDefinitionCodec.decode(JSON.stringify(changed).to_utf8_buffer())
+		assert_false(result["ok"], "Should reject %s" % str(bad_game))
