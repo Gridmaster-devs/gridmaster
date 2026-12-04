@@ -1,7 +1,7 @@
 extends GutTest
 
 const GAME_MASTER_SCENE = preload("res://executioner/main/game_master/GameMaster.tscn")
-const GAME = preload("res://Production test.tres")
+const GAME = preload("res://test_games/Production test.tres")
 
 # Capture the outgoing RPC without a server so the client remains waiting.
 class WaitingMultiplayer extends MultiplayerAPIExtension:

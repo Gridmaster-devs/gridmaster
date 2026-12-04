@@ -38,6 +38,18 @@ var _unit_layer_id: int
 
 ##State functions
 func _ready() -> void:
+	_unit_painter.settings_tooltip_context = "game_painter"
+	TooltipHelper.apply(_unit_painter.get_node("HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/SSLVbox/SettingsButton"), "game_painter", "settings")
+	TooltipHelper.apply(game_name_line, "game", "game_name")
+	TooltipHelper.apply(save_game_button, "game", "save_game")
+	TooltipHelper.apply(load_game_button, "game", "load_game")
+	TooltipHelper.apply(_new_team_button, "game", "new_team")
+	TooltipHelper.apply(_new_player_button, "game", "new_player")
+	TooltipHelper.apply(
+		_unit_painter.get_node("HBoxContainer/SubViewControl/SubViewportContainer"),
+		"game",
+		"unit_placement"
+	)
 	ftm.resource_uploaded.connect(load_from_resource)
 	save_game_button.button_up.connect(save_to_file)
 	load_game_button.button_up.connect(load_from_file)
@@ -52,9 +64,13 @@ func _ready() -> void:
 	#tab container
 	_tab_container.tab_changed.connect(_on_tab_changed)
 
+	#resources
+	_game_rules.resources_changed.connect(_on_resources_changed)
+
 # links the editor_main object
 func link_editor_main(editor_main_p : EditorMain):
 	editor_main = editor_main_p
+	editor_main.set_resources(_game_rules.get_resources())
 
 func _reload() -> void:
 	#sync team uis in game editor teams tab
@@ -294,9 +310,13 @@ func _on_player_name_changed(new_player_name: String, sender: PlayerUi) -> void:
 		return
 	_players[indx].set_name(new_player_name)
 
-func _on_tab_changed(tab_id: int) -> void: 
+func _on_tab_changed(tab_id: int) -> void:
 	if tab_id == MAP_TAB_ID:
 		_sync_player_libraries()
+
+#resources#
+func _on_resources_changed(resources: Array[String]) -> void:
+	editor_main.set_resources(resources)
 
 
 ##IMPORT / EXPORT 
@@ -316,6 +336,8 @@ func save_to_file():
 	game_resource.save_team_uis(_get_team_uis_res())
 	game_resource.save_player_uis(_get_player_uis_res())
 	game_resource.save_rules(_game_rules.get_rules())
+	game_resource.save_resources(_game_rules.get_resources())
+	game_resource.save_resource_icons(_game_rules.get_resource_icons())
 	ftm.download_data(game_resource, game_name + ".tres", "*.tres", true)
 
 func load_from_file() -> void:
@@ -323,6 +345,8 @@ func load_from_file() -> void:
 
 func load_from_resource(resource : GameDefinitionResource):
 	set_game_name(resource.game_name)
+	#resources are imported before the units so their actions can find them
+	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons())
 	editor_main.set_units(resource.load_units())
 	editor_main.setMap(resource.loadMap())
 	_unit_painter.reload_layer(resource.load_unit_layer(), _unit_layer_id)
