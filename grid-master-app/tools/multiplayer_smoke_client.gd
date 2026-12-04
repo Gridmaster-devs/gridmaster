@@ -25,6 +25,7 @@ var end_turn_delay := 3.0
 var net: Node
 var _finished := false
 var _start_turn := -1
+var _expected_team_id: int = -1
 var _check_console: bool = false
 var _join_ready_file: String = ""
 var _game_master: Node
@@ -105,11 +106,21 @@ func _on_teams_received(teams: Array) -> void:
 		_done(false, "player %d needs a team but the game only has %d playable teams" % [player_index, playable.size()])
 		return
 	var team: Dictionary = playable[player_index]
-	_log("joining team '%s' (id %d)" % [team.get("name"), team.get("id")])
-	net.select_team(team.get("id"))
+	_expected_team_id = team["id"]
+	if player_index == 0:
+		# Both requests are reliable and ordered. Only the valid team should get a file.
+		var invalid_team_id: int = _expected_team_id + 1
+		while teams.any(func(entry: Dictionary) -> bool: return entry["id"] == invalid_team_id):
+			invalid_team_id += 1
+		net.select_team(invalid_team_id)
+	_log("joining team '%s' (id %d)" % [team["name"], _expected_team_id])
+	net.select_team(_expected_team_id)
 
 
 func _on_game_file_received(data: PackedByteArray, team_id: int) -> void:
+	if team_id != _expected_team_id:
+		_done(false, "server accepted unexpected team %d, wanted %d" % [team_id, _expected_team_id])
+		return
 	if _check_console:
 		_log("received game file (%d bytes) for team %d" % [data.size(), team_id])
 		return

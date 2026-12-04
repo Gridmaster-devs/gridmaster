@@ -409,6 +409,21 @@ func test_spawn_falls_back_to_the_neutral_player() -> void:
 	assert_same(manager.get_unit_by_position_nullable(tile).player, Player.NEUTRAL_PLAYER)
 
 
+func test_click_tracker_consumes_each_press_on_release() -> void:
+	var tracker := ClickTracker.new()
+	var press := GutInputFactory.mouse_left_button_down(Vector2.ZERO)
+	var release := GutInputFactory.mouse_left_button_up(Vector2.ZERO)
+	watch_signals(tracker)
+
+	tracker.handle_input(release)
+	assert_signal_not_emitted(tracker, "clicked")
+	tracker.handle_input(press)
+	tracker.handle_input(release)
+	assert_signal_emit_count(tracker, "clicked", 1)
+	tracker.handle_input(release)
+	assert_signal_emit_count(tracker, "clicked", 1)
+
+
 func test_console_focus_submission_and_gameplay_input() -> void:
 	# Isolate GUI hit testing from the GUT runner's own controls.
 	var viewport := SubViewport.new()
@@ -423,8 +438,12 @@ func test_console_focus_submission_and_gameplay_input() -> void:
 	var end_turn: Button = game_master.gui_scene.get_node("EndTurnButton")
 	end_turn.grab_focus()
 	watch_signals(end_turn)
+	var tracker: ClickTracker = game_master._click_tracker
+	watch_signals(tracker)
+	game_master.receive_raw_input(GutInputFactory.mouse_left_button_down(Vector2.ZERO))
 	DEBUG_push_key(KEY_F2)
 	assert_true(console.visible)
+	assert_true(tracker._keypress_times.is_empty(), "Opening the console clears a pending board press")
 	var input: LineEdit = console.get_node("%CommandLine")
 	assert_true(input.has_focus())
 	input.text = "state"
@@ -439,6 +458,8 @@ func test_console_focus_submission_and_gameplay_input() -> void:
 	DEBUG_push_key(KEY_ESCAPE)
 	assert_false(console.visible)
 	assert_true(end_turn.has_focus())
+	game_master.receive_raw_input(GutInputFactory.mouse_left_button_up(Vector2.ZERO))
+	assert_signal_not_emitted(tracker, "clicked")
 	DEBUG_click(end_turn.get_global_rect().get_center())
 	assert_signal_emitted(end_turn, "pressed")
 	assert_eq(game_master.data_manager.get_turn_number(), 1)
@@ -474,6 +495,12 @@ func test_network_console_requires_both_loopback_and_matching_revision() -> void
 	assert_null(game_master.turn_processing_ms)
 	assert_eq((await console.DEBUG_execute("perf"))["code"], "unavailable")
 	assert_false(overlay.visible)
+
+
+func test_server_disconnect_updates_load_screen_status() -> void:
+	var load_screen: LoadGameGUI = game_master.gui_scene
+	previous_multiplayer.server_disconnected.emit()
+	assert_eq(load_screen._connection_status_label.text, "Disconnected from the server.")
 
 
 func test_incremental_spawn_preserves_turn_and_queued_action() -> void:
