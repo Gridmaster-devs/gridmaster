@@ -28,13 +28,88 @@ Ctrl-C stops the server and all clients. Use `--clients N` for a different numbe
 
 > ./local-multiplayer.sh --smoke [path/to/game.tres]
 
-This runs headless: it uploads a game (default `grid-master-app/Production test.tres`), joins two players to different teams, plays one turn, and exits 0 on success. Run it after changing networking or server code.
+The headless test uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players on different teams, plays one turn, and exits 0 on success. With the default loopback binding, the first client uses `spawn --player` to create a unit for the second client. Both clients use `DEBUG_execute("units")` to verify its owner, observe its removal before the turn advances, and report the same server turn duration.
+
+### Developer console
+
+The console is available in debug builds after you load a single-player game or connect to a debug server at `127.0.0.1` and join a match. In Godot, run `executioner/main/game_master/GameMaster.tscn` directly. For multiplayer, run `server/Server.tscn` from a second Godot instance or use this command from the repository root.
+
+```sh
+godot --headless --path grid-master-app res://server/Server.tscn
+```
+
+The source server starts at `ws://127.0.0.1:8082`. Follow the upload and team selection steps above. Use matching debug builds of the server and clients to open the console.
+
+Press **F2** to open the console, **Enter** to run the command and **Esc** to close it. Try `types` to find an exact unit type name, then `spawn "Heavy Infantry" 3 5` if that type is registered and the tile is empty. Coordinates are zero-based. By default, the unit belongs to the local player in single-player, falling back to neutral, or to the requesting player in multiplayer.
+
+Add `--player PLAYER_ID` after the coordinates to spawn for any registered player, including neutral `-1`. Use `player_resources` to find player IDs. In multiplayer, the requester must have joined the match. The target player can be unconnected. The server updates all joined clients, and units appear on their boards subject to the normal fog of war. Use `units` to inspect the full board state.
+
+Run `despawn 3 5` to remove the unit on that tile, regardless of which player owns it. If the tile is empty, the console reports that there is no unit there. In multiplayer, the server applies the removal immediately and updates all joined clients.
+
+Run `resources` to list the exact global resource names in game-definition order. Run `player_resources` to see each player's ID, name, and full balance, including zero amounts and neutral player `-1`. Both commands report when the game defines no resources.
+
+Run `change_resource PLAYER_ID "Resource Name" DELTA` to adjust one balance. Use the exact resource name and a signed 64-bit integer delta. For example, `change_resource 2 "Iron Ore" -5` subtracts up to five. Balances stop at zero, a zero delta reports the current balance, and an edit that would exceed the integer limit is rejected. Edits are disabled after game over.
+
+Within double quotes, type `\"` for a quote and `\\` for a backslash in a unit or resource name.
+
+To check resource synchronization, join with two loopback clients and load a game that defines a global resource. Use `player_resources` to find the second client's player ID, then add to that player's balance from the first client's console. Before either client ends the turn, check `player_resources` on both clients and the second client's resource bar for the new amount.
+
+For an overlay check, open the console over a loaded game, verify the input has focus, and try clicking the board and **End Turn** while it is open. Close it with **Esc** and check that gameplay input works again. **F2** should leave the overlay closed in release builds and on servers without console support.
+
+The performance overlay starts off. Run `perf` to toggle it. It stays visible after closing the console and clears when the game ends or reloads.
+
+#### Headless GDScript API
+
+In a GUT test, instantiate the Executioner scene, add it to the tree, and load a game. The same runner used by the overlay is available without opening it.
+
+```gdscript
+var console: DeveloperConsole = game_master.get_node("DeveloperConsole")
+var result: Dictionary = await console.DEBUG_execute("state")
+assert_true(result["ok"])
+assert_eq(result["data"]["turn_number"], 0)
+```
+
+Each result has `ok` (boolean), `code` (string), `message` (display text), and `data` (dictionary of plain values). A successful result uses code `ok`. Errors have an empty `data` dictionary.
+
+| Command | Success data |
+| --- | --- |
+| `help` | `commands`, a dictionary from command names to syntax |
+| `spawn "Unit Type" X Y [--player PLAYER_ID]` | `unit_id` |
+| `despawn X Y` | `unit_id` |
+| `state` | `game_name`, `mode` (`singleplayer` or `multiplayer`), `turn_number` (completed turns), `width`, `height`, `active_player_id` (this client's player), `unit_count`, `game_over` |
+| `units` | `units`, an array of entries with `id`, `type`, `player_id`, `x`, `y`, and `hp` |
+| `types` | `types`, an array of exact registered names |
+| `resources` | `resources`, an array of exact global resource names in game-definition order |
+| `player_resources` | `players`, an array of rows with `player_id`, `player_name`, and `resources`, a map from resource names to integer balances |
+| `change_resource PLAYER_ID "Resource Name" DELTA` | `player_id`, `resource_name`, and `amount`, the resulting integer balance |
+| `perf` | `fps` and `turn_processing_ms`. Headless FPS and the turn sample before the first completed turn are `null`, displayed as `N/A`. |
+
+Stable error codes are `unavailable`, `empty_command`, `unknown_command`, `invalid_syntax`, `invalid_arguments`, `invalid_coordinates`, `unknown_unit_type`, `out_of_bounds`, `occupied`, `empty_tile`, `unknown_player`, `unknown_resource`, `resource_overflow`, `game_over`, `not_joined`, `spawn_pending`, `despawn_pending`, `change_resource_pending`, `request_failed`, `disconnected`, `session_changed`, and `timeout`.
+
+`spawn` returns `invalid_arguments` when the `--player` value is missing, malformed, or outside the signed 64-bit integer range. It returns `unknown_player` when the ID is valid but absent from the game. Both errors leave the board unchanged.
+
+To set up an attack test, spawn an enemy on an empty tile and look it up by the returned ID. This example assumes player `2` is an opponent and `Heavy Infantry` is a registered type.
+
+```gdscript
+var spawn_result: Dictionary = await console.DEBUG_execute('spawn "Heavy Infantry" 3 5 --player 2')
+assert_true(spawn_result["ok"], spawn_result["message"])
+var target_id: int = spawn_result["data"]["unit_id"]
+var units: Array = (await console.DEBUG_execute("units"))["data"]["units"]
+var targets: Array = units.filter(func(unit: Dictionary) -> bool: return unit["id"] == target_id)
+assert_eq(targets.size(), 1)
+assert_eq(targets[0]["player_id"], 2)
+var starting_hp: int = targets[0]["hp"]
+```
+
+After attacking through the normal gameplay path, run `units` again and look up `target_id` to check the remaining HP or confirm the unit was removed.
+
+Multiplayer permits one pending mutation per client across `spawn`, `despawn`, and `change_resource`. After a five-second timeout, an authoritative update can still arrive. Inspect `units` or `player_resources` before retrying the corresponding command.
 
 ### Notes
 
-- **Port:** the server listens on port 443 by default, which is what the Docker image and Azure expect. On Linux, including WSL, ports below 1024 need root, so the script uses port 8082. To run the server by hand, pass `-- --port=8082` after the scene path, or set `GRIDMASTER_PORT`.
-- **Network access:** the script makes the server listen on `127.0.0.1` only. The server accepts game uploads from anyone without authentication, and a game file can contain code, so don't expose it on a network you don't trust. To test from another device, set `GRIDMASTER_BIND=0.0.0.0` (or pass `-- --bind=0.0.0.0` when running the server by hand).
-- **Old game files:** `game.tres`, `orcs_humans_elves.tres` and `game_cats_dogs*.tres` were saved before units had IDs, and the server rejects them. Re-saving them in the editor doesn't add the IDs, so use `Production test.tres` or a game made in the current editor.
+- Source runs use port 8082. Server exports use port 443 for Docker and Azure. Override the port with `-- --port=N` after the scene path or set `GRIDMASTER_PORT`.
+- Source runs bind to `127.0.0.1`. The server accepts game uploads from anyone without authentication, and a game file can contain code, so don't expose it on a network you don't trust. To test from another device, set `GRIDMASTER_BIND=0.0.0.0` or pass `-- --bind=0.0.0.0` when running the server by hand.
+- **Old game files:** `game.tres`, `orcs_humans_elves.tres` and `game_cats_dogs*.tres` were saved before units had IDs, and the server rejects them. Re-saving them in the editor doesn't add the IDs, so use `test_games/Production test.tres` or a game made in the current editor.
 - **File size:** uploads and game file downloads are limited to 10 MB, the WebSocket buffer size. `game editor test.tres` is 25 MB and doesn't fit.
 
 ## Docker compose
@@ -67,4 +142,4 @@ Try running
 
 instead. This forces docker to rebuild the containers from scratch so your most recent changes are copied into the containers.
 
-However, sometimes your browser may be the issue, caching an old version of the web app and not detecting changes. Force the browser to load all files from the server by deleting all data for the specific site. 
+However, sometimes your browser may be the issue, caching an old version of the web app and not detecting changes. Force the browser to load all files from the server by deleting all data for the specific site.

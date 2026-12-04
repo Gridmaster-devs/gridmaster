@@ -155,6 +155,42 @@ func test_multiplayer_sync_uses_server_round():
 	assert_eq(messages.count("======= Round 4 started =========="), 1)
 
 
+func test_multiplayer_state_refresh_preserves_production_countdown() -> void:
+	_start_multiplayer(3)
+	var manager: GameDataManager = game_master.data_manager
+	var producer: Unit = manager.get_units().values()[0]
+	var produced_type := UnitType.new()
+	produced_type.production_cost = 2
+	var production := ProductionAction.new(producer.get_player_id(), producer, manager, produced_type)
+	producer.current_action = production
+
+	game_master._on_game_state_received(_state_update(3))
+	assert_eq(manager.get_turn_number(), 3)
+	assert_same(producer.current_action, production)
+	assert_eq(production.remaining_turns, 2)
+
+	game_master._on_turn_ended(_state_update(4))
+	assert_eq(manager.get_turn_number(), 4)
+	assert_same(producer.current_action, production)
+	assert_eq(production.remaining_turns, 1)
+
+
+func test_multiplayer_game_file_uses_and_removes_process_local_path() -> void:
+	var local_path: String = "user://server_game_%d.tres" % OS.get_process_id()
+	var file := FileAccess.open(local_path, FileAccess.WRITE)
+	assert_not_null(file)
+	if file == null:
+		return
+	file.store_string("Previous partial download")
+	file.close()
+
+	_start_multiplayer(0)
+	assert_eq(game_master.data_manager.get_game_name(), GAME.game_name)
+	assert_false(FileAccess.file_exists(local_path), "Remove the process-local file after loading it")
+	if FileAccess.file_exists(local_path):
+		DirAccess.remove_absolute(local_path)
+
+
 func test_multiplayer_rejoin_announces_current_round_in_recreated_log():
 	_start_multiplayer(0)
 	game_master._on_game_state_received(_state_update(4))
