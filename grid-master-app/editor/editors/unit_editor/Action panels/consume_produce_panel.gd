@@ -42,8 +42,11 @@ func load_from_action(action : Action):
 func save_to_action() -> ConsumeProduce:
 	var cp = ConsumeProduce.new()
 	
-	consumes_amount.apply()
-	produces_amount.apply()
+	# Only apply pending edits. A just-loaded value may not have been drawn yet.
+	if consumes_amount.get_line_edit().is_editing():
+		consumes_amount.apply()
+	if produces_amount.get_line_edit().is_editing():
+		produces_amount.apply()
 	
 	if (consumes_amount.value != null):
 		cp.consumed_amount = consumes_amount.value

@@ -77,7 +77,7 @@ func test_resource_icons_survive_save_and_load():
 	game_resource.save_resource_icons({"Gold": create_icon(Color.YELLOW)} as Dictionary[String, Texture2D])
 	var path: String = "user://test_resource_icons.tres"
 	assert_eq(ResourceSaver.save(game_resource, path), OK)
-	
+
 	var loaded := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as GameDefinitionResource
 	var icons: Dictionary[String, Texture2D] = loaded.load_resource_icons()
 	assert_eq(icons.keys(), ["Gold"])
@@ -95,7 +95,7 @@ func test_resource_bar_shows_entries():
 	add_child_autofree(gui)
 	gui.set_resources({"Gold": 3, "Wood": 1} as Dictionary[String, int], {"Gold": create_icon(Color.YELLOW)} as Dictionary[String, Texture2D])
 	await wait_process_frames(1)
-	
+
 	var entries: Array[Node] = gui._resources_container.get_children()
 	assert_eq(entries.size(), 2)
 	assert_eq(entries[0]._amount_label.text, "3")

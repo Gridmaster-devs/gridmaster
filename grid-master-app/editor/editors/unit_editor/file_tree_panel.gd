@@ -9,7 +9,6 @@ extends PanelContainer
 signal units_changed
 
 var unit_resources : Array[UnitResource] = []
-var unit_ids: Array[int]
 var units : int = 0
 
 var unit_editor : UnitEditor
@@ -21,10 +20,12 @@ var tree_root : TreeItem
 
 var state = unit_resources
 
-func add_to_tree(unit: UnitResource):
-	var item : TreeItem = tree.create_item(null, units)
-	item.set_text(0, "Unnamed unit")
-	unit_ids.append(unit.id)
+
+## Adds a tree row for a unit in the installed collection.
+func add_to_tree(unit: UnitResource) -> void:
+	var item: TreeItem = tree.create_item(null, units)
+	var unit_name: String = unit.name
+	item.set_text(0, unit_name if not unit_name.is_empty() else "Unnamed unit")
 	units += 1
 	
 func remove_selected_from_tree():
@@ -32,28 +33,16 @@ func remove_selected_from_tree():
 	var index = null
 	if (selected != null):
 		index = selected.get_index()
-		unit_ids.remove_at(index)
 		tree_root.remove_child(selected)
+		selected.free()
 		units -= 1
 	return index
 
 
-func reset_units():
-	units = 0
-	#tree_id_to_unit_resource_id = {}
-	unit_resources.clear()
-	for child in tree_root.get_children():
-		tree_root.remove_child(child)
-	
-	# TODO clean up the signals between file tree panel and unit editor, might be enough to use the 
-	# single units_changed instead of a mix of multiple signals and direct function calls i.e.
-	# remove messy coupling
-	unit_editor.unit_resource_removed()
-	units_changed.emit()
-
 # adds a new unit to the tree and to the unit array
-func add_unit():
-	var new_unit_resource = UnitResource.new()
+func add_unit() -> void:
+	unit_editor.save_to_resource.emit(unit_editor.unit_resource)
+	var new_unit_resource: UnitResource = _new_unit_with_unused_id(_reserved_ids(unit_resources))
 	unit_resources.append(new_unit_resource)
 	
 	
@@ -62,36 +51,46 @@ func add_unit():
 	units_changed.emit()
 
 
-# only called when a unit is loaded from a file
-func add_unit_from_resource(unit_resource : UnitResource):
-	var item : TreeItem = tree.create_item(null, units)
-	
-	var unit_name = unit_resource.get_attribute_value("name")
-	
-	if (unit_name == null or unit_name == ""):
-		item.set_text(0, "Unnamed unit")
-	else:
-		item.set_text(0, unit_name)
+## Imports a standalone unit. A unit that needs a fresh ID is installed as a copy.
+## Uses the editor's pending production list for the selected installed unit.
+## Returns true if the unit was appended.
+func add_unit_from_resource(
+	incoming_unit: UnitResource,
+	selected_unit: UnitResource,
+	pending_production_ids: Array[int],
+) -> bool:
+	var candidates: Array[UnitResource] = unit_resources.duplicate()
+	# The planner keeps the first explicit ID, so installed units come first.
+	candidates.append(incoming_unit)
+	var planned_ids: Dictionary[UnitResource, int] = _plan_unit_ids(
+		candidates,
+		selected_unit,
+		pending_production_ids,
+	)
+	if planned_ids.is_empty():
+		return false
 
-	# units from files can have the same ID as a unit that is already in the editor
-	# (or no ID at all), so they're given a new one to keep the IDs unique
-	if (unit_resource.get_attribute_value("id") == null or _has_unit_with_id(unit_resource.id)):
-		unit_resource.assign_new_id()
-	UnitResource.reserve_id(unit_resource.id)
-
-	unit_resources.append(unit_resource)
-	
-	#tree_id_to_unit_resource_id[units] = unit_resource.id
-	units += 1
-	
+	var installed_unit: UnitResource = incoming_unit
+	var planned_id: int = planned_ids[incoming_unit]
+	if incoming_unit.get_attribute_value("id") == null or incoming_unit.id != planned_id:
+		installed_unit = incoming_unit.duplicate_deep()
+		installed_unit.set_attribute("id", planned_id)
+	unit_resources.append(installed_unit)
+	add_to_tree(installed_unit)
 	units_changed.emit()
+	return true
 
 
 # removes a unit from the tree and the array
 func remove_unit():
 	var index = remove_selected_from_tree()
 	if index != null:
+		var deleted_id: int = unit_resources[index].id
 		unit_resources.remove_at(index) # this does not check for out of bounds
+		for unit in unit_resources:
+			var saved_ids: Variant = unit.get_attribute_value("producible_units")
+			if saved_ids is Array and deleted_id in saved_ids:
+				unit.set_attribute("producible_units", saved_ids.filter(func(id: Variant) -> bool: return id != deleted_id))
 		unit_editor.unit_resource_removed()
 		units_changed.emit()
 
@@ -124,17 +123,123 @@ func get_units() -> Array[UnitResource]:
 	return unit_resources
 
 
-func _has_unit_with_id(id_p : int) -> bool:
-	for unit in unit_resources:
-		if (unit.id == id_p):
-			return true
-	return false
-	
+## Returns a mapping from unit instances to their planned IDs, in import order.
+## An empty plan for a nonempty batch indicates rejection.
+func prepare_units(incoming_units: Array[UnitResource]) -> Dictionary[UnitResource, int]:
+	return _plan_unit_ids(incoming_units)
 
-func set_units(units_p : Array[UnitResource]):
-	reset_units()
-	for unit in units_p:
-		add_unit_from_resource(unit)
+
+## Installs a prepared replacement batch while retaining the shared unit array.
+func install_units(planned_ids: Dictionary[UnitResource, int]) -> void:
+	for unit: UnitResource in planned_ids:
+		var id: int = planned_ids[unit]
+		if unit.get_attribute_value("id") == null or unit.id != id:
+			# Distinct units can share the attribute dictionary after a shallow copy.
+			unit.attributes = unit.attributes.duplicate()
+			unit.set_attribute("id", id)
+
+	# The production picker retains a reference to this array.
+	unit_resources.clear()
+	unit_resources.append_array(planned_ids.keys())
+	for child: TreeItem in tree_root.get_children():
+		tree_root.remove_child(child)
+		child.free()
+	units = 0
+	for unit: UnitResource in unit_resources:
+		add_to_tree(unit)
+	unit_editor.unit_resource_removed()
+	units_changed.emit()
+
+
+## Replaces the installed units if the batch can be imported safely.
+func set_units(incoming_units: Array[UnitResource]) -> bool:
+	var planned_ids: Dictionary[UnitResource, int] = prepare_units(incoming_units)
+	if planned_ids.is_empty() and not incoming_units.is_empty():
+		return false
+	install_units(planned_ids)
+	return true
+
+
+func _plan_unit_ids(
+	candidates: Array[UnitResource],
+	selected_unit: UnitResource = null,
+	pending_production_ids: Array[int] = [],
+) -> Dictionary[UnitResource, int]:
+	var planned_ids: Dictionary[UnitResource, int] = {}
+	var explicit_id_counts: Dictionary[int, int] = {}
+	var production_ids: Dictionary[int, bool] = {}
+	for unit: UnitResource in candidates:
+		if unit == null:
+			_show_import_error("Missing unit", "The import contains an empty unit entry.")
+			return {}
+		if planned_ids.has(unit):
+			_show_import_error(
+				"Repeated unit resource",
+				"The same unit resource appears more than once. Each entry must use a separate unit resource."
+			)
+			return {}
+		var id: int = unit.id
+		planned_ids[unit] = id
+		if unit.get_attribute_value("id") != null:
+			explicit_id_counts[id] = explicit_id_counts.get(id, 0) + 1
+		var references: Variant = (
+			pending_production_ids if unit == selected_unit
+			else unit.get_attribute_value("producible_units")
+		)
+		if references is Array:
+			for reference: Variant in references:
+				if reference is int:
+					production_ids[reference] = true
+
+	var reserved_ids: Array[int] = []
+	reserved_ids.assign(explicit_id_counts.keys())
+	for id: int in production_ids:
+		if explicit_id_counts.get(id, 0) > 1:
+			_show_import_error(
+				"Duplicate unit ID",
+				"A production list references ID %d, which belongs to multiple units." % id
+			)
+			return {}
+		reserved_ids.append(id)
+
+	var kept_ids: Dictionary[int, bool] = {}
+	for unit: UnitResource in planned_ids:
+		var id: int = planned_ids[unit]
+		if unit.get_attribute_value("id") != null and not kept_ids.has(id):
+			kept_ids[id] = true
+			continue
+		var new_id: int = _new_unit_with_unused_id(reserved_ids).id
+		planned_ids[unit] = new_id
+		reserved_ids.append(new_id)
+	return planned_ids
+
+
+func _reserved_ids(resources: Array[UnitResource]) -> Array:
+	var ids: Array = []
+	for unit: UnitResource in resources:
+		if unit.get_attribute_value("id") != null:
+			ids.append(unit.id)
+		var saved_ids: Variant = unit.get_attribute_value("producible_units")
+		if saved_ids is Array:
+			ids.append_array(saved_ids)
+	return ids
+
+
+func _new_unit_with_unused_id(reserved_ids: Array) -> UnitResource:
+	var unit: UnitResource = UnitResource.new()
+	while unit.id in reserved_ids:
+		unit = UnitResource.new()
+	return unit
+
+
+func _show_import_error(title: String, message: String) -> void:
+	var dialog: AcceptDialog = AcceptDialog.new()
+	dialog.title = title
+	dialog.dialog_text = message
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered()
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:

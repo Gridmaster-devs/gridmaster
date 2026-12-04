@@ -13,10 +13,20 @@ func get_units() -> Array[UnitResource]:
 	return unit_editor.get_units()
 
 
-# tells the unit editor to replace the units with the ones from the array
-# TODO: Use a unit pack when those are implemented
-func set_units(units_p : Array[UnitResource]):
-	unit_editor.set_units(units_p)
+## Replaces the units if the incoming batch can be imported safely.
+func set_units(incoming_units: Array[UnitResource]) -> bool:
+	return unit_editor.set_units(incoming_units)
+
+
+## Plans IDs for a replacement batch before the game editor installs any state.
+## An empty plan for a nonempty batch indicates rejection.
+func prepare_units(incoming_units: Array[UnitResource]) -> Dictionary[UnitResource, int]:
+	return unit_editor.prepare_units(incoming_units)
+
+
+## Installs the replacement batch from a successful call to [method prepare_units].
+func install_units(planned_ids: Dictionary[UnitResource, int]) -> void:
+	unit_editor.install_units(planned_ids)
 
 
 # tells the unit editor which resources units can consume or produce

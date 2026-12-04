@@ -2,6 +2,9 @@ class_name UnitResource
 extends Resource
 ## Resource that describes a unit as defined by the unit editor
 
+## Inclusive upper bound for newly assigned unit IDs.
+const MAX_ID: int = 0x7fffffff
+
 # holds string : Attribute pairs
 @export var attributes : Dictionary
 
@@ -13,7 +16,6 @@ var id: int:
 		var val = get_attribute_value("id")
 		return int(val) if val != null else -1
 	set(v): return
-static var _next_id: int = 0
 
 var name: String:
 	get:
@@ -25,21 +27,7 @@ var name: String:
 	set(v): return
 	
 func _init():
-	set_attribute("id", _next_id)
-	_next_id += 1
-
-
-## Gives the unit a new ID that no other unit has
-func assign_new_id():
-	set_attribute("id", _next_id)
-	_next_id += 1
-
-
-## Makes sure the given ID isn't given to new units.
-##
-## Called for units loaded from files, as their IDs were given in an earlier session
-static func reserve_id(id_p : int):
-	_next_id = max(_next_id, id_p + 1)
+	set_attribute("id", randi() & MAX_ID)
 
 ## takes an attribute of a certain name and puts its value in the dictionary
 func set_attribute(name_p : String, value_p):

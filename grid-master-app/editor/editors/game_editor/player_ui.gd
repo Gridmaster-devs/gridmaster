@@ -48,7 +48,9 @@ func init_teams(teams: Array) -> void:
 ##Signal response
 func _sync_ui() -> void:
 	for team_name in _team_uis:
-		_teams_vbox.remove_child(_team_uis[team_name])
+		var team_ui: LabelCheckbox = _team_uis[team_name]
+		_teams_vbox.remove_child(team_ui)
+		team_ui.queue_free()
 	_team_uis.clear()
 	for team_name in _teams.keys():
 		var new_team_ui: LabelCheckbox = preload("res://editor/editors/game_editor/label_checkbox.tscn").instantiate()
