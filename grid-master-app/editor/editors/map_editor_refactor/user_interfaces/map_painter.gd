@@ -228,7 +228,8 @@ func reset_library(lib_name: String) -> void:
 	if library == null:
 		return
 	library.clear_selection()
-	sync_library([], lib_name)
+	_lib_items_data[lib_name].clear()
+	library.initialize_lib_items(_lib_items_data[lib_name])
 
 
 #reloads a library completely from external data

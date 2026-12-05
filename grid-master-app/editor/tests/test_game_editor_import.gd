@@ -757,6 +757,11 @@ func test_import_without_tactical_maps_clears_previous_tactical_library() -> voi
 	painter._dragging = true
 	var previous_items: Array = painter.export_as_resource().get_lib_items()[library_name]
 	var replacement_tile: Dictionary[String, Variant] = previous_items[0].duplicate()
+	var second_tile: Dictionary[String, Variant] = replacement_tile.duplicate()
+	second_tile[MapAttributes.TACTICAL_TILE_LIB_ITEM_ID] = "Second tile"
+	painter.add_new_lib_item(second_tile, library_name)
+	assert_eq(library._items.size(), 2)
+	watch_signals(library._buttons_container)
 
 	var no_tactical_maps: MapResource = MapResource.new()
 	no_tactical_maps.init(incoming.get_strategic_map(), {})
@@ -766,6 +771,7 @@ func test_import_without_tactical_maps_clears_previous_tactical_library() -> voi
 	assert_eq(painter.get_layer(0).getItem(0, 0), {})
 	assert_eq(painter.export_as_resource().get_lib_items()[library_name], [])
 	assert_true(library._items.is_empty())
+	assert_signal_not_emitted(library._buttons_container, "child_entered_tree")
 	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
 	assert_null(painter._paint_tex)
 	assert_false(painter._dragging)
