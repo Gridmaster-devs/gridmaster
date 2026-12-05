@@ -854,6 +854,124 @@ func test_save_game_includes_edits_to_imported_tactical_map(
 	await wait_process_frames(1)
 
 
+func test_tactical_preview_refresh_on_save(
+	edit: String = use_parameters(["none", "metadata", "missing preview", "paint", "resize", "no image"]),
+) -> void:
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_tactical_preview", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var map: MapResource = _map_with_tactical_tile()
+	var tactical_key: String = "Tactical map"
+	var texture_key: String = MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID
+	var library_key: String = MapAttributes.STRATEGIC_TACTICAL_LIB_NAME
+	var strategic: MapPainterRes = map.get_strategic_map(false)
+	var tactical: MapPainterRes = map.get_tactical_maps()[tactical_key]
+	var tile_size: Vector2i = Vector2i(Global.tile_width, Global.tile_height)
+	var backing_width: int = tile_size.x * (2 if edit == "paint" else 1)
+	var atlas_region: Rect2i = Rect2i(Vector2i(backing_width - tile_size.x, 0), tile_size)
+	var base_image: Image = Image.create_empty(backing_width, tile_size.y, false, Image.FORMAT_RGBA8)
+	base_image.fill(Color.RED)
+	base_image.fill_rect(atlas_region, Color.GREEN)
+	assert_eq(base_image.compress(Image.COMPRESS_S3TC), OK)
+	var compressed: ImageTexture = ImageTexture.create_from_image(base_image)
+	var source_grid: Array2D = tactical.get_attribute_grids()[0]
+	source_grid.get_item_vec(Vector2i.ZERO)[MapAttributes.TACTICAL_TEXTURE_ID] = compressed
+	if edit == "paint":
+		source_grid.init(2, 1)
+		source_grid.setItem(1, 0, {MapAttributes.TACTICAL_TEXTURE_ID: compressed})
+		tactical.init(2, 1, [source_grid], tactical.get_lib_items(), tactical.get_map_name())
+
+	var red_image: Image = Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
+	red_image.fill(Color.RED)
+	var existing_preview: Dictionary[String, Variant] = {
+		MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID: tactical_key,
+		texture_key: null if edit == "missing preview" else ImageTexture.create_from_image(red_image),
+	}
+	strategic.get_lib_items()[library_key].append(existing_preview)
+	strategic.get_attribute_grids()[0].setItem(0, 0, existing_preview.duplicate())
+	if edit == "metadata":
+		strategic.get_attribute_grids()[0].setItem(1, 0, {
+			MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID: tactical_key,
+		})
+
+	var incoming: GameDefinitionResource = GameDefinitionResource.new()
+	incoming.map = map
+	incoming.unit_layer = Array2D.new()
+	game_editor.load_from_resource(incoming)
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._tactical_painter
+	var draft: Array2D = painter.get_layer(0)
+	assert_eq(draft.get_item_vec(Vector2i.ZERO).get(MapAttributes.TACTICAL_TEXTURE_ID), compressed)
+	var edits_metadata: bool = edit != "none" and edit != "missing preview"
+	if edits_metadata:
+		draft.get_item_vec(Vector2i.ZERO)["movement"] = 9
+	if edit == "paint":
+		var blue_image: Image = Image.create_empty(tile_size.x, tile_size.y, false, Image.FORMAT_RGBA8)
+		blue_image.fill(Color.BLUE)
+		draft.get_item_vec(Vector2i.ZERO)[MapAttributes.TACTICAL_TEXTURE_ID] = ImageTexture.create_from_image(blue_image)
+		var atlas: AtlasTexture = _make_paint_atlas(compressed)
+		atlas.region = Rect2(atlas_region)
+		# Exercise preview sampling without asking the tile renderer to crop a compressed atlas.
+		draft.get_item_vec(Vector2i(1, 0))[MapAttributes.TACTICAL_TEXTURE_ID] = atlas
+	elif edit == "resize":
+		painter.update_settings({"width": 2})
+	elif edit == "no image":
+		var placeholder: PlaceholderTexture2D = PlaceholderTexture2D.new()
+		placeholder.size = Vector2(Global.tile_width, Global.tile_height)
+		draft.get_item_vec(Vector2i.ZERO)[MapAttributes.TACTICAL_TEXTURE_ID] = placeholder
+
+	var path: String = directory.get_current_dir().path_join("preview.tres")
+	var saved_map: MapResource
+	if edit == "paint":
+		game_editor.save_game_button.button_up.emit()
+		game_editor.ftm.current_dialog.file_selected.emit(path)
+		var saved_game: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+		assert_not_null(saved_game)
+		if saved_game != null:
+			saved_map = saved_game.map
+	else:
+		map_editor._save_map("Saved map")
+		map_editor._ftm.current_dialog.file_selected.emit(path)
+		saved_map = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_not_null(saved_map)
+	if saved_map == null:
+		return
+	var saved_grid: Array2D = saved_map.get_tactical_maps()[tactical_key].get_attribute_grids()[0]
+	assert_eq(saved_grid.get_item_vec(Vector2i.ZERO).get("movement"), 9 if edits_metadata else 2)
+	if edit == "no image":
+		assert_true(saved_grid.get_item_vec(Vector2i.ZERO).get("texture") is PlaceholderTexture2D)
+	var saved_strategic: MapPainterRes = saved_map.get_strategic_map(false)
+	var thumbnail: Texture2D = saved_strategic.get_lib_items()[library_key][0][texture_key]
+	assert_not_null(thumbnail)
+	if thumbnail != null:
+		assert_same(saved_strategic.get_attribute_grids()[0].getItem(0, 0)[texture_key], thumbnail)
+		var pixels: Image = thumbnail.get_image()
+		match edit:
+			"paint":
+				assert_eq(pixels.get_size(), Vector2i(2, 1))
+				assert_eq(pixels.get_pixel(0, 0), Color.BLUE)
+				assert_eq(pixels.get_pixel(1, 0), Color.GREEN)
+			"resize":
+				assert_eq(pixels.get_size(), Vector2i(2, 1))
+				assert_eq(pixels.get_pixel(0, 0), Color.GREEN)
+				assert_eq(pixels.get_pixel(1, 0).a, 0.0)
+			"missing preview":
+				assert_eq(pixels.get_size(), Vector2i.ONE)
+				assert_eq(pixels.get_pixel(0, 0), Color.GREEN)
+			_:
+				assert_eq(pixels.get_size(), Vector2i.ONE)
+				assert_eq(pixels.get_pixel(0, 0), Color.RED)
+	if edit == "metadata":
+		var repaired: Texture2D = saved_strategic.get_attribute_grids()[0].getItem(1, 0).get(texture_key)
+		assert_not_null(repaired)
+		if repaired != null:
+			assert_eq(repaired.get_size(), Vector2.ONE)
+			assert_eq(repaired.get_image().get_pixel(0, 0), Color.GREEN)
+	assert_true(compressed.get_image().is_compressed())
+	await wait_process_frames(1)
+
+
 func test_save_map_includes_edits_to_imported_tactical_map(
 	zero_area: bool = use_parameters([false, true]),
 ) -> void:

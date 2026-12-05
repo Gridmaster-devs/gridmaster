@@ -580,16 +580,39 @@ func _get_hovered_tile() -> Vector2i:
 func _is_in_bounds(pos: Vector2i) -> bool: 
 	return (pos.x < _width and pos.x >= 0 and pos.y < _height and pos.y >= 0)
 
-#returns the average color of a texture
-func _get_texture_average_color(tex: Texture2D) -> Color:
-	var img: Image = tex.get_image()
-	var r = 0.0
-	var g = 0.0
-	var b = 0.0
-	var a = 0.0
-	var count = float(img.get_width() * img.get_height())
-	for x in img.get_width():
-		for y in img.get_height(): 
+
+func _get_preview_image(texture: Texture2D) -> Image:
+	if texture == null:
+		return null
+	if texture is AtlasTexture:
+		# Godot crops atlas images before returning them. Decode the backing before cropping.
+		var backing: Image = _get_preview_image(texture.atlas)
+		if backing == null or backing.is_empty():
+			return null
+		var region: Rect2 = texture.region
+		if region.size.x == 0:
+			region.size.x = texture.atlas.get_width()
+		if region.size.y == 0:
+			region.size.y = texture.atlas.get_height()
+		return backing.get_region(Rect2i(region))
+
+	var image: Image = texture.get_image()
+	if image != null and image.is_compressed():
+		image = image.duplicate()
+		if image.decompress() != OK:
+			return null
+	return image
+
+
+# Returns the average color of an uncompressed, nonempty image.
+func _get_image_average_color(img: Image) -> Color:
+	var r: float = 0.0
+	var g: float = 0.0
+	var b: float = 0.0
+	var a: float = 0.0
+	var count: float = float(img.get_width() * img.get_height())
+	for x: int in img.get_width():
+		for y: int in img.get_height():
 			var c = img.get_pixel(x, y)
 			r += c.r
 			g += c.g
@@ -620,21 +643,26 @@ func set_active_layer(layer_id: int) -> void:
 func get_attribute_grid() -> Array2D:
 	return layers[_active_layer].get_attribute_grid()
 
-## Returns a thumbnail with one pixel per tile, or null for a map with no area.
+## Returns a thumbnail with one pixel per tile, or null when it cannot be generated.
 func get_map_as_thumbnail() -> Texture2D:
 	if _width == 0 or _height == 0:
 		return null
-	var thumbnail_img : Image = Image.create(_width, _height, false, Image.FORMAT_RGBA8)
-	var attribute_grid = layers[_active_layer].get_attribute_grid()
-	var tile_tex_id = layers[_active_layer].get_tile_texture_id()
+	var thumbnail_img: Image = Image.create(_width, _height, false, Image.FORMAT_RGBA8)
+	if thumbnail_img == null or thumbnail_img.is_empty():
+		return null
+	var attribute_grid: Array2D = layers[_active_layer].get_attribute_grid()
+	var tile_tex_id: Variant = layers[_active_layer].get_tile_texture_id()
 	var average_colors: Dictionary[Texture2D, Color] = {}
-	for grid_x in _width:
-		for grid_y in _height:
-			var tile_attributes = attribute_grid.getItem(grid_x, grid_y)
+	for grid_x: int in _width:
+		for grid_y: int in _height:
+			var tile_attributes: Dictionary = attribute_grid.getItem(grid_x, grid_y)
 			if tile_attributes.has(tile_tex_id):
 				var tile_tex: Texture2D = tile_attributes[tile_tex_id]
 				if not average_colors.has(tile_tex):
-					average_colors[tile_tex] = _get_texture_average_color(tile_tex)
+					var image: Image = _get_preview_image(tile_tex)
+					if image == null or image.is_empty():
+						return null
+					average_colors[tile_tex] = _get_image_average_color(image)
 				thumbnail_img.set_pixel(grid_x, grid_y, average_colors[tile_tex])
 	return ImageTexture.create_from_image(thumbnail_img)
 

@@ -216,28 +216,51 @@ func get_map_as_resource(include_tactical_edits: bool = false) -> MapResource:
 	var strategic_map: MapPainterRes = _strategic_painter.export_as_resource()
 	var tactical_maps: Dictionary[String, MapPainterRes] = _tactical_maps
 	if include_tactical_edits and _imported_tactical_map_name != null:
+		var draft: MapPainterRes = _tactical_painter.export_as_resource()
+		var original: MapPainterRes = _tactical_maps[_imported_tactical_map_name]
 		tactical_maps = _tactical_maps.duplicate()
-		tactical_maps[_imported_tactical_map_name] = _tactical_painter.export_as_resource().duplicate_deep()
+		tactical_maps[_imported_tactical_map_name] = draft.duplicate_deep()
 		strategic_map = strategic_map.duplicate_deep()
-		_refresh_tactical_map_preview(strategic_map, _imported_tactical_map_name)
+		var visual_changed: bool = _tactical_preview_changed(
+			original.get_attribute_grids()[0], draft.get_attribute_grids()[0]
+		)
+		_refresh_tactical_map_preview(strategic_map, _imported_tactical_map_name, visual_changed)
 	var res: MapResource = MapResource.new()
 	res.init(strategic_map, tactical_maps)
 	return res
 
 
-func _refresh_tactical_map_preview(strategic_map: MapPainterRes, map_name: String) -> void:
+func _tactical_preview_changed(original: Array2D, draft: Array2D) -> bool:
+	if original.width != draft.width or original.height != draft.height:
+		return true
+	var texture_key: String = MapAttributes.TACTICAL_TEXTURE_ID
+	for index: int in range(draft.internal_array.size()):
+		var original_cell: Dictionary = original.internal_array[index]
+		var draft_cell: Dictionary = draft.internal_array[index]
+		if original_cell.get(texture_key) != draft_cell.get(texture_key):
+			return true
+	return false
+
+
+func _refresh_tactical_map_preview(
+	strategic_map: MapPainterRes, map_name: String, refresh_existing: bool
+) -> void:
 	var preview: Dictionary[String, Variant] = {}
 	var texture_key: String = MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID
 	var library_items: Array = strategic_map.get_lib_items()[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME]
 	var cells: Array = strategic_map.get_attribute_grids()[0].internal_array
 	for entries: Array in [library_items, cells]:
 		for entry: Dictionary in entries:
-			if entry.get(MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID) == map_name:
-				if preview.is_empty():
-					preview = _make_tactical_map_preview(map_name)
-					if preview[texture_key] == null:
-						return
-				entry[texture_key] = preview[texture_key]
+			if (
+				entry.get(MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID) != map_name
+				or (not refresh_existing and entry.get(texture_key) != null)
+			):
+				continue
+			if preview.is_empty():
+				preview = _make_tactical_map_preview(map_name)
+				if preview[texture_key] == null:
+					return
+			entry[texture_key] = preview[texture_key]
 
 
 func get_map_layer() -> Array2D: 
