@@ -140,6 +140,7 @@ func _placements_fit(layer: Array2D, size: Vector2i) -> bool:
 				return false
 	return true
 
+
 #sync libraries in map painter based on _teams
 func _sync_team_libraries() -> void: 
 	var lib_names = _unit_painter.get_library_names()
@@ -347,7 +348,7 @@ func _on_resources_changed(resources: Array[String]) -> void:
 ##IMPORT / EXPORT 
 # called by pressing the save button
 func save_to_file() -> void:
-	var map: MapResource = editor_main.getMap()
+	var map: MapResource = editor_main.getMap(true)
 	var strategic_map: MapPainterRes = map.get_strategic_map()
 	var placements: Array2D = _unit_painter.get_layer(_unit_layer_id)
 	if (

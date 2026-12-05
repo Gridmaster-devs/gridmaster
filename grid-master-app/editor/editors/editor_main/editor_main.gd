@@ -34,8 +34,9 @@ func set_resources(resources_p : Array[String]):
 	unit_editor.set_resources(resources_p)
 
 
-func getMap() -> MapResource:
-	return map_editor.get_map_as_resource()
+## Returns the map, including the open tactical map's edits when saving the game.
+func getMap(include_tactical_edits: bool = false) -> MapResource:
+	return map_editor.get_map_as_resource(include_tactical_edits)
 
 
 ## Prepares a map replacement without changing the map editor.

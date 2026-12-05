@@ -627,13 +627,15 @@ func get_map_as_thumbnail() -> Texture2D:
 	var thumbnail_img : Image = Image.create(_width, _height, false, Image.FORMAT_RGBA8)
 	var attribute_grid = layers[_active_layer].get_attribute_grid()
 	var tile_tex_id = layers[_active_layer].get_tile_texture_id()
+	var average_colors: Dictionary[Texture2D, Color] = {}
 	for grid_x in _width:
 		for grid_y in _height:
 			var tile_attributes = attribute_grid.getItem(grid_x, grid_y)
 			if tile_attributes.has(tile_tex_id):
 				var tile_tex: Texture2D = tile_attributes[tile_tex_id]
-				var tile_tex_avr_color = _get_texture_average_color(tile_tex)
-				thumbnail_img.set_pixel(grid_x, grid_y, tile_tex_avr_color)
+				if not average_colors.has(tile_tex):
+					average_colors[tile_tex] = _get_texture_average_color(tile_tex)
+				thumbnail_img.set_pixel(grid_x, grid_y, average_colors[tile_tex])
 	return ImageTexture.create_from_image(thumbnail_img)
 
 

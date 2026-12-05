@@ -763,6 +763,160 @@ func test_reopening_saved_tactical_map_discards_unsaved_tile_and_library_edits()
 	assert_eq(reopened_items, saved_items, "Remove must wait for a selection in the reopened map.")
 
 
+func test_save_game_includes_edits_to_imported_tactical_map(
+	resize: bool = use_parameters([false, true]),
+) -> void:
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_tactical_game_save", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var source_path: String = directory.get_current_dir().path_join("original.tres")
+	var incoming: GameDefinitionResource = GameDefinitionResource.new()
+	incoming.game_name = "Tactical game"
+	var map: MapResource = _map_with_tactical_tile()
+	var tactical_key: String = "Original tactical key"
+	var tactical_map: MapPainterRes = map.get_tactical_maps()["Tactical map"]
+	var strategic_map: MapPainterRes = map.get_strategic_map()
+	var library_name: String = MapAttributes.STRATEGIC_TACTICAL_LIB_NAME
+	var item_key: String = MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID
+	var texture_key: String = MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID
+	var original_image: Image = Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	original_image.fill(Color.RED)
+	var original_thumbnail: Texture2D = ImageTexture.create_from_image(original_image)
+	var preview: Dictionary[String, Variant] = {item_key: tactical_key, texture_key: original_thumbnail}
+	strategic_map.get_lib_items()[library_name].append(preview)
+	strategic_map.get_attribute_grids()[0].setItem(0, 0, preview.duplicate())
+	map.init(strategic_map, {tactical_key: tactical_map})
+	incoming.map = map
+	incoming.unit_layer = Array2D.new()
+	var save_error: Error = ResourceSaver.save(incoming, source_path)
+	assert_eq(save_error, OK)
+	if save_error != OK:
+		return
+	var source: GameDefinitionResource = ResourceLoader.load(source_path)
+	var source_map: MapPainterRes = source.map.get_tactical_maps()[tactical_key]
+
+	game_editor.load_game_button.button_up.emit()
+	await _open_picker_file(game_editor.ftm, source_path)
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._tactical_painter
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	map_editor._map_mode_button.pressed.emit()
+	assert_eq(painter.get_layer(0).get_item_vec(Vector2i.ZERO).get("name"), "Saved tile")
+	var expected_size := Vector2i(2 if resize else 1, 1)
+	if resize:
+		painter.update_settings({"width": expected_size.x, "height": expected_size.y})
+	painter.layers[0].erase_tile(Vector2i.ZERO)
+	map_editor._map_mode_button.pressed.emit()
+	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+
+	var saved_path: String = directory.get_current_dir().path_join("edited.tres")
+	game_editor.save_game_button.button_up.emit()
+	game_editor.ftm.current_dialog.file_selected.emit(saved_path)
+	await wait_process_frames(1)
+	var saved: GameDefinitionResource = ResourceLoader.load(saved_path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_not_null(saved)
+	if saved == null:
+		return
+	var saved_maps: Dictionary[String, MapPainterRes] = saved.map.get_tactical_maps()
+	assert_eq(saved_maps.keys(), [tactical_key])
+	if not saved_maps.has(tactical_key):
+		return
+	var saved_map: MapPainterRes = saved_maps[tactical_key]
+	assert_eq(saved_map.get_map_name(), "Tactical map")
+	var saved_grid: Array2D = saved_map.get_attribute_grids()[0]
+	assert_eq(Vector2i(saved_grid.width, saved_grid.height), expected_size)
+	assert_eq(saved_grid.get_item_vec(Vector2i.ZERO), {})
+
+	var saved_strategic: MapPainterRes = saved.map.get_strategic_map(false)
+	var saved_preview: Dictionary = saved_strategic.get_lib_items()[library_name][0]
+	var saved_cell: Dictionary = saved_strategic.get_attribute_grids()[0].getItem(0, 0)
+	assert_eq(saved_preview[item_key], tactical_key)
+	assert_eq(saved_cell[item_key], tactical_key)
+	var saved_thumbnail: Texture2D = saved_preview[texture_key]
+	assert_not_null(saved_thumbnail)
+	if saved_thumbnail != null:
+		assert_eq(saved_thumbnail.get_size(), Vector2(expected_size))
+		assert_eq(saved_thumbnail.get_image().get_pixel(0, 0).a, 0.0, "The erased tile is transparent.")
+		assert_same(saved_cell[texture_key], saved_thumbnail)
+
+	var live_strategic: MapPainterRes = map_editor._strategic_painter.export_as_resource()
+	for unchanged: MapPainterRes in [source.map.get_strategic_map(false), live_strategic]:
+		var thumbnail: Texture2D = unchanged.get_lib_items()[library_name][0][texture_key]
+		assert_eq(thumbnail.get_size(), Vector2.ONE)
+		assert_eq(thumbnail.get_image().get_pixel(0, 0), Color.RED)
+		assert_same(unchanged.get_attribute_grids()[0].getItem(0, 0)[texture_key], thumbnail)
+	assert_eq(source_map.get_attribute_grids()[0].get_item_vec(Vector2i.ZERO).get("name"), "Saved tile")
+	var retained_map: MapPainterRes = map_editor.get_map_as_resource().get_tactical_maps()[tactical_key]
+	assert_eq(retained_map.get_attribute_grids()[0].get_item_vec(Vector2i.ZERO).get("name"), "Saved tile")
+	game_editor.load_from_resource(saved)
+	assert_eq(painter.get_layer(0).get_item_vec(Vector2i.ZERO), {})
+	await wait_process_frames(1)
+
+
+func test_save_map_includes_edits_to_imported_tactical_map(
+	zero_area: bool = use_parameters([false, true]),
+) -> void:
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_tactical_map_save", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var path: String = directory.get_current_dir().path_join("edited-map.tres")
+	var incoming: GameDefinitionResource = GameDefinitionResource.new()
+	incoming.map = _map_with_tactical_tile()
+	incoming.unit_layer = Array2D.new()
+	var strategic_map: MapPainterRes = incoming.map.get_strategic_map(false)
+	var library_name: String = MapAttributes.STRATEGIC_TACTICAL_LIB_NAME
+	var texture_key: String = MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID
+	var preview: Dictionary[String, Variant] = {
+		MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID: "Tactical map",
+		texture_key: ResourceIcon,
+	}
+	strategic_map.get_lib_items()[library_name].append(preview)
+	strategic_map.get_attribute_grids()[0].setItem(0, 0, preview.duplicate())
+
+	game_editor.load_from_resource(incoming)
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._tactical_painter
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	map_editor._map_mode_button.pressed.emit()
+	assert_eq(painter.get_layer(0).get_item_vec(Vector2i.ZERO).get("name"), "Saved tile")
+	if zero_area:
+		painter.update_settings({"width": 0, "height": 1})
+		assert_null(painter.get_map_as_thumbnail())
+	else:
+		painter.layers[0].erase_tile(Vector2i.ZERO)
+	map_editor._map_mode_button.pressed.emit()
+	map_editor._save_button.pressed.emit()
+	var save_name: SaveNamePopup = Global.popup_manager._popups["save_name_popup"]
+	save_name._tact_map_name_ui.text = "Edited map"
+	save_name._save_button.pressed.emit()
+	map_editor._ftm.current_dialog.file_selected.emit(path)
+
+	var saved: MapResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_not_null(saved)
+	if saved == null:
+		return
+	var tactical_map: MapPainterRes = saved.get_tactical_maps()["Tactical map"]
+	var saved_grid: Array2D = tactical_map.get_attribute_grids()[0]
+	assert_eq(Vector2i(saved_grid.width, saved_grid.height), Vector2i(0 if zero_area else 1, 1))
+	if not zero_area:
+		assert_eq(saved_grid.get_item_vec(Vector2i.ZERO), {})
+	var saved_strategic: MapPainterRes = saved.get_strategic_map(false)
+	var thumbnail: Texture2D = saved_strategic.get_lib_items()[library_name][0][texture_key]
+	var cell_thumbnail: Texture2D = saved_strategic.get_attribute_grids()[0].getItem(0, 0)[texture_key]
+	if zero_area:
+		assert_same(thumbnail, ResourceIcon, "Keep the library preview when no thumbnail can be generated.")
+		assert_same(cell_thumbnail, ResourceIcon, "Keep the painted preview when no thumbnail can be generated.")
+	else:
+		assert_not_null(thumbnail)
+		if thumbnail != null:
+			assert_eq(thumbnail.get_size(), Vector2.ONE)
+			assert_eq(thumbnail.get_image().get_pixel(0, 0).a, 0.0, "The erased tile is transparent.")
+		assert_same(cell_thumbnail, thumbnail)
+	await wait_process_frames(1)
+
+
 func test_replacement_map_import_rebuilds_highlighted_grid_once() -> void:
 	var map_editor: MapEditor = editor.map_editor
 	map_editor.load_map_from_resource(_map_with_tactical_tile())
