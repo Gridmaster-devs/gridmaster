@@ -1,5 +1,8 @@
 class_name MapLayer
 
+## The editor's signed 32-bit limit for stored dimensions, including zero-area maps.
+const MAX_DIMENSION: int = 2147483647
+
 var _attribute_grid: Array2D = Array2D.new()
 var _tile_map_layer: TileMapLayer = TileMapLayer.new()
 var _tile_texture_tileatlas_source_map: Dictionary[Texture2D, int]
@@ -7,6 +10,13 @@ var _tile_texture_id: Variant
 var _tile_id: Variant
 const _PAINT_TILE_ATLAS_CORD: Vector2i = Vector2i(0,0)
 
+
+## Checks that stored dimensions fit in the editor's coordinate type.
+static func has_valid_dimensions(width: int, height: int) -> bool:
+	return (
+		width >= 0 and width <= MAX_DIMENSION
+		and height >= 0 and height <= MAX_DIMENSION
+	)
 
 
 ## Checks whether the texture and its atlas backings can be used without a scene.
@@ -136,12 +146,9 @@ func get_attribute_grid() -> Array2D:
 
 ## Checks whether the grid can be rendered by this layer and any configured values can be read.
 func can_load_grid(grid: Array2D, configured_attributes: Dictionary[String, Variant] = {}) -> bool:
-	if grid == null or grid.width < 0 or grid.height < 0:
+	if grid == null or not has_valid_dimensions(grid.width, grid.height):
 		return false
-	var cell_count: int = grid.internal_array.size()
-	if grid.width == 0 or grid.height == 0:
-		return cell_count == 0
-	if grid.width > cell_count or grid.height > cell_count or grid.width * grid.height != cell_count:
+	if grid.width * grid.height != grid.internal_array.size():
 		return false
 	for cell: Variant in grid.internal_array:
 		if cell is not Dictionary:
@@ -163,16 +170,16 @@ func update_attribute_grid(width: int, height: int) -> void:
 
 
 func _create_initialized_attribute_grid(width: int, height: int) -> Array2D: 
-	var new_attribute_grid = Array2D.new()
+	var new_attribute_grid: Array2D = Array2D.new()
 	new_attribute_grid.init(width, height)
-	for x in width: 
-		for y in height: 
-			var new_val: Dictionary[String, Variant] = {}
-			new_attribute_grid.setItem(x, y, new_val)
+	for x: int in width:
+		for y: int in height:
+			var cell: Dictionary[String, Variant] = {}
+			new_attribute_grid.setItem(x, y, cell)
 	return new_attribute_grid
 
 func _create_resized_attribute_grid(width: int, height: int) -> Array2D: 
-	var new_attribute_grid = _create_initialized_attribute_grid(width, height)
+	var new_attribute_grid: Array2D = _create_initialized_attribute_grid(width, height)
 	for x in min(_attribute_grid.width, width): 
 		for y in min(_attribute_grid.height, height):
 			if _attribute_grid.getItem(x, y) is Dictionary:

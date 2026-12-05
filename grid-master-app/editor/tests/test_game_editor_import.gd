@@ -562,7 +562,7 @@ func _press_enter(viewport: Viewport) -> void:
 
 func test_referenced_duplicate_unit_ids_reject_the_entire_game_import() -> void:
 	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
-	var duplicate_id := incoming.units[0].id
+	var duplicate_id: int = incoming.units[0].id
 	incoming.units[1].set_attribute("id", duplicate_id)
 	incoming.units.back().set_attribute("producible_units", [duplicate_id])
 	await _assert_game_import_preserves_state(
@@ -624,6 +624,44 @@ func test_invalid_map_rejects_the_entire_game_import(
 			incoming.map.init(incoming.map.get_strategic_map(), tactical_maps)
 	await _assert_game_import_preserves_state(
 		incoming, game_editor, "Invalid game map", "requires a valid map", null, defect == "missing map"
+	)
+
+
+func test_out_of_range_dimension_preserves_draft_on_standalone_and_game_import() -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	var strategic_map: MapPainterRes = incoming.map.get_strategic_map()
+	var tactical_maps: Dictionary[String, MapPainterRes] = _map_with_tactical_tile().get_tactical_maps()
+	var width: int = MapLayer.MAX_DIMENSION + 1
+	var grid: Array2D = strategic_map.get_attribute_grids()[0]
+	grid.init(width, 0)
+	strategic_map.init(width, 0, [grid], strategic_map.get_lib_items(), "Out-of-range map")
+	incoming.map.init(strategic_map, tactical_maps)
+
+	var map_editor: MapEditor = editor.map_editor
+	var original_map: Array2D = map_editor.get_map_layer()
+	var original_tactical: Array2D = map_editor._tactical_painter.get_layer(0)
+	var directory: DirAccess = DirAccess.create_temp("gridmaster_oversized_map", false)
+	assert_not_null(directory)
+	if directory == null:
+		return
+	var path: String = directory.get_current_dir().path_join("oversized.tres")
+	var error: Error = ResourceSaver.save(incoming.map, path)
+	assert_eq(error, OK)
+	if error != OK:
+		return
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	map_editor._load_button.pressed.emit()
+	await _open_picker_file(map_editor._ftm, path)
+	assert_same(map_editor.get_map_layer(), original_map)
+	assert_same(map_editor._tactical_painter.get_layer(0), original_tactical)
+	assert_true(map_editor._tactical_maps.is_empty())
+	var dialog: AcceptDialog = _assert_import_dialog(map_editor, "Invalid map file", "invalid map data")
+	if dialog != null:
+		dialog.get_ok_button().pressed.emit()
+	await wait_process_frames(1)
+
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid game map", "requires a valid map", null, true
 	)
 
 
@@ -1630,8 +1668,10 @@ func test_map_settings_reject_negative_dimensions(
 
 
 func test_zero_width_map_reopens_standalone_and_in_game_draft(
-	tactical: bool = use_parameters([false, true])
+	map_case: Array = use_parameters([[false, 3], [true, 3], [false, 0]]),
 ) -> void:
+	var tactical: bool = map_case[0]
+	var height: int = map_case[1]
 	var directory: DirAccess = DirAccess.create_temp("gridmaster_zero_width_map_test", false)
 	assert_not_null(directory)
 	if directory == null:
@@ -1647,7 +1687,7 @@ func test_zero_width_map_reopens_standalone_and_in_game_draft(
 	painter._settings_button.pressed.emit()
 	var settings: SettingsPopup = Global.popup_manager._popups["settings_popup"]
 	settings._tiledata_ui_map["width"].text = "0"
-	settings._tiledata_ui_map["height"].text = "3"
+	settings._tiledata_ui_map["height"].text = str(height)
 	settings._save_button.pressed.emit()
 	var tactical_name: String = "Zero-width tactical map"
 	if tactical:
@@ -1682,8 +1722,10 @@ func test_zero_width_map_reopens_standalone_and_in_game_draft(
 	await _open_picker_file(map_editor._ftm, map_path)
 	var grid: Array2D = painter.get_layer(0)
 	assert_eq(grid.width, 0)
-	assert_eq(grid.height, 3)
+	assert_eq(grid.height, height)
 	assert_true(grid.internal_array.is_empty())
+	assert_true(painter._background_grid.get_used_cells().is_empty())
+	assert_null(painter.get_map_as_thumbnail())
 	await wait_process_frames(1)
 
 	if tactical:
@@ -1712,7 +1754,7 @@ func test_zero_width_map_reopens_standalone_and_in_game_draft(
 	assert_eq(game_editor.get_game_name(), "Zero-width draft")
 	grid = painter.get_layer(0)
 	assert_eq(grid.width, 0)
-	assert_eq(grid.height, 3)
+	assert_eq(grid.height, height)
 	assert_true(grid.internal_array.is_empty())
 	if tactical:
 		var painted_cell: Dictionary = map_editor.get_map_layer().getItem(0, 0)
@@ -1724,6 +1766,8 @@ func test_zero_width_map_reopens_standalone_and_in_game_draft(
 	assert_eq(placement_grid.height, strategic_grid.height)
 	assert_eq(placement_grid.internal_array.size(), strategic_grid.internal_array.size())
 	assert_true(placement_grid.internal_array.all(func(cell: Variant) -> bool: return cell == {}))
+	if not tactical:
+		assert_true(game_editor._unit_painter._background_grid.get_used_cells().is_empty())
 	await wait_process_frames(1)
 
 
@@ -1903,7 +1947,7 @@ func test_legacy_chess_with_duplicate_ids_survives_import_save_and_reopen() -> v
 		incoming.units[i].set_attribute("id", original_ids[i])
 		assert_eq(incoming.units[i].get_attribute_value("producible_units"), [])
 
-	var installed := unit_editor.tree_panel.get_units()
+	var installed: Array[UnitResource] = unit_editor.tree_panel.get_units()
 	var notified_sizes: Array[int] = []
 	unit_editor.tree_panel.units_changed.connect(func(): notified_sizes.append(installed.size()))
 	game_editor.ftm.resource_uploaded.emit(incoming)
@@ -1923,7 +1967,7 @@ func test_legacy_chess_with_duplicate_ids_survives_import_save_and_reopen() -> v
 	assert_eq(incoming.units.map(func(unit: UnitResource): return unit.id), original_ids)
 
 	game_editor.save_to_file()
-	var path := "user://legacy_chess_import_test.tres"
+	var path: String = "user://legacy_chess_import_test.tres"
 	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
 	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
 	assert_eq(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)), OK)

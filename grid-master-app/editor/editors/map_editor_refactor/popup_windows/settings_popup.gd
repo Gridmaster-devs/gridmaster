@@ -79,7 +79,7 @@ func get_settings_data() -> Dictionary[String, Variant]:
 				if not text.is_valid_int() or text.lstrip("+-0").length() > 10:
 					return {}
 				var dimension: int = int(text)
-				if dimension < 0 or dimension > 2147483647:
+				if dimension < 0 or dimension > MapLayer.MAX_DIMENSION:
 					return {}
 				out_dict[key] = dimension
 			elif value is float:
@@ -95,7 +95,7 @@ func on_save() -> void:
 	if settings.is_empty():
 		var dialog: AcceptDialog = AcceptDialog.new()
 		dialog.title = "Invalid map dimensions"
-		dialog.dialog_text = "Enter whole numbers from 0 to 2147483647 for width and height."
+		dialog.dialog_text = "Enter whole numbers from 0 to %d for width and height." % MapLayer.MAX_DIMENSION
 		dialog.confirmed.connect(dialog.queue_free)
 		dialog.canceled.connect(dialog.queue_free)
 		add_child(dialog)

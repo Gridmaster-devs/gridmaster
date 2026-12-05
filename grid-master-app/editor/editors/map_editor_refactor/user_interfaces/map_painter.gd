@@ -1,26 +1,21 @@
 class_name MapPainter
 extends Control
 
-@onready var _content_vbox: VBoxContainer = $HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox
-@onready var _background_grid: BackgroundTileMap = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport/BackgroundGrid
-@onready var _sub_viewport: SubViewport = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport
-@onready var _sub_view_container: SubViewportContainer = $HBoxContainer/SubViewControl/SubViewportContainer
-@onready var _camera: Camera2D = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport/Camera2D
-@onready var _erase_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/VBoxContainer/EraseButton
-@onready var _interact_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/VBoxContainer/InteractButton
-@onready var _tile_descriptor: TileDescriptor = $HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox/TileDescriptorContainer/TileDescriptor
-@onready var _settings_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/SSLVbox/SettingsButton
-@onready var _map_name_label: Label = $HBoxContainer/SubViewControl/MapName
-
 enum InputState {
 	INTERACT,
 	ERASE,
-	PAINT
+	PAINT,
 }
 
+const _PAINT_TILE_ATLAS_CORD: Vector2i = Vector2i(0, 0)
 
-##GENERAL DATA
 var layers: Array[MapLayer]
+var settings_tooltip_context: String = "map"
+## Whether Settings can change the grid dimensions.
+var can_edit_map_size: bool = true
+## Optional check before applying a size requested in Settings.
+var can_resize_from_settings: Callable
+
 var _map_name: String = "Unnamed map"
 
 ##PAINT LIBRARY DATA
@@ -41,19 +36,12 @@ var _paint_libraries: Dictionary[String, PaintLibrary]
 
 var _width: int
 var _height: int
-var settings_tooltip_context: String = "map"
-## Whether Settings can change the grid dimensions.
-var can_edit_map_size: bool = true
-## Optional check before applying a size requested in Settings.
-var can_resize_from_settings: Callable
 
 
 ##Variables used for painting 
 var _active_layer: int = 0
 #current input state, decides what clicking on tiles does
 var _input_state = InputState.INTERACT
-#tilemap layer painting stuff
-const _PAINT_TILE_ATLAS_CORD: Vector2i = Vector2i(0,0)
 #refers to the id of the source texture being used to paint the tiles
 var _paint_tex: Texture2D = null
 #same as above, but for background grid tileatlast sources
@@ -68,6 +56,18 @@ var _dragging = false
 #when drag painting, tracks the previously painted tile, 
 #so the same tile wont be painted twice in a row
 var _dragging_previous: Vector2i = Vector2i(-1, -1)
+
+@onready var _content_vbox: VBoxContainer = $HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox
+@onready var _background_grid: BackgroundTileMap = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport/BackgroundGrid
+@onready var _sub_viewport: SubViewport = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport
+@onready var _sub_view_container: SubViewportContainer = $HBoxContainer/SubViewControl/SubViewportContainer
+@onready var _camera: Camera2D = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport/Camera2D
+@onready var _erase_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/VBoxContainer/EraseButton
+@onready var _interact_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/VBoxContainer/InteractButton
+@onready var _tile_descriptor: TileDescriptor = $HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox/TileDescriptorContainer/TileDescriptor
+@onready var _settings_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/SSLVbox/SettingsButton
+@onready var _map_name_label: Label = $HBoxContainer/SubViewControl/MapName
+
 
 ##Ready function and UI signal connections
 # Called when the node enters the scene tree for the first time.
@@ -315,12 +315,13 @@ func get_layer(layer_id: int) -> Array2D:
 #The resource has to be exported from the same type of MapPainter
 func import(path: String) -> void:
 	var res: MapPainterRes = ResourceLoader.load(path) as MapPainterRes
-	import_from_resource(res)
+	if can_import_resource(res):
+		import_from_resource(res)
 
 
 ## Checks the layers and libraries the painter will read when it imports this resource.
 func can_import_resource(res: MapPainterRes) -> bool:
-	if res == null:
+	if res == null or not MapLayer.has_valid_dimensions(res.get_width(), res.get_height()):
 		return false
 	var attribute_grids: Array[Array2D] = res.get_attribute_grids()
 	if attribute_grids.size() < layers.size():
@@ -328,9 +329,10 @@ func can_import_resource(res: MapPainterRes) -> bool:
 	for layer_id: int in range(layers.size()):
 		var grid: Array2D = attribute_grids[layer_id]
 		if (
-			not layers[layer_id].can_load_grid(grid)
+			grid == null
 			or grid.width != res.get_width()
 			or grid.height != res.get_height()
+			or not layers[layer_id].can_load_grid(grid)
 		):
 			return false
 
@@ -348,7 +350,7 @@ func can_import_resource(res: MapPainterRes) -> bool:
 	return true
 
 
-## Loads editable copies of the saved grids and library entries while sharing asset resources.
+## Loads editable copies of validated grids and library entries while sharing asset resources.
 func import_from_resource(res: MapPainterRes) -> void:
 	_width = res.get_width()
 	_height = res.get_height()
@@ -422,8 +424,7 @@ func update_settings(settings: Dictionary[String, Variant]) -> void:
 	if can_edit_map_size:
 		var width: int = settings.get("width", _width)
 		var height: int = settings.get("height", _height)
-		new_size = Vector2i(width, height)
-		if width < 0 or height < 0 or width != new_size.x or height != new_size.y:
+		if not MapLayer.has_valid_dimensions(width, height):
 			var dialog: AcceptDialog = AcceptDialog.new()
 			dialog.title = "Invalid map dimensions"
 			dialog.dialog_text = "Width and height must be zero or greater and fit in a 32-bit integer."
@@ -432,6 +433,7 @@ func update_settings(settings: Dictionary[String, Variant]) -> void:
 			add_child(dialog)
 			dialog.popup_centered()
 			return
+		new_size = Vector2i(width, height)
 	if new_size != current_size:
 		if can_resize_from_settings.is_valid() and not can_resize_from_settings.call(new_size):
 			return
@@ -451,7 +453,7 @@ func _highlight_with_attributes(addable: Dictionary[String, Variant],
 								overwrite: Dictionary[String, Variant], layer_id: int) -> void: 
 	if (layer_id >= layers.size()): 
 		print("trying to highlight with nonexistent layer " + str(layer_id))
-	var attribute_grid = layers[layer_id].get_attribute_grid()
+	var attribute_grid: Array2D = layers[layer_id].get_attribute_grid()
 	for x in attribute_grid.width:
 		for y in attribute_grid.height: 
 			if (_has_all_keys_and_values(overwrite, attribute_grid.getItem(x, y)) and 
