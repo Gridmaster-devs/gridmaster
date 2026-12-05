@@ -1534,6 +1534,59 @@ func test_cancel_desktop_game_import_preserves_current_game() -> void:
 	))
 
 
+## Invalid dimension text must leave the entire map intact and allow a corrected save.
+func test_map_settings_reject_invalid_dimension_text(
+	dimensions: Array = use_parameters([
+		["letters", "3"],
+		["3", ""],
+		["   ", "3"],
+		["3", "2.5"],
+		["2x", "3"],
+		["2147483648", "3"],
+		["18446744073709551616", "3"],
+	]),
+) -> void:
+	var map_editor: MapEditor = editor.map_editor
+	var painter: MapPainter = map_editor._strategic_painter
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	painter.update_settings({"width": 4, "height": 4})
+	var original_grid: Array2D = painter.get_layer(0)
+	var original_size: Vector2i = Vector2i(original_grid.width, original_grid.height)
+	var original_name: String = painter.export_as_resource().get_map_name()
+	original_grid.setItem(3, 3, {MapAttributes.STRATEGIC_TILE_ID: "Painted tile"})
+	var original_cells: Array[Variant] = original_grid.internal_array.duplicate(true)
+
+	painter._settings_button.pressed.emit()
+	var settings: SettingsPopup = Global.popup_manager._popups["settings_popup"]
+	var width_input: LineEdit = settings._tiledata_ui_map["width"]
+	var height_input: LineEdit = settings._tiledata_ui_map["height"]
+	width_input.text = dimensions[0]
+	height_input.text = dimensions[1]
+	settings._tiledata_ui_map["map_name"].text = "Renamed map"
+	watch_signals(settings)
+	settings._save_button.pressed.emit()
+
+	var grid: Array2D = painter.get_layer(0)
+	assert_eq(Vector2i(grid.width, grid.height), original_size)
+	assert_eq(grid.internal_array, original_cells, "Invalid dimension text must preserve map cells")
+	assert_eq(painter.export_as_resource().get_map_name(), original_name)
+	assert_signal_not_emitted(settings, "saved")
+	var dialog: AcceptDialog = _assert_import_dialog(settings, "Invalid map dimensions", "whole numbers")
+	if dialog == null:
+		return
+	_activate_picker_button(dialog, dialog.get_ok_button())
+	await wait_process_frames(1)
+
+	width_input.text = " 3 "
+	height_input.text = "0"
+	settings._save_button.pressed.emit()
+	assert_signal_emit_count(settings, "saved", 1)
+	grid = painter.get_layer(0)
+	assert_eq(Vector2i(grid.width, grid.height), Vector2i(3, 0))
+	assert_eq(painter.export_as_resource().get_map_name(), "Renamed map")
+	await wait_process_frames(1)
+
+
 func test_map_settings_reject_negative_dimensions(
 	dimensions: Array = use_parameters([["-1", "0"], ["0", "-1"], ["-4294967296", "0"]]),
 ) -> void:
@@ -1551,7 +1604,7 @@ func test_map_settings_reject_negative_dimensions(
 
 	assert_same(painter.get_layer(0), original_grid)
 	assert_eq(painter.export_as_resource().get_map_name(), "Unnamed map")
-	_assert_import_dialog(painter, "Invalid map dimensions", "zero or greater")
+	_assert_import_dialog(settings, "Invalid map dimensions", "whole numbers")
 	await wait_process_frames(1)
 
 
