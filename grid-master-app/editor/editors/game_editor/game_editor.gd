@@ -383,7 +383,7 @@ func _on_game_resource_uploaded(resource: Resource) -> void:
 	load_from_resource(resource)
 
 
-## Validates the required layers and units before replacing the current game.
+## Validates layers, units, teams, and players before replacing the current game.
 func load_from_resource(resource: GameDefinitionResource) -> void:
 	var map: MapResource = resource.loadMap() if resource != null else null
 	var prepared_map: MapEditor.PreparedMap = editor_main.prepare_map(map)
@@ -404,6 +404,15 @@ func load_from_resource(resource: GameDefinitionResource) -> void:
 		_show_import_error("Invalid placement layer", "The game contains unit placements outside the strategic map.")
 		return
 
+	var team_uis: Array[TeamUiRes] = resource.load_team_uis()
+	var player_uis: Array[PlayerUiRes] = resource.load_player_uis()
+	if null in team_uis:
+		_show_import_error("Invalid game file", "The game contains a missing team entry.")
+		return
+	if null in player_uis:
+		_show_import_error("Invalid game file", "The game contains a missing player entry.")
+		return
+
 	var incoming_units: Array[UnitResource] = resource.load_units()
 	var planned_ids: Dictionary[UnitResource, int] = editor_main.prepare_units(incoming_units)
 	if planned_ids.is_empty() and not incoming_units.is_empty():
@@ -422,9 +431,9 @@ func load_from_resource(resource: GameDefinitionResource) -> void:
 	_game_rules.import(resource.load_rules())
 	_clear_players()
 	_clear_teams()
-	for team_ui_res: TeamUiRes in resource.load_team_uis():
+	for team_ui_res: TeamUiRes in team_uis:
 		_add_new_team().import(team_ui_res)
-	for player_ui_res: PlayerUiRes in resource.load_player_uis():
+	for player_ui_res: PlayerUiRes in player_uis:
 		_add_new_player().import(player_ui_res)
 	_reload()
 

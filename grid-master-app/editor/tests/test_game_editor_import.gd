@@ -1356,6 +1356,21 @@ func test_desktop_game_import_rejects_standalone_unit_file() -> void:
 	)
 
 
+## Rejects a missing team or player entry after valid entries in a game file.
+func test_desktop_game_import_rejects_null_team_or_player(
+	entry: String = use_parameters(["team", "player"]),
+) -> void:
+	var incoming: GameDefinitionResource = ChessGame.duplicate_deep()
+	if entry == "team":
+		incoming.team_uis.append(null)
+	else:
+		incoming.player_uis.append(null)
+
+	await _assert_game_import_preserves_state(
+		incoming, game_editor, "Invalid game file", "missing %s entry" % entry, null, true
+	)
+
+
 func test_placement_settings_keep_strategic_size_on_save_reopen() -> void:
 	game_editor.load_from_resource(ProductionGame.duplicate_deep())
 	var painter: MapPainter = game_editor._unit_painter
