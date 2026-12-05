@@ -364,6 +364,10 @@ func import_from_resource(res: MapPainterRes) -> void:
 	
 	##libs and background
 	_lib_items_data = res.get_lib_items().duplicate(true)
+	_highlight = false # The background grid is rebuilt below.
+	set_to_default_state()
+	for library: PaintLibrary in _paint_libraries.values():
+		library.clear_selection()
 	_update_libraries()
 	
 	_background_grid.regenerate(_width, _height)
@@ -391,9 +395,16 @@ func export_as_resource() -> MapPainterRes:
 	res.init(_width, _height, attribute_grids, _lib_items_data, _map_name)
 	return res
 
-##DYNAMIC flow functions
-func set_to_default_state() -> void: 
+
+## Returns to interaction mode and discards the current brush and drag.
+func set_to_default_state() -> void:
 	_change_state(InputState.INTERACT)
+	_paint_tex = null
+	_overwrite_attribute_list = {}
+	_addable_attribute_list = {}
+	_dragging = false
+	_dragging_previous = Vector2i(-1, -1)
+
 
 #simple function to change current input state
 func _change_state(new_state: InputState) -> void:

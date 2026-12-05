@@ -695,6 +695,12 @@ func test_reopening_saved_tactical_map_discards_unsaved_tile_and_library_edits()
 	assert_eq(saved_cell.get("name"), "Saved tile")
 	assert_eq(saved_items.size(), 1)
 
+	var library: PaintLibrary = painter._paint_libraries[library_name]
+	var old_item: LibraryItem = library._items[0]
+	old_item.get_button().pressed.emit()
+	painter._dragging = true
+	painter._dragging_previous = Vector2i.ZERO
+
 	painter.layers[0].overwrite_tile_attribute(Vector2i.ZERO, "movement", 9)
 	painter.layers[0].erase_tile(Vector2i.ZERO)
 	painter.export_as_resource().get_lib_items()[library_name][0]["movement"] = 9
@@ -709,6 +715,33 @@ func test_reopening_saved_tactical_map_discards_unsaved_tile_and_library_edits()
 	assert_eq(reopened_cell, saved_cell)
 	assert_eq(reopened_items, saved_items)
 	assert_same(reopened_cell.get(MapAttributes.TACTICAL_TEXTURE_ID), ResourceIcon)
+	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
+	assert_null(painter._paint_tex)
+	assert_true(painter._overwrite_attribute_list.is_empty())
+	assert_false(painter._highlight)
+	assert_false(painter._dragging)
+	assert_eq(painter._dragging_previous, Vector2i(-1, -1))
+	library._remove_item()
+	assert_eq(reopened_items, saved_items, "Remove must wait for a selection in the reopened map.")
+
+
+func test_replacement_map_import_rebuilds_highlighted_grid_once() -> void:
+	var map_editor: MapEditor = editor.map_editor
+	map_editor.load_map_from_resource(_map_with_tactical_tile())
+	var painter: MapPainter = map_editor._tactical_painter
+	var previous_layer: Array2D = painter.get_layer(0)
+	var library: PaintLibrary = painter._paint_libraries[MapAttributes.TACTICAL_TILE_LIB_NAME]
+	var background_grid := CountingBackgroundGrid.new()
+	background_grid.tile_set = painter._background_grid.tile_set
+	add_child_autofree(background_grid)
+	painter._background_grid = background_grid
+	library._items[0].get_button().pressed.emit()
+	assert_true(painter._highlight, "The active brush must highlight the grid before import.")
+
+	map_editor.load_map_from_resource(_map_with_tactical_tile())
+
+	assert_ne(painter.get_layer(0), previous_layer, "The replacement tactical map must load.")
+	assert_eq(background_grid.regenerate_calls, 1)
 
 
 func test_import_without_tactical_maps_clears_previous_tactical_library() -> void:
@@ -721,6 +754,7 @@ func test_import_without_tactical_maps_clears_previous_tactical_library() -> voi
 	assert_eq(library._items.size(), 1)
 	var old_item: LibraryItem = library._items[0]
 	old_item.get_button().pressed.emit()
+	painter._dragging = true
 	var previous_items: Array = painter.export_as_resource().get_lib_items()[library_name]
 	var replacement_tile: Dictionary[String, Variant] = previous_items[0].duplicate()
 
@@ -733,6 +767,8 @@ func test_import_without_tactical_maps_clears_previous_tactical_library() -> voi
 	assert_eq(painter.export_as_resource().get_lib_items()[library_name], [])
 	assert_true(library._items.is_empty())
 	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
+	assert_null(painter._paint_tex)
+	assert_false(painter._dragging)
 
 	painter.add_new_lib_item(replacement_tile, library_name)
 	library._remove_button.pressed.emit()
@@ -799,6 +835,7 @@ func _assert_standalone_map_picker_recovers(corrupt_file: bool) -> void:
 	painter._paint_tile(Vector2i.ZERO)
 	var pending_cell: Dictionary = layer.getItem(0, 0).duplicate()
 	var brush: Texture2D = painter._paint_tex
+	var selection: Dictionary = library._cur_item_data
 
 	var directory: DirAccess = DirAccess.create_temp("gridmaster_map_reopen", false)
 	assert_not_null(directory)
@@ -832,6 +869,8 @@ func _assert_standalone_map_picker_recovers(corrupt_file: bool) -> void:
 	assert_eq(painter._map_name, "Unsaved map name")
 	assert_same(painter._paint_tex, brush)
 	assert_eq(painter._input_state, MapPainter.InputState.PAINT)
+	assert_true(painter._highlight)
+	assert_true(is_same(library._cur_item_data, selection))
 	if dialog != null:
 		_activate_picker_button(dialog, dialog.get_ok_button())
 		await wait_process_frames(1)
@@ -850,6 +889,9 @@ func _assert_standalone_map_picker_recovers(corrupt_file: bool) -> void:
 	await _open_picker_file(map_editor._ftm, valid_path)
 	assert_ne(map_editor.get_map_layer(), layer)
 	assert_eq(painter._map_name, ChessGame.map.get_strategic_map().get_map_name())
+	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
+	assert_null(painter._paint_tex)
+	assert_true(library._cur_item_data.is_empty())
 
 
 func test_malformed_later_tactical_map_preserves_current_game(
@@ -2049,3 +2091,14 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	assert_eq(saved_move_cost.amount, 2)
 	assert_eq(saved_move_cost.mode, MoveCost.Mode.REQUIRE)
 	await wait_process_frames(1)
+
+
+## Counts rebuilds while keeping the background grid's normal behavior.
+class CountingBackgroundGrid extends BackgroundTileMap:
+	## Number of calls to [method regenerate].
+	var regenerate_calls: int = 0
+
+
+	func regenerate(width: int, height: int) -> void:
+		regenerate_calls += 1
+		super.regenerate(width, height)
