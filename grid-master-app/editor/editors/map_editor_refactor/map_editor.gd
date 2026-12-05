@@ -8,6 +8,10 @@ enum MapMode {
 }
 
 
+## Checks whether the game editor's placements fit a proposed strategic map size.
+var strategic_size_allowed: Callable
+
+
 @onready var _main_container: VBoxContainer = $MainContainer
 @onready var _map_mode_button: Button = $MainContainer/TopBar/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/MapMode
 @onready var _save_button: Button = $MainContainer/TopBar/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/Save
@@ -19,6 +23,7 @@ var _tactical_painter: MapPainter
 var _strategic_painter: MapPainter
 var _map_mode: MapMode
 var _tactical_maps: Dictionary[String, MapPainterRes]
+var _imported_tactical_map_name: Variant = null # Null when the painter has no imported map open.
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
@@ -27,12 +32,14 @@ func _ready() -> void:
 	TooltipHelper.apply(_map_mode_button, "map", "map_mode")
 	_tactical_painter = create_tactical_painter()
 	_strategic_painter = create_strategic_painter()
+	_strategic_painter.can_resize_from_settings = _can_resize_strategic_map
 	_tactical_painter.visible = false
 	_map_mode = MapMode.STRATEGIC
 	_map_mode_button.pressed.connect(_change_map_mode)
 	_save_button.pressed.connect(_open_save_popup)
 	_load_button.pressed.connect(_load_map)
 	_ftm.resource_uploaded.connect(load_map_from_resource)
+	_ftm.resource_load_failed.connect(_on_map_resource_load_failed)
 
 func _init() -> void: 
 	pass
@@ -109,51 +116,161 @@ func _on_strategic_map_saved(map_name: String) -> void:
 	
 func _on_tactical_map_saved(map_name: String) -> void:
 	_tactical_maps[map_name] = _tactical_painter.export_as_resource()
-	var thumbnail = _tactical_painter.get_map_as_thumbnail()
+	_imported_tactical_map_name = null
+	var preview: Dictionary[String, Variant] = _make_tactical_map_preview(map_name)
 	_tactical_painter.reset(10, 10)
-	var data: Dictionary[String, Variant] = {
-			MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID: String(), 
-			MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID: Texture2D.new()}
-	data[MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID] = thumbnail
-	data[MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID] = map_name
-	_strategic_painter.add_new_lib_item(data, MapAttributes.STRATEGIC_TACTICAL_LIB_NAME)
+	_strategic_painter.add_new_lib_item(preview, MapAttributes.STRATEGIC_TACTICAL_LIB_NAME)
 	_change_map_mode()
 
 
+func _make_tactical_map_preview(map_name: String) -> Dictionary[String, Variant]:
+	return {
+		MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID: map_name,
+		MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID: _tactical_painter.get_map_as_thumbnail(),
+	}
+
+
 #saves the map by calling fmt
-func _save_map(map_name: String):
+func _save_map(map_name: String) -> void:
 	if map_name == "":
 		map_name = "game_map"
 	_strategic_painter.set_map_name(map_name)
-	var res: MapResource = MapResource.new()
-	res.init(_strategic_painter.export_as_resource(), _tactical_maps)
+	var res: MapResource = get_map_as_resource(true)
 	_ftm.download_data(res, map_name + ".tres", "*.tres", true)
 
 #loads the map by calling fmt
 func _load_map() -> void:
 	_ftm.upload_data("*.tres", true)
 
-#function that is conected to "resource uploaded" signal in fmt
-func load_map_from_resource(res : MapResource) -> void:
-	if res is not MapResource:
-		print("Resource was not a map resource on load")
+
+func _on_map_resource_load_failed() -> void:
+	_show_map_error("Invalid map file", "The selected file could not be read as a Gridmaster map.")
+
+
+## Prepares and installs a standalone map received from the file transfer manager.
+func load_map_from_resource(resource: Resource) -> void:
+	if resource is not MapResource:
+		_show_map_error("Invalid map file", "Select a Gridmaster map.")
 		return
-	_tactical_maps = res.get_tactical_maps()
-	_strategic_painter.import_from_resource(res.get_strategic_map())
-	if !_tactical_maps.is_empty():
-		var first_key = _tactical_maps.keys()[0]
-		_tactical_painter.import_from_resource(_tactical_maps[first_key])
+	var prepared_map: PreparedMap = prepare_map(resource)
+	if prepared_map == null:
+		_show_map_error("Invalid map file", "The file contains missing or invalid map data.")
+		return
+	var strategic_map: MapPainterRes = prepared_map.strategic_map
+	if _can_resize_strategic_map(Vector2i(strategic_map.get_width(), strategic_map.get_height())):
+		install_map(prepared_map)
+
+
+func _can_resize_strategic_map(size: Vector2i) -> bool:
+	if not strategic_size_allowed.is_valid() or strategic_size_allowed.call(size):
+		return true
+	_show_map_error("Placements outside map", "Remove the affected unit placements before making the strategic map smaller.")
+	return false
+
+
+func _show_map_error(title: String, message: String) -> void:
+	var dialog: AcceptDialog = AcceptDialog.new()
+	dialog.title = title
+	dialog.dialog_text = message
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered()
+
+
+## Validates the strategic map and every retained tactical map before choosing which map to open.
+func prepare_map(resource: MapResource) -> PreparedMap:
+	if resource == null:
+		return null
+	var strategic_map: MapPainterRes = resource.get_strategic_map(false)
+	if not _strategic_painter.can_import_resource(strategic_map):
+		return null
+
+	var tactical_maps: Dictionary[String, MapPainterRes] = resource.get_tactical_maps()
+	for tactical_map: MapPainterRes in tactical_maps.values():
+		if not _tactical_painter.can_import_resource(tactical_map):
+			return null
+
+	var prepared_map: PreparedMap = PreparedMap.new()
+	prepared_map.strategic_map = resource.get_strategic_map()
+	prepared_map.tactical_maps = tactical_maps
+	return prepared_map
+
+
+## Installs the strategic map and initial tactical map from [method prepare_map].
+func install_map(prepared_map: PreparedMap) -> void:
+	_tactical_maps = prepared_map.tactical_maps
+	_imported_tactical_map_name = null
+	_strategic_painter.import_from_resource(prepared_map.strategic_map)
+	if not _tactical_maps.is_empty():
+		_imported_tactical_map_name = _tactical_maps.keys()[0]
+		_tactical_painter.import_from_resource(_tactical_maps[_imported_tactical_map_name])
 	else:
 		_tactical_painter.reset(10, 10)
+		_tactical_painter.reset_library(MapAttributes.TACTICAL_TILE_LIB_NAME)
+		_tactical_painter.set_to_default_state()
 
-#returns the map as a resource while preserving data
-func get_map_as_resource() -> MapResource: 
+
+## Exports the map, optionally including the open tactical map's edits.
+func get_map_as_resource(include_tactical_edits: bool = false) -> MapResource:
+	var strategic_map: MapPainterRes = _strategic_painter.export_as_resource()
+	var tactical_maps: Dictionary[String, MapPainterRes] = _tactical_maps
+	if include_tactical_edits and _imported_tactical_map_name != null:
+		var draft: MapPainterRes = _tactical_painter.export_as_resource()
+		var original: MapPainterRes = _tactical_maps[_imported_tactical_map_name]
+		tactical_maps = _tactical_maps.duplicate()
+		tactical_maps[_imported_tactical_map_name] = draft.duplicate_deep()
+		strategic_map = strategic_map.duplicate_deep()
+		var visual_changed: bool = _tactical_preview_changed(
+			original.get_attribute_grids()[0], draft.get_attribute_grids()[0]
+		)
+		_refresh_tactical_map_preview(strategic_map, _imported_tactical_map_name, visual_changed)
 	var res: MapResource = MapResource.new()
-	res.init(_strategic_painter.export_as_resource(), _tactical_maps)
+	res.init(strategic_map, tactical_maps)
 	return res
+
+
+func _tactical_preview_changed(original: Array2D, draft: Array2D) -> bool:
+	if original.width != draft.width or original.height != draft.height:
+		return true
+	var texture_key: String = MapAttributes.TACTICAL_TEXTURE_ID
+	for index: int in range(draft.internal_array.size()):
+		var original_cell: Dictionary = original.internal_array[index]
+		var draft_cell: Dictionary = draft.internal_array[index]
+		if original_cell.get(texture_key) != draft_cell.get(texture_key):
+			return true
+	return false
+
+
+func _refresh_tactical_map_preview(
+	strategic_map: MapPainterRes, map_name: String, refresh_existing: bool
+) -> void:
+	var preview: Dictionary[String, Variant] = {}
+	var texture_key: String = MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID
+	var library_items: Array = strategic_map.get_lib_items()[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME]
+	var cells: Array = strategic_map.get_attribute_grids()[0].internal_array
+	for entries: Array in [library_items, cells]:
+		for entry: Dictionary in entries:
+			if (
+				entry.get(MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID) != map_name
+				or (not refresh_existing and entry.get(texture_key) != null)
+			):
+				continue
+			if preview.is_empty():
+				preview = _make_tactical_map_preview(map_name)
+				if preview[texture_key] == null:
+					return
+			entry[texture_key] = preview[texture_key]
+
 
 func get_map_layer() -> Array2D: 
 	return _strategic_painter.get_layer(0)
 
 
-###
+class PreparedMap extends RefCounted:
+	## Painter resources accepted during map preparation.
+
+	## Strategic map opened by the strategic painter.
+	var strategic_map: MapPainterRes
+	## Tactical maps retained by the map editor.
+	var tactical_maps: Dictionary[String, MapPainterRes]

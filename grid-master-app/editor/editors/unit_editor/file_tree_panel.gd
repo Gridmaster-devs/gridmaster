@@ -51,7 +51,7 @@ func add_unit() -> void:
 	units_changed.emit()
 
 
-## Imports a standalone unit. A unit that needs a fresh ID is installed as a copy.
+## Imports a standalone unit into an editor-owned copy while sharing external assets.
 ## Uses the editor's pending production list for the selected installed unit.
 ## Returns true if the unit was appended.
 func add_unit_from_resource(
@@ -70,10 +70,14 @@ func add_unit_from_resource(
 	if planned_ids.is_empty():
 		return false
 
-	var installed_unit: UnitResource = incoming_unit
+	var installed_unit: UnitResource = incoming_unit.duplicate_deep()
+	# The unit copy shares external resources. Action data belongs to the installed unit.
+	for index: int in range(installed_unit.actions.size()):
+		var action: Action = installed_unit.actions[index]
+		if action != null and not action.is_built_in():
+			installed_unit.actions[index] = action.duplicate_deep()
 	var planned_id: int = planned_ids[incoming_unit]
 	if incoming_unit.get_attribute_value("id") == null or incoming_unit.id != planned_id:
-		installed_unit = incoming_unit.duplicate_deep()
 		installed_unit.set_attribute("id", planned_id)
 	unit_resources.append(installed_unit)
 	add_to_tree(installed_unit)

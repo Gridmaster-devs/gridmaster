@@ -101,9 +101,7 @@ const TEXT := {
     "remove_library_tile": "Remove the selected Tactical Library entry and clear its associations from the strategic map."
   },
   "game_painter": {
-    "settings": "Change the placement canvas size and title.",
-    "width": "How many columns the placement canvas has.",
-    "height": "How many rows the placement canvas has.",
+    "settings": "Change the placement canvas title. Its dimensions follow the strategic map.",
     "map_name": "The title shown above the placement canvas.",
     "settings_save": "Apply these placement canvas settings.",
     "remove_library_tile": "Remove this unit type's placements for this player and its entry from this library."

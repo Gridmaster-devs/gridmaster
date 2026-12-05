@@ -18,6 +18,8 @@ extends Node
 signal file_uploaded(file_data : PackedByteArray) ## Emitted when a non-resource is uploaded by the user
 signal resource_uploaded(resource : Resource) ## Emitted when a resource is uploaded by the user
 signal file_upload_cancelled() ## Emitted when a file-upload is cancelled
+## Emitted when a selected resource file cannot be loaded.
+signal resource_load_failed()
 
 var process_ongoing : bool = false ## Whether we have a file dialog open right now
 var current_dialog : FileDialog ## Reference to the current file dialog if there is one so it can be freed
@@ -69,8 +71,12 @@ func download_data(input_data : Variant, default_filename : String, filetypes : 
 
 ## Gives the user an upload window to upload a file.
 ##
-## You MUST connect to the file_uploaded signal before you call this function.
-func upload_data(filetypes : String, resource : bool) -> void:
+## Connect to the appropriate upload signal before calling. The cache mode applies to resources.
+func upload_data(
+	filetypes: String,
+	resource: bool,
+	cache_mode: ResourceLoader.CacheMode = ResourceLoader.CACHE_MODE_REUSE,
+) -> void:
 
 	# if we have another upload / download already going
 	if (process_ongoing == true): return
@@ -84,7 +90,7 @@ func upload_data(filetypes : String, resource : bool) -> void:
 		current_faw = file_access_web # Saving it because we can't free it until the upload is done
 		
 		# Connecting signals
-		current_faw.loaded.connect(_finish_web_upload)
+		current_faw.loaded.connect(_finish_web_upload.bind(cache_mode))
 		current_faw.upload_cancelled.connect(_web_upload_cancelled)
 		current_faw.error.connect(_web_upload_cancelled)
 		
@@ -104,7 +110,7 @@ func upload_data(filetypes : String, resource : bool) -> void:
 		dialog.add_filter(filetypes) # Filter which filetypes can be uploaded
 		
 		# FileDialog emits file_selected before hiding. Upload handlers may open another exclusive window.
-		dialog.file_selected.connect(_finish_local_upload, CONNECT_DEFERRED)
+		dialog.file_selected.connect(_finish_local_upload.bind(cache_mode), CONNECT_DEFERRED)
 		dialog.close_requested.connect(_local_upload_cancelled) # If the user closes the dialog window
 		dialog.get_cancel_button().pressed.connect(_local_upload_cancelled) # If the user presses "cancel"
 		current_dialog = dialog
@@ -127,7 +133,12 @@ func _finish_local_download(path : String) -> void:
 ## Finishes a web upload.
 ##
 ## Called by the File Access Web object if a file is successfully uploaded.
-func _finish_web_upload(_file_name : String, _file_type : String, file_data : String) -> void:
+func _finish_web_upload(
+	_file_name: String,
+	_file_type: String,
+	file_data: String,
+	cache_mode: ResourceLoader.CacheMode,
+) -> void:
 	if (is_type_resource == true):
 		
 		var dir := DirAccess.create_temp("temp", false)
@@ -137,8 +148,7 @@ func _finish_web_upload(_file_name : String, _file_type : String, file_data : St
 		file.store_buffer(Marshalls.base64_to_raw(file_data))
 		file.close()
 		
-		var resource = ResourceLoader.load(path)
-		resource_uploaded.emit(resource)
+		_load_uploaded_resource(path, cache_mode)
 	else:
 		file_uploaded.emit(var_to_bytes(file_data))
 	
@@ -157,13 +167,9 @@ func _web_upload_cancelled() -> void:
 ## Finishes a local upload.
 ##
 ## Called by the dialog window if the user selects a file.
-func _finish_local_upload(path : String) -> void:
+func _finish_local_upload(path: String, cache_mode: ResourceLoader.CacheMode) -> void:
 	if (is_type_resource == true):
-		var data = ResourceLoader.load(path)
-		if (data == null):
-			file_upload_cancelled.emit()
-		else:
-			resource_uploaded.emit(data)
+		_load_uploaded_resource(path, cache_mode)
 
 	else:
 		var data = FileAccess.get_file_as_bytes(path)
@@ -173,6 +179,14 @@ func _finish_local_upload(path : String) -> void:
 			file_uploaded.emit(data)
 	
 	_process_done()
+
+
+func _load_uploaded_resource(path: String, cache_mode: ResourceLoader.CacheMode) -> void:
+	var resource: Resource = ResourceLoader.load(path, "", cache_mode)
+	if resource == null:
+		resource_load_failed.emit()
+	else:
+		resource_uploaded.emit(resource)
 
 
 ## Called when a local upload is cancelled.

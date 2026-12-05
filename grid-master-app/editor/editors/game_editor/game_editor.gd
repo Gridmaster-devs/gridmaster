@@ -50,7 +50,8 @@ func _ready() -> void:
 		"game",
 		"unit_placement"
 	)
-	ftm.resource_uploaded.connect(load_from_resource)
+	ftm.resource_uploaded.connect(_on_game_resource_uploaded)
+	ftm.resource_load_failed.connect(_on_game_resource_uploaded.bind(null))
 	save_game_button.button_up.connect(save_to_file)
 	load_game_button.button_up.connect(load_from_file)
 	visibility_changed.connect(_on_visibibility_changed)
@@ -78,7 +79,7 @@ func _reload() -> void:
 	#reload the unit libs in map painter
 	_sync_player_libraries()
 	#reload the map in map painter
-	_sync_map()
+	_sync_map(editor_main.getMap().get_strategic_map())
 	
 
 func _sync_ui() -> void: 
@@ -110,12 +111,35 @@ func _get_team_unit_names(team_name: String) -> Array:
 				break
 	return _order_unit_names(team_units)
 
-#update map based on map editor
-func _sync_map() -> void:
-	var attribute_grid = editor_main.getMap().get_strategic_map().get_attribute_grids()[0]
+# Align both painter layers to the strategic map without discarding placement cells.
+func _sync_map(strategic_map: MapPainterRes) -> bool:
+	var attribute_grid: Array2D = strategic_map.get_attribute_grids()[0]
+	if not placements_fit_map(Vector2i(attribute_grid.width, attribute_grid.height)):
+		_show_import_error("Placements outside map", "The strategic map is too small for the current unit placements.")
+		return false
 	_unit_painter.reload_layer(attribute_grid, _base_layer_id)
 	_unit_painter.resize(attribute_grid.width, attribute_grid.height)
-	_unit_painter.set_map_name(editor_main.getMap().get_strategic_map().get_map_name())
+	_unit_painter.set_map_name(strategic_map.get_map_name())
+	return true
+
+
+## Checks whether the current placements can be retained at the given strategic map size.
+func placements_fit_map(size: Vector2i) -> bool:
+	return _placements_fit(_unit_painter.get_layer(_unit_layer_id), size)
+
+
+# A placement cell can contain data even when it lacks a unit texture.
+func _placements_fit(layer: Array2D, size: Vector2i) -> bool:
+	if layer.internal_array.is_empty() or (layer.width <= size.x and layer.height <= size.y):
+		return true
+	for y: int in range(layer.height):
+		var first_outside_x: int = maxi(0, size.x) if y < size.y else 0
+		for x: int in range(first_outside_x, layer.width):
+			var cell: Dictionary = layer.getItem(x, y)
+			if not cell.is_empty():
+				return false
+	return true
+
 
 #sync libraries in map painter based on _teams
 func _sync_team_libraries() -> void: 
@@ -323,9 +347,16 @@ func _on_resources_changed(resources: Array[String]) -> void:
 
 ##IMPORT / EXPORT 
 # called by pressing the save button
-func save_to_file():
-	var units = editor_main.get_units()
-	var map = editor_main.getMap()
+func save_to_file() -> void:
+	var map: MapResource = editor_main.getMap(true)
+	var strategic_map: MapPainterRes = map.get_strategic_map()
+	var placements: Array2D = _unit_painter.get_layer(_unit_layer_id)
+	if (
+		(placements.width != strategic_map.get_width() or placements.height != strategic_map.get_height())
+		and not _sync_map(strategic_map)
+	):
+		return
+	var units: Array[UnitResource] = editor_main.get_units()
 	
 	var game_name = get_game_name()
 	if game_name == "": 
@@ -345,31 +376,71 @@ func save_to_file():
 func load_from_file() -> void:
 	ftm.upload_data("*.tres", true)
 
-func load_from_resource(resource : GameDefinitionResource) -> void:
+
+func _on_game_resource_uploaded(resource: Resource) -> void:
+	if resource is not GameDefinitionResource:
+		_show_import_error("Invalid game file", "Select a Gridmaster game definition.")
+		return
+	load_from_resource(resource)
+
+
+## Validates layers, units, teams, and players before replacing the current game.
+func load_from_resource(resource: GameDefinitionResource) -> void:
+	var map: MapResource = resource.loadMap() if resource != null else null
+	var prepared_map: MapEditor.PreparedMap = editor_main.prepare_map(map)
+	if prepared_map == null:
+		_show_import_error("Invalid game map", "The game requires a valid map with a strategic layer.")
+		return
+	if not _unit_painter.can_reload_layer(
+		resource.unit_layer,
+		_unit_layer_id,
+		MapAttributes.UNIT_UNIT_LIB_OVERWRITE,
+	):
+		_show_import_error("Invalid placement layer", "The game requires a valid unit placement layer.")
+		return
+
+	var strategic_map: MapPainterRes = prepared_map.strategic_map
+	var size: Vector2i = Vector2i(strategic_map.get_width(), strategic_map.get_height())
+	if not _placements_fit(resource.unit_layer, size):
+		_show_import_error("Invalid placement layer", "The game contains unit placements outside the strategic map.")
+		return
+
+	var team_uis: Array[TeamUiRes] = resource.load_team_uis()
+	var player_uis: Array[PlayerUiRes] = resource.load_player_uis()
+	if null in team_uis:
+		_show_import_error("Invalid game file", "The game contains a missing team entry.")
+		return
+	if null in player_uis:
+		_show_import_error("Invalid game file", "The game contains a missing player entry.")
+		return
+
 	var incoming_units: Array[UnitResource] = resource.load_units()
 	var planned_ids: Dictionary[UnitResource, int] = editor_main.prepare_units(incoming_units)
 	if planned_ids.is_empty() and not incoming_units.is_empty():
 		return
 
+	var placement_layer: Array2D = resource.load_unit_layer()
 	# Action panels need the incoming resource names when units are installed.
 	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons())
 	editor_main.install_units(planned_ids)
 
 	set_game_name(resource.game_name)
-	editor_main.setMap(resource.loadMap())
-	_unit_painter.reload_layer(resource.load_unit_layer(), _unit_layer_id)
+	editor_main.install_map(prepared_map)
+	_unit_painter.clear_libraries()
+	_set_default_state()
+	_unit_painter.reload_layer(placement_layer, _unit_layer_id)
 	_game_rules.import(resource.load_rules())
-	#teams
-	_clear_teams()
-	for team_ui_res in resource.load_team_uis():
-		_add_new_team().import(team_ui_res)
-	#players
 	_clear_players()
-	for player_ui_res in resource.load_player_uis():
+	_clear_teams()
+	for team_ui_res: TeamUiRes in team_uis:
+		_add_new_team().import(team_ui_res)
+	for player_ui_res: PlayerUiRes in player_uis:
 		_add_new_player().import(player_ui_res)
 	_reload()
 
+
 func _init_unit_painter() -> void: 
+	_unit_painter.can_edit_map_size = false
 	_unit_painter.init_painter(10, 10)
 	_base_layer_id = _unit_painter.add_layer(MapAttributes.STRATEGIC_TEXTURE_ID, MapAttributes.STRATEGIC_TILE_ID)
 	_unit_layer_id = _unit_painter.add_layer(MapAttributes.UNIT_TEXTURE_ID, MapAttributes.UNIT_TILE_ID)
@@ -382,7 +453,18 @@ func get_game_name() -> String:
 
 func set_game_name(name_p : String):
 	game_name_line.text = name_p
-	
+
+
+func _show_import_error(title: String, message: String) -> void:
+	var dialog: AcceptDialog = AcceptDialog.new()
+	dialog.title = title
+	dialog.dialog_text = message
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered()
+
+
 func _get_team_uis_res() -> Array[TeamUiRes]: 
 	var out: Array[TeamUiRes] = []
 	for team_ui in _team_uis: 

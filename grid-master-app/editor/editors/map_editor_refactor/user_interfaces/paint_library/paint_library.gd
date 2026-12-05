@@ -107,12 +107,77 @@ func _add_lib_item(datapoint: Dictionary[String, Variant]) -> void:
 		_items.append(new_item)
 		
 	
+## Checks the entries used to build the library and to paint with its items.
+func can_load_items(data: Array, tile_texture_id: Variant) -> bool:
+	var paints_texture: bool = _overwrite_data.has(tile_texture_id)
+	var allow_null_preview: bool = not paints_texture
+	for item: Variant in data:
+		# _add_lib_item expects a Dictionary[String, Variant].
+		if (
+			item is not Dictionary
+			or item.get_typed_key_builtin() != TYPE_STRING
+			or item.get_typed_value_builtin() != TYPE_NIL
+			or not MapLayer.matches_attribute_type(item.get(_item_id), "")
+			or not item.has(_preview_texture_id)
+		):
+			return false
+		if not _can_load_preview(item[_preview_texture_id], allow_null_preview):
+			return false
+		if (
+			not _has_valid_attributes(item, _addable_data, true, allow_null_preview)
+			or not _has_valid_attributes(item, _overwrite_data, true, allow_null_preview)
+		):
+			return false
+		if paints_texture and not MapLayer.can_render_texture(item[tile_texture_id]):
+			return false
+	return true
+
+
+## Checks configured overwrite values in a grid whose cells have already been validated as dictionaries.
+func can_load_cells(grid: Array2D, tile_texture_id: Variant) -> bool:
+	var allow_null_preview: bool = not _overwrite_data.has(tile_texture_id)
+	for cell: Dictionary in grid.internal_array:
+		if allow_null_preview and not _can_load_preview(cell.get(_preview_texture_id), true):
+			return false
+		if not _has_valid_attributes(cell, _overwrite_data, false, allow_null_preview):
+			return false
+	return true
+
+
+func _can_load_preview(texture: Variant, allow_null_preview: bool) -> bool:
+	return (allow_null_preview and texture == null) or MapLayer.is_scene_independent_texture(texture)
+
+
+func _has_valid_attributes(
+	data: Dictionary,
+	schema: Dictionary[String, Variant],
+	require_all: bool,
+	allow_null_preview: bool
+) -> bool:
+	for key: String in schema:
+		if not data.has(key):
+			if require_all:
+				return false
+			continue
+		var value: Variant = data[key]
+		if allow_null_preview and key == _preview_texture_id and value == null:
+			continue
+		if not MapLayer.matches_attribute_type(value, schema[key]):
+			return false
+	return true
+
+
 #completely recreates the lib items based on the array
 #data is an array of datapoints (Dictionary[String, Variant])
 func initialize_lib_items(data: Array[Variant]) -> void: 
 	_clear_items()
 	for datapoint in data: 
 		_add_lib_item(datapoint)
+
+
+## Clears the item that Remove would act on.
+func clear_selection() -> void:
+	_cur_item_data = {}
 
 
 #the callback function for each library button besides the "New button"

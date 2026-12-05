@@ -1,26 +1,21 @@
 class_name MapPainter
 extends Control
 
-@onready var _content_vbox: VBoxContainer = $HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox
-@onready var _background_grid: BackgroundTileMap = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport/BackgroundGrid
-@onready var _sub_viewport: SubViewport = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport
-@onready var _sub_view_container: SubViewportContainer = $HBoxContainer/SubViewControl/SubViewportContainer
-@onready var _camera: Camera2D = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport/Camera2D
-@onready var _erase_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/VBoxContainer/EraseButton
-@onready var _interact_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/VBoxContainer/InteractButton
-@onready var _tile_descriptor: TileDescriptor = $HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox/TileDescriptorContainer/TileDescriptor
-@onready var _settings_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/SSLVbox/SettingsButton
-@onready var _map_name_label: Label = $HBoxContainer/SubViewControl/MapName
-
 enum InputState {
 	INTERACT,
 	ERASE,
-	PAINT
+	PAINT,
 }
 
+const _PAINT_TILE_ATLAS_CORD: Vector2i = Vector2i(0, 0)
 
-##GENERAL DATA
 var layers: Array[MapLayer]
+var settings_tooltip_context: String = "map"
+## Whether Settings can change the grid dimensions.
+var can_edit_map_size: bool = true
+## Optional check before applying a size requested in Settings.
+var can_resize_from_settings: Callable
+
 var _map_name: String = "Unnamed map"
 
 ##PAINT LIBRARY DATA
@@ -41,15 +36,12 @@ var _paint_libraries: Dictionary[String, PaintLibrary]
 
 var _width: int
 var _height: int
-var settings_tooltip_context: String = "map"
 
 
 ##Variables used for painting 
 var _active_layer: int = 0
 #current input state, decides what clicking on tiles does
 var _input_state = InputState.INTERACT
-#tilemap layer painting stuff
-const _PAINT_TILE_ATLAS_CORD: Vector2i = Vector2i(0,0)
 #refers to the id of the source texture being used to paint the tiles
 var _paint_tex: Texture2D = null
 #same as above, but for background grid tileatlast sources
@@ -64,6 +56,18 @@ var _dragging = false
 #when drag painting, tracks the previously painted tile, 
 #so the same tile wont be painted twice in a row
 var _dragging_previous: Vector2i = Vector2i(-1, -1)
+
+@onready var _content_vbox: VBoxContainer = $HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox
+@onready var _background_grid: BackgroundTileMap = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport/BackgroundGrid
+@onready var _sub_viewport: SubViewport = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport
+@onready var _sub_view_container: SubViewportContainer = $HBoxContainer/SubViewControl/SubViewportContainer
+@onready var _camera: Camera2D = $HBoxContainer/SubViewControl/SubViewportContainer/SubViewport/Camera2D
+@onready var _erase_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/VBoxContainer/EraseButton
+@onready var _interact_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/VBoxContainer/InteractButton
+@onready var _tile_descriptor: TileDescriptor = $HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox/TileDescriptorContainer/TileDescriptor
+@onready var _settings_button: Button = $HBoxContainer/LeftPanel/TopVBox/ScrollContainer/ContentsVBox/SSLVbox/SettingsButton
+@onready var _map_name_label: Label = $HBoxContainer/SubViewControl/MapName
+
 
 ##Ready function and UI signal connections
 # Called when the node enters the scene tree for the first time.
@@ -208,6 +212,26 @@ func remove_library(lib_name: String) -> void:
 	_content_vbox.remove_child(_paint_libraries[lib_name])
 	_paint_libraries.erase(lib_name)
 
+
+## Discards the paint libraries without changing the existing cells.
+func clear_libraries() -> void:
+	for library: PaintLibrary in _paint_libraries.values():
+		_content_vbox.remove_child(library)
+		library.queue_free()
+	_paint_libraries.clear()
+	_lib_items_data.clear()
+
+
+## Empties the named library and clears its selection.
+func reset_library(lib_name: String) -> void:
+	var library: PaintLibrary = _paint_libraries.get(lib_name)
+	if library == null:
+		return
+	library.clear_selection()
+	_lib_items_data[lib_name].clear()
+	library.initialize_lib_items(_lib_items_data[lib_name])
+
+
 #reloads a library completely from external data
 #item in: 
 #only in data -> add
@@ -256,6 +280,20 @@ func resize(width, height) -> void:
 	_height = height
 	_background_grid.regenerate(width, height)
 
+
+## Checks whether the configured layer can load the grid without changing the painter.
+func can_reload_layer(
+	grid: Array2D,
+	layer_id: int,
+	configured_attributes: Dictionary[String, Variant] = {},
+) -> bool:
+	return (
+		layer_id >= 0
+		and layer_id < layers.size()
+		and layers[layer_id].can_load_grid(grid, configured_attributes)
+	)
+
+
 #reloads a layer absed on an attribute grid
 func reload_layer(attribute_grid: Array2D, layer_id: int) -> void: 
 	if layer_id >= layers.size():
@@ -277,23 +315,62 @@ func get_layer(layer_id: int) -> Array2D:
 #The resource has to be exported from the same type of MapPainter
 func import(path: String) -> void:
 	var res: MapPainterRes = ResourceLoader.load(path) as MapPainterRes
-	import_from_resource(res)
+	if can_import_resource(res):
+		import_from_resource(res)
 
-func import_from_resource(res: MapPainterRes) -> void: 
+
+## Checks the layers and libraries the painter will read when it imports this resource.
+func can_import_resource(res: MapPainterRes) -> bool:
+	if res == null or not MapLayer.has_valid_dimensions(res.get_width(), res.get_height()):
+		return false
+	var attribute_grids: Array[Array2D] = res.get_attribute_grids()
+	if attribute_grids.size() < layers.size():
+		return false
+	for layer_id: int in range(layers.size()):
+		var grid: Array2D = attribute_grids[layer_id]
+		if (
+			grid == null
+			or grid.width != res.get_width()
+			or grid.height != res.get_height()
+			or not layers[layer_id].can_load_grid(grid)
+		):
+			return false
+
+	var library_items: Dictionary[String, Array] = res.get_lib_items()
+	for library_name: String in _paint_libraries:
+		var library: PaintLibrary = _paint_libraries[library_name]
+		var layer_id: int = library.get_layer_id()
+		var tile_texture_id: Variant = layers[layer_id].get_tile_texture_id()
+		if (
+			not library_items.has(library_name)
+			or not library.can_load_items(library_items[library_name], tile_texture_id)
+			or not library.can_load_cells(attribute_grids[layer_id], tile_texture_id)
+		):
+			return false
+	return true
+
+
+## Loads editable copies of validated grids and library entries while sharing asset resources.
+func import_from_resource(res: MapPainterRes) -> void:
 	_width = res.get_width()
 	_height = res.get_height()
 	##setup layers
 	#attribute_grids should match order with layers
-	var attribute_grids = res.get_attribute_grids()
-	for layer_id in layers.size():
+	var attribute_grids: Array[Array2D] = res.get_attribute_grids()
+	for layer_id: int in range(layers.size()):
 		if(attribute_grids.size() <= layer_id):
 			print("Attribute grid array doesn't match layers in map painter import")
 			return
-		layers[layer_id].set_attribute_grid(attribute_grids[layer_id])
+		var grid: Array2D = attribute_grids[layer_id].duplicate_deep(Resource.DEEP_DUPLICATE_NONE)
+		layers[layer_id].set_attribute_grid(grid)
 		layers[layer_id].update_tile_map()
 	
 	##libs and background
-	_lib_items_data = res.get_lib_items()
+	_lib_items_data = res.get_lib_items().duplicate(true)
+	_highlight = false # The background grid is rebuilt below.
+	set_to_default_state()
+	for library: PaintLibrary in _paint_libraries.values():
+		library.clear_selection()
 	_update_libraries()
 	
 	_background_grid.regenerate(_width, _height)
@@ -321,9 +398,16 @@ func export_as_resource() -> MapPainterRes:
 	res.init(_width, _height, attribute_grids, _lib_items_data, _map_name)
 	return res
 
-##DYNAMIC flow functions
-func set_to_default_state() -> void: 
+
+## Returns to interaction mode and discards the current brush and drag.
+func set_to_default_state() -> void:
 	_change_state(InputState.INTERACT)
+	_paint_tex = null
+	_overwrite_attribute_list = {}
+	_addable_attribute_list = {}
+	_dragging = false
+	_dragging_previous = Vector2i(-1, -1)
+
 
 #simple function to change current input state
 func _change_state(new_state: InputState) -> void:
@@ -333,19 +417,30 @@ func _change_state(new_state: InputState) -> void:
 		_background_grid.regenerate(_width, _height)
 
 
-#callback from settings popup (called from popup manager) 
-#updates the state of the painter, calls updateGrids() 
+## Applies settings and preserves existing cells inside the requested dimensions.
 func update_settings(settings: Dictionary[String, Variant]) -> void:
-	if settings.has("width"): 
-		_width = settings["width"]
-	if settings.has("height"):
-		_height = settings["height"]
+	var current_size: Vector2i = Vector2i(_width, _height)
+	var new_size: Vector2i = current_size
+	if can_edit_map_size:
+		var width: int = settings.get("width", _width)
+		var height: int = settings.get("height", _height)
+		if not MapLayer.has_valid_dimensions(width, height):
+			var dialog: AcceptDialog = AcceptDialog.new()
+			dialog.title = "Invalid map dimensions"
+			dialog.dialog_text = "Width and height must be zero or greater and fit in a 32-bit integer."
+			dialog.confirmed.connect(dialog.queue_free)
+			dialog.canceled.connect(dialog.queue_free)
+			add_child(dialog)
+			dialog.popup_centered()
+			return
+		new_size = Vector2i(width, height)
+	if new_size != current_size:
+		if can_resize_from_settings.is_valid() and not can_resize_from_settings.call(new_size):
+			return
+		resize(new_size.x, new_size.y)
 	if settings.has("map_name"):
 		_map_name = settings["map_name"]
 		_map_name_label.text = _map_name
-	for layer in layers:
-		layer.update_grids(_width, _height)
-	_background_grid.regenerate(_width, _height)
 
 #update all libraries with _lib_items_data
 func _update_libraries() -> void: 
@@ -358,7 +453,7 @@ func _highlight_with_attributes(addable: Dictionary[String, Variant],
 								overwrite: Dictionary[String, Variant], layer_id: int) -> void: 
 	if (layer_id >= layers.size()): 
 		print("trying to highlight with nonexistent layer " + str(layer_id))
-	var attribute_grid = layers[layer_id].get_attribute_grid()
+	var attribute_grid: Array2D = layers[layer_id].get_attribute_grid()
 	for x in attribute_grid.width:
 		for y in attribute_grid.height: 
 			if (_has_all_keys_and_values(overwrite, attribute_grid.getItem(x, y)) and 
@@ -465,6 +560,8 @@ func _find_dictionary_item(data: Array, item_id: String, id_value: Variant) -> i
 	return -1
 
 func _generate_settigns_dict() -> Dictionary[String, Variant]:
+	if not can_edit_map_size:
+		return {"map_name": _map_name}
 	return {"width": _width, "height": _height, "map_name": _map_name}
 #checks if the cursor is not in the paint area 
 func _mouse_on_map() -> bool: 
@@ -483,16 +580,39 @@ func _get_hovered_tile() -> Vector2i:
 func _is_in_bounds(pos: Vector2i) -> bool: 
 	return (pos.x < _width and pos.x >= 0 and pos.y < _height and pos.y >= 0)
 
-#returns the average color of a texture
-func _get_texture_average_color(tex: Texture2D) -> Color:
-	var img: Image = tex.get_image()
-	var r = 0.0
-	var g = 0.0
-	var b = 0.0
-	var a = 0.0
-	var count = float(img.get_width() * img.get_height())
-	for x in img.get_width():
-		for y in img.get_height(): 
+
+func _get_preview_image(texture: Texture2D) -> Image:
+	if texture == null:
+		return null
+	if texture is AtlasTexture:
+		# Godot crops atlas images before returning them. Decode the backing before cropping.
+		var backing: Image = _get_preview_image(texture.atlas)
+		if backing == null or backing.is_empty():
+			return null
+		var region: Rect2 = texture.region
+		if region.size.x == 0:
+			region.size.x = texture.atlas.get_width()
+		if region.size.y == 0:
+			region.size.y = texture.atlas.get_height()
+		return backing.get_region(Rect2i(region))
+
+	var image: Image = texture.get_image()
+	if image != null and image.is_compressed():
+		image = image.duplicate()
+		if image.decompress() != OK:
+			return null
+	return image
+
+
+# Returns the average color of an uncompressed, nonempty image.
+func _get_image_average_color(img: Image) -> Color:
+	var r: float = 0.0
+	var g: float = 0.0
+	var b: float = 0.0
+	var a: float = 0.0
+	var count: float = float(img.get_width() * img.get_height())
+	for x: int in img.get_width():
+		for y: int in img.get_height():
 			var c = img.get_pixel(x, y)
 			r += c.r
 			g += c.g
@@ -523,21 +643,27 @@ func set_active_layer(layer_id: int) -> void:
 func get_attribute_grid() -> Array2D:
 	return layers[_active_layer].get_attribute_grid()
 
-#will return an approximation texture of the map
-#the result texture will have the same dimensions as the map
-#each pixel on the texture will be the average color of the matching
-#tile texture on the map
-func get_map_as_thumbnail() -> Texture2D: 
-	var thumbnail_img : Image = Image.create(_width, _height, false, Image.FORMAT_RGBA8)
-	var attribute_grid = layers[_active_layer].get_attribute_grid()
-	var tile_tex_id = layers[_active_layer].get_tile_texture_id()
-	for grid_x in _width:
-		for grid_y in _height:
-			var tile_attributes = attribute_grid.getItem(grid_x, grid_y)
+## Returns a thumbnail with one pixel per tile, or null when it cannot be generated.
+func get_map_as_thumbnail() -> Texture2D:
+	if _width == 0 or _height == 0:
+		return null
+	var thumbnail_img: Image = Image.create(_width, _height, false, Image.FORMAT_RGBA8)
+	if thumbnail_img == null or thumbnail_img.is_empty():
+		return null
+	var attribute_grid: Array2D = layers[_active_layer].get_attribute_grid()
+	var tile_tex_id: Variant = layers[_active_layer].get_tile_texture_id()
+	var average_colors: Dictionary[Texture2D, Color] = {}
+	for grid_x: int in _width:
+		for grid_y: int in _height:
+			var tile_attributes: Dictionary = attribute_grid.getItem(grid_x, grid_y)
 			if tile_attributes.has(tile_tex_id):
 				var tile_tex: Texture2D = tile_attributes[tile_tex_id]
-				var tile_tex_avr_color = _get_texture_average_color(tile_tex)
-				thumbnail_img.set_pixel(grid_x, grid_y, tile_tex_avr_color)
+				if not average_colors.has(tile_tex):
+					var image: Image = _get_preview_image(tile_tex)
+					if image == null or image.is_empty():
+						return null
+					average_colors[tile_tex] = _get_image_average_color(image)
+				thumbnail_img.set_pixel(grid_x, grid_y, average_colors[tile_tex])
 	return ImageTexture.create_from_image(thumbnail_img)
 
 
