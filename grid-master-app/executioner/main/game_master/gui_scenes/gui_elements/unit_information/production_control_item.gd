@@ -31,6 +31,9 @@ func setup(unit_id: int, game_data_manager: GameDataManager) -> void:
 func _on_pressed() -> void:
 	if _unit == null or not _unit.type.is_production_unit or _unit.current_action != null:
 		return
+	# The unit is from a game state that has been replaced, an order given to it would never run
+	if _game_data_manager.get_unit_by_id(_unit.getId()) != _unit:
+		return
 	var selected: int = _selector.selected
 	if selected < 0 or selected >= _unit.type.producible_units.size():
 		return

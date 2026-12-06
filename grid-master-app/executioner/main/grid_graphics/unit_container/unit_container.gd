@@ -36,7 +36,7 @@ func initSprite(unit: Unit):
 	if (GameArgs.no_unit_numbers == false):
 		unit_id_label.text = String.num_int64(unit.unit_id)
 	# Units that are producing another unit are marked on the map
-	_producing_label.visible = unit.current_action is ProductionAction
+	_producing_label.visible = unit.is_producing()
 
 
 func update_screen_position(pos: Vector2i): 

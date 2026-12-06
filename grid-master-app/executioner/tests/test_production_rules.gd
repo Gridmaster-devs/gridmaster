@@ -183,15 +183,20 @@ func test_production_of_zero_turns_takes_one_turn():
 
 
 #winning by producing a unit
-#Test that producing a unit that wins the game makes its owner the winner and tells everyone
+#Test that producing a unit that wins the game makes its owner the winner, but leaves announcing it to the turn's victory check
 func test_producing_winning_unit_wins_the_game():
 	var castle: UnitType = create_produced_type("Castle", ConsumeProduce.NO_RESOURCE, 0)
 	castle.wins_when_produced = true
 	var producer: Unit = add_producer(castle, player_id, Vector2i(2, 2))
-	watch_signals(MessageDispatcher)
+	var messages: Array[String] = []
+	var listener: Callable = func(message: String): messages.append(message)
+	MessageDispatcher.message_broadcast.connect(listener)
 	(producer.current_action as ProductionAction).handle_turn()
+	MessageDispatcher.message_broadcast.disconnect(listener)
 	assert_eq(game_manager.get_production_winner_id(), player_id)
-	assert_signal_emitted_with_parameters(MessageDispatcher, "message_broadcast", ["Player 1 produced Castle and wins the game!"])
+	assert_false(messages.is_empty())
+	for message in messages:
+		assert_false("win" in message, "Production announced a winner: %s" % message)
 
 #Test that producing a normal unit doesn't win
 func test_producing_normal_unit_does_not_win():
@@ -209,3 +214,70 @@ func test_first_production_winner_is_kept():
 func test_production_winner_survives_deep_copy():
 	game_manager.declare_production_winner(player_id)
 	assert_eq(game_state.deep_copy().get_production_winner_id(), player_id)
+
+
+#Test that a production winner wins even when their last key unit was lost in the same turn, the same in both game modes
+func test_production_victory_comes_before_elimination():
+	var enemy_unit: Unit = game_state.addUnit(UnitType.debugType(), Vector2i(4, 4), game_def.players.get(other_player_id))
+	var eliminated: Array[int] = [player_id]
+	var players: Dictionary = game_manager.get_players()
+	var units: Dictionary = game_manager.get_units()
+	assert_eq(GameElimination.resolve_winner(players, units, eliminated, -1), other_player_id)
+	assert_eq(GameElimination.resolve_winner(players, units, eliminated, player_id), player_id)
+	assert_not_null(enemy_unit)
+
+#production state from the server
+#Test that the owner's production, with the turns left, is restored from the server's state
+func test_client_restores_own_production_from_server():
+	var castle: UnitType = create_produced_type("Castle", ConsumeProduce.NO_RESOURCE, 0, 3)
+	castle.type_id = 7
+	game_def.unit_types[7] = castle
+	var producer: Unit = game_state.addUnit(UnitType.debugType(), Vector2i(0, 0), game_def.players.get(player_id))
+	var game_master: GameMaster = autofree(GameMaster.new())
+	game_master.data_manager = game_manager
+	game_master._apply_production_state(producer, {"producing": true, "production_type_id": 7, "production_remaining_turns": 2})
+	var action: ProductionAction = producer.current_action as ProductionAction
+	assert_not_null(action)
+	assert_same(action.producible_unit, castle)
+	assert_eq(action.remaining_turns, 2)
+	assert_true(producer.is_producing())
+	game_master._apply_production_state(producer, {"producing": false})
+	assert_null(producer.current_action)
+	assert_false(producer.is_producing())
+
+#Test that another player's unit is shown producing without the client knowing what it produces
+func test_client_marks_other_players_production():
+	var other_unit: Unit = game_state.addUnit(UnitType.debugType(), Vector2i(0, 0), game_def.players.get(other_player_id))
+	var game_master: GameMaster = autofree(GameMaster.new())
+	game_master.data_manager = game_manager
+	game_master._apply_production_state(other_unit, {"producing": true})
+	assert_null(other_unit.current_action)
+	assert_true(other_unit.is_producing())
+	assert_true(other_unit.deep_copy().is_producing())
+
+
+#ending the turn with the unit information open
+#Test that a production control left open from a replaced game state doesn't give the old unit an order
+func test_production_control_ignores_unit_from_replaced_state():
+	var produced: UnitType = UnitType.debugType()
+	var producer_type: UnitType = UnitType.debugType()
+	producer_type.is_production_unit = true
+	producer_type.producible_units = [produced]
+	var producer: Unit = game_state.addUnit(producer_type, Vector2i(0, 0), game_def.players.get(player_id))
+	var control: ProductionControlItem = load("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/production_control_item.tscn").instantiate()
+	add_child_autofree(control)
+	control.setup(producer.getId(), game_manager)
+	game_manager.replace_game_state(game_state.deep_copy())
+	control._on_pressed()
+	assert_null(producer.current_action)
+	assert_null(game_manager.get_unit_by_id(producer.getId()).current_action)
+
+#Test that ending the turn closes the unit information and deselects the unit
+func test_ending_turn_clears_unit_selection():
+	var unit: Unit = game_state.addUnit(UnitType.debugType(), Vector2i(0, 0), game_def.players.get(player_id))
+	var game_master: GameMaster = autofree(GameMaster.new())
+	game_master.data_manager = game_manager
+	game_master.moved_unit = unit
+	game_master._clear_unit_selection()
+	assert_null(game_master.moved_unit)
+	assert_null(game_master._unit_information_popup)

@@ -51,9 +51,10 @@ func _finish_production():
 		_game_data_provider.add_unit(producible_unit, producible_unit_pos, unit.player)
 		MessageDispatcher.broadcast_message("[Unit %s] produced [Unit %s]" % [unit.unit_id,
 		_game_data_provider.get_game_state().getUnits().back().getId()])
+		# The winner is announced once the turn's winner is decided, a player who produces
+		# a winning unit after another player in the same turn doesn't win
 		if producible_unit.wins_when_produced:
 			_game_data_provider.declare_production_winner(unit.get_player_id())
-			MessageDispatcher.broadcast_message("%s produced %s and wins the game!" % [unit.player.player_name, producible_unit.unit_name])
 	else:
 		# If there is no free tiles near the unit, production fails
 		MessageDispatcher.broadcast_message("[Unit %s] failed to produce [%s]" % [unit.unit_id, producible_unit.unit_name])

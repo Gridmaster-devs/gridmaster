@@ -229,17 +229,23 @@ func _on_game_state_requested(peer_id: int) -> void:
 # the game state within the client side.
 # Global resources and messages are player specific, so the peer only gets its own player's.
 func _create_state_update_dict(peer_id: int) -> Dictionary:
+	var player_id: int = server_state.get_peer_player_id(peer_id)
 	var units_state = []
 	for unit in server_state.data_manager.get_units().values():
-		units_state.append({
+		var unit_state := {
 			"id": unit.getId(),
 			"position": unit.grid_position,
 			"hp": unit.hp,
 			"player_id": unit.player.player_id,
 			"type_id": unit.type.type_id,
 			"producing": unit.current_action is ProductionAction
-		})
-	var player_id: int = server_state.get_peer_player_id(peer_id)
+		}
+		# Only the owner learns what the unit produces and how long it takes
+		if unit.current_action is ProductionAction and player_id >= 0 and unit.get_player_id() == player_id:
+			var action: ProductionAction = unit.current_action as ProductionAction
+			unit_state["production_type_id"] = action.producible_unit.type_id
+			unit_state["production_remaining_turns"] = action.remaining_turns
+		units_state.append(unit_state)
 	var resources_state = {}
 	if player_id >= 0:
 		resources_state[player_id] = server_state.data_manager.get_player_resources(player_id)
@@ -353,9 +359,6 @@ func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 				(unit.current_action as MoveAction).step()
 
 		server_state.data_manager.remove_dead_units(unit_array)
-		
-	# Check for eliminated players (no key units left) and victory.
-	server_state.process_eliminations_and_victory()
 
 	# Units consume and produce global resources
 	server_state.data_manager.process_resources()
@@ -365,8 +368,8 @@ func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 		if unit.current_action is ProductionAction:
 			(unit.current_action as ProductionAction).handle_turn()
 
-	# Producing a unit that wins the game ends it
-	server_state.process_production_victory()
+	# Eliminations and the winner are decided once, after every action, in the same order as single-player
+	server_state.process_eliminations_and_victory()
 
 	## Clear turn related information and increment the turn number
 	# Clear actions
@@ -383,10 +386,14 @@ func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 
 	# Send the state update dict to all the clients, each gets its own player's resources and messages.
 	for client_peer_id in server_state.clients.keys():
-		Networking.end_turn.rpc_id(client_peer_id, _create_state_update_dict(client_peer_id))
+		_send_turn_end(client_peer_id, _create_state_update_dict(client_peer_id))
 
 	# Clear the action message queue
 	server_state.clear_message_queue()
+
+## Sends the state after the turn to the peer
+func _send_turn_end(peer_id: int, state_update: Dictionary) -> void:
+	Networking.end_turn.rpc_id(peer_id, state_update)
 
 ## Called when a peer connects to the server
 func _peer_connected(peer_id):

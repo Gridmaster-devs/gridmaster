@@ -282,3 +282,23 @@ func test_paid_move_costs_are_combined_in_one_message():
 	watch_signals(MessageDispatcher)
 	game_manager.charge_move_costs()
 	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [player_id, "Test unit x2: paid 4 Gold to move."])
+
+
+#impassable terrain
+#Test that a move through impassable terrain stops before it, even on a path the pathfinder wouldn't give (e.g. from a modified client)
+func test_move_stops_at_impassable_terrain():
+	game_def._grid = GameGrid.new(5, 5)
+	var plain: TileType = TileType.debugTile()
+	plain.attributes[TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT] = 1
+	var rock: TileType = TileType.debugTile()
+	rock.attributes[TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT] = -1
+	game_def._grid.fillTiles(func(x: int, y: int): return GridTile.new(rock if x == 1 else plain, Vector2i(x, y)))
+	var unit: Unit = game_state.addUnit(UnitType.debugType(), Vector2i(0, 0), game_def.players.get(player_id))
+	var path: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0)]
+	var action: MoveAction = MoveAction.new(path, player_id, unit, game_manager)
+	unit.current_action = action
+	for i in range(3):
+		action.step()
+	assert_eq(unit.getPosition(), Vector2i(0, 0))
+	assert_true(action.stopped)
+	assert_eq(action.built_up_movement, 1)

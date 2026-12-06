@@ -121,6 +121,8 @@ func get_player_team_nullable(peer_id: int) -> Team:
 		return data_manager.get_teams()[clients[peer_id]]
 	return null
 
+## Marks the players without key units eliminated and decides if the game is over.
+## Called once after all of the turn's actions, including productions, the same as in single-player.
 func process_eliminations_and_victory() -> void:
 	if game_over:
 		return
@@ -130,9 +132,7 @@ func process_eliminations_and_victory() -> void:
 		mark_player_eliminated(player_id)
 		var player: Player = players[player_id]
 		push_message("%s has been eliminated." % player.player_name)
-	if game_over:
-		return
-	var winner := GameElimination.get_winner_player_id(players, units, eliminated_players)
+	var winner := GameElimination.resolve_winner(players, units, eliminated_players, data_manager.get_production_winner_id())
 	if winner >= 0:
 		game_over = true
 		winner_player_id = winner
@@ -161,19 +161,6 @@ func get_message_queue(player_id: int = -1) -> Array[String]:
 ## Adds a message to the queue. With a player, only that player sees it.
 func push_message(message: String, player_id: int = -1) -> void:
 	_message_queue.push_back({"player_id": player_id, "message": message})
-
-## Ends the game if a player has produced a unit that wins the game.
-## Called after productions, which happen after process_eliminations_and_victory.
-func process_production_victory() -> void:
-	if game_over:
-		return
-	var winner: int = data_manager.get_production_winner_id()
-	if winner < 0:
-		return
-	game_over = true
-	winner_player_id = winner
-	var winner_player: Player = data_manager.get_players()[winner]
-	push_message("%s wins!" % winner_player.player_name)
 
 func clear_message_queue() -> void:
 	_message_queue.clear()

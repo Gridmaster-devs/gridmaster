@@ -222,6 +222,7 @@ func end_turn_local() -> void:
 func end_turn() -> void:
 	if _game_over:
 		return
+	_clear_unit_selection()
 	if Global.game_type == Global.GameType.SINGLEPLAYER:
 		end_turn_local()
 	elif Global.game_type == Global.GameType.MULTIPLAYER:
@@ -416,10 +417,7 @@ func _check_for_victory() -> void:
 		return
 	var players := data_manager.get_players()
 	var units := data_manager.get_units()
-	# Producing a unit that wins the game wins before anything else
-	var winner_id := data_manager.get_production_winner_id()
-	if winner_id < 0:
-		winner_id = GameElimination.get_winner_player_id(players, units, _eliminated_players)
+	var winner_id := GameElimination.resolve_winner(players, units, _eliminated_players, data_manager.get_production_winner_id())
 	if winner_id < 0:
 		if GameElimination.get_players_with_key_units(players, units, _eliminated_players).is_empty():
 			_end_game("Draw!")
@@ -495,17 +493,10 @@ func _apply_state_update(state_update: Dictionary) -> void:
 					data_manager.move_unit(unit.getId(), u_state["position"])
 				if u_state.has("hp"):
 					unit._hp = u_state["hp"]
-				# Don't clear the action if it's an unfinished production action because this is used for UI checks.
-				# TODO: This isn't the most robust solution. Rethink how actions that carry over turns are handled in the future.
-				if unit.current_action is ProductionAction:
-					unit.current_action.remaining_turns -= 1
-					# The server drops productions the player couldn't pay for
-					if unit.current_action.remaining_turns == 0 or not u_state.get("producing", true):
-						unit.current_action = null
-				else:
-					unit.current_action = null
 			else:
 				data_manager.addUnitWithId(data_manager.get_unit_type_by_id(u_state["type_id"]), u_state["position"], data_manager.get_player_by_id(u_state["player_id"]), unit_id)
+				unit = data_manager.get_unit_by_id(unit_id)
+			_apply_production_state(unit, u_state)
 
 		# Global resources of each player
 		if state_update.has("player_resources"):
@@ -517,6 +508,25 @@ func _apply_state_update(state_update: Dictionary) -> void:
 		# NOTE: most likely redundant call. Left since there is small possibility
 		#		that some functions might change it in between calls to this function?
 		ui_state = UIState.IN_GAME_DEFAULT
+
+## Sets the unit's production from the server's state, which also clears the turn's other actions.
+## Production carries over turns, so it is taken from the server every turn instead of being counted
+## down on the client. This also restores it for a player who reconnects. The owner gets what is
+## produced and the turns left, other players only that the unit is producing.
+func _apply_production_state(unit: Unit, u_state: Dictionary) -> void:
+	unit.hidden_production = false
+	unit.current_action = null
+	if not u_state.get("producing", false):
+		return
+	var produced: UnitType = null
+	if u_state.has("production_type_id"):
+		produced = data_manager.get_unit_type_by_id(u_state["production_type_id"])
+	if produced == null:
+		unit.hidden_production = true
+		return
+	var action := ProductionAction.new(unit.get_player_id(), unit, data_manager, produced)
+	action.remaining_turns = u_state.get("production_remaining_turns", produced.production_cost)
+	unit.current_action = action
 
 # ---
 # INFO STATE MACHINE FUNCTIONS
@@ -845,6 +855,16 @@ func _close_unit_information_popup() -> void:
 	if _unit_information_popup != null and is_instance_valid(_unit_information_popup) and not _unit_information_popup.is_queued_for_deletion():
 		_unit_information_popup.remove_from_tree()
 	_unit_information_popup = null
+
+
+## Closes the unit information popup and deselects the unit. Called when the turn ends, because
+## single-player replaces the game state and the popup would keep giving orders to the old units.
+func _clear_unit_selection() -> void:
+	if ui_state == UIState.UNIT_MOVE and moved_unit != null:
+		_exit_unit_move()
+	else:
+		_close_unit_information_popup()
+		moved_unit = null
 
 
 ## Choosing what to produce ends the unit's selection, so the next click doesn't give it a move instead.

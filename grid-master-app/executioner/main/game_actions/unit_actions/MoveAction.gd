@@ -95,7 +95,13 @@ func step() -> void:
 			return
 		
 		var next_tile = _game_data_provider.get_grid().get_tile_vec(path[next_tile_index])
-		
+
+		# Paths come from the clients, so impassable terrain is checked here too and not only in the pathfinder.
+		# Its negative movement cost would otherwise give the unit movement.
+		if next_tile.getTileType().is_impassable():
+			stop()
+			return
+
 		# Add next tile to movement requirements
 		movement_req += next_tile.getTileType().get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT)
 		
