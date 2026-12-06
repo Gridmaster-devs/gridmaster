@@ -212,12 +212,14 @@ func _clear_players() -> void:
 	_players.clear()
 	for player_ui in _player_uis:
 		_players_container.remove_child(player_ui)
+		player_ui.queue_free()
 	_player_uis.clear()
 
 func _clear_teams() -> void: 
 	_teams.clear()
 	for team_ui in _team_uis: 
 		_teams_container.remove_child(team_ui)
+		team_ui.queue_free()
 	_team_uis.clear()
 
 #update team_uis based on unit editor units
@@ -375,11 +377,17 @@ func save_to_file():
 func load_from_file() -> void:
 	ftm.upload_data("*.tres", true)
 
-func load_from_resource(resource : GameDefinitionResource):
-	set_game_name(resource.game_name)
-	#resources are imported before the units so their actions can find them
+func load_from_resource(resource : GameDefinitionResource) -> void:
+	var incoming_units: Array[UnitResource] = resource.load_units()
+	var planned_ids: Dictionary[UnitResource, int] = editor_main.prepare_units(incoming_units)
+	if planned_ids.is_empty() and not incoming_units.is_empty():
+		return
+
+	# Action panels need the incoming resource names when units are installed.
 	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons())
-	editor_main.set_units(resource.load_units())
+	editor_main.install_units(planned_ids)
+
+	set_game_name(resource.game_name)
 	editor_main.setMap(resource.loadMap())
 	_unit_painter.reload_layer(resource.load_unit_layer(), _unit_layer_id)
 	_game_rules.import(resource.load_rules())

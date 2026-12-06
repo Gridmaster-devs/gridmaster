@@ -61,7 +61,9 @@ func _sync_ui() -> void:
 	_team_color_rect.texture = ImageTexture.create_from_image(img)
 	#units
 	for unit_name in _unit_uis:
-		_content_vbox.remove_child(_unit_uis[unit_name])
+		var unit_ui: LabelCheckbox = _unit_uis[unit_name]
+		_content_vbox.remove_child(unit_ui)
+		unit_ui.queue_free()
 	_unit_uis.clear()
 	for unit_name in _units.keys():
 		var new_unit_ui: LabelCheckbox = preload("res://editor/editors/game_editor/label_checkbox.tscn").instantiate()

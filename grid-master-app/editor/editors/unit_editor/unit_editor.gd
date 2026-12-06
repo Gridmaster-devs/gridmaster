@@ -20,10 +20,14 @@ var editor_main : EditorMain
 @onready var action_panel : ActionPanel = $HBoxContainer/ActionPanel
 @onready var ftm : FileTransferManager = $Dialogs/FileTransferManager
 
-@onready var production_options = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Producible units"
+@onready var production_options: PanelItemEditableList = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Producible units"
+@onready var producible_item: UnitPanelItem = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Is producible unit"
+@onready var production_item: UnitPanelItem = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production unit"
 
 
 # called when the user changes the name of the unit in the editor
+
+
 func update_name_in_tree(new_name : String):
 	if (unit_resource != null):
 		tree_panel.update_selected_name(new_name)
@@ -31,6 +35,8 @@ func update_name_in_tree(new_name : String):
 ## Saves a unit to file
 ##
 ## Called when the user clicks the save button
+
+
 func save_to_file():
 	if (unit_resource == null): return
 	save_to_resource.emit(unit_resource)
@@ -40,28 +46,42 @@ func save_to_file():
 ## Loads a unit from file.
 ##
 ## Called when the user clicks the load button.
+
+
 func load_from_file():
 	ftm.upload_data("*.tres", true) 
 
 
-## Loads a resource
-func load_resource(resource : Resource):
-	tree_panel.add_unit_from_resource(resource)
+## Imports a standalone unit received from the file transfer manager.
+func load_resource(resource: Resource) -> void:
+	tree_panel.add_unit_from_resource(
+		resource as UnitResource,
+		unit_resource,
+		production_options.chosen_list,
+	)
 
-	
 
-## Loads in a new set of units from an array to replace current ones.
-##
-## Called by the editor main when loading in a game definition
-func set_units(units_p : Array[UnitResource]):
-	tree_panel.set_units(units_p)
-		
-		
+## Replaces the units if the incoming batch can be imported safely.
+func set_units(incoming_units: Array[UnitResource]) -> bool:
+	return tree_panel.set_units(incoming_units)
+
+
+## Plans IDs for the incoming batch before a game import changes editor state.
+## An empty plan for a nonempty batch indicates rejection.
+func prepare_units(incoming_units: Array[UnitResource]) -> Dictionary[UnitResource, int]:
+	return tree_panel.prepare_units(incoming_units)
+
+
+## Installs the replacement batch from a successful call to [method prepare_units].
+func install_units(planned_ids: Dictionary[UnitResource, int]) -> void:
+	tree_panel.install_units(planned_ids)
+
+
 ## Replaces the resources that can be selected in the consume / produce actions.
 ##
 ## Called by the editor main when the game's resources change.
 ## The array is updated in place because the action panels hold a reference to it.
-func set_resources(resources_p : Array[String]):
+func set_resources(resources_p : Array[String]) -> void:
 	resources.clear()
 	resources.append_array(resources_p)
 
@@ -74,18 +94,36 @@ func get_units() -> Array[UnitResource]:
 # TODO just use signals or something
 # lets the UI elements know the current edited unit was removed, so they
 # should reset their values
-func unit_resource_removed():
+
+
+func unit_resource_removed() -> void:
 	unit_resource = null
+	production_options.hide()
+	production_options.clear_chosen()
 	get_tree().call_group("panel_items", "reset")
 	get_tree().call_group("info_panel", "reset")
 	get_tree().call_group("action_panel_items", "self_destruct")
 
 # called by the tree panel when the user selects a new unit from the list
 # and the new unit's info should be displayed
-func new_unit_resource(unit_resource_p : UnitResource):
+
+
+func new_unit_resource(unit_resource_p : UnitResource) -> void:
 	save_to_resource.emit(unit_resource)
 	load_from_resource.emit(unit_resource_p)
 	unit_resource = unit_resource_p
+	_update_production_options_visibility(production_item.get_value())
+
+func _update_production_options_visibility(enabled: bool) -> void:
+	production_options.visible = unit_resource != null and enabled
+
+
+func _on_producible_toggled(_enabled: bool) -> void:
+	if unit_resource == null:
+		return
+	producible_item.save_to_unit_resource(unit_resource)
+	tree_panel.units_changed.emit()
+
 
 func link_editor_main(editor_main_p : EditorMain):
 	editor_main = editor_main_p
@@ -98,6 +136,8 @@ func _on_visibility_changed():
 		action_panel.load_from_resource(unit_resource)
 
 # Called when the node enters the scene tree for the first time.
+
+
 func _ready() -> void:
 	
 	action_panel.update_resource_array(resources)
@@ -118,5 +158,7 @@ func _ready() -> void:
 	# these "child.link(parent)" calls like above that enforce tight coupling)
 	
 	tree_panel.units_changed.connect(production_options.options_changed)
+	producible_item.get_content().toggled.connect(_on_producible_toggled)
+	production_item.get_content().toggled.connect(_update_production_options_visibility)
 	save_to_resource.connect(production_options._save_to_unit_resource)
 	load_from_resource.connect(production_options._load_from_unit_resource)
