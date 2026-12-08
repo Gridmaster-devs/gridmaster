@@ -29,6 +29,7 @@ var ui_state : UIState = UIState.LOAD_GAME
 var gui_scene : GUIScene
 
 var data_manager: GameDataManager
+var _resource_deltas: Dictionary[String, int] = {}
 
 var _pathfinder : DijkstraPathfinder ## The pathfinder for the game state
 
@@ -78,6 +79,7 @@ func _ready() -> void:
 ## Initializes the data  when a [GameDefinitionResource] is available
 func initGameDataFromGameDefinition(game_definition_resource : GameDefinitionResource) -> void:
 	_reset_game_over_state()
+	_resource_deltas.clear()
 	
 	#Initialize state
 	data_manager = GameDataManager.initFromGameDefinition(game_definition_resource)
@@ -211,9 +213,11 @@ func load_game_from_file() -> void:
 func end_turn_local() -> void:
 	if _game_over:
 		return
+	var previous_resources := data_manager.get_player_resources(data_manager.get_client_player_id())
 	_custom_graphics.clear()
 	var new_state = process_end_turn_local_builder()
 	data_manager.replace_game_state(new_state)
+	_update_resource_deltas(previous_resources)
 	units_changed.emit()
 	_process_post_turn_elimination()
 	if not _game_over:
@@ -288,6 +292,7 @@ func _on_teams_received(teams: Array):
 		gui_scene.populate_teams(teams)
 
 func _on_game_state_received(state_update: Dictionary):
+	_resource_deltas.clear()
 	_apply_state_update(state_update)
 	switch_gui_scene(IN_GAME_DEFAULT_GUI, data_manager.get_game_name())
 	if not state_update.get("game_over", false):
@@ -331,7 +336,7 @@ func end_network_game_turn() -> void:
 	GML.log("[Client] Turn ended, waiting for server...", GML.LogLevel.DEBUG)
 
 func _on_turn_ended(state_update: Dictionary):
-	_apply_state_update(state_update)
+	_apply_state_update(state_update, true)
 	_broadcast_server_messages(state_update)
 	_apply_eliminated_players_from_state(state_update)
 
@@ -468,9 +473,10 @@ func _reset_game_over_state() -> void:
 		_game_over_popup.remove_from_tree()
 		_game_over_popup = null
 
-func _apply_state_update(state_update: Dictionary) -> void:
+func _apply_state_update(state_update: Dictionary, completed_round: bool = false) -> void:
 	# Create units from the dictionary
 	if data_manager != null:
+		var previous_resources := data_manager.get_player_resources(data_manager.get_client_player_id())
 		data_manager.increment_turn_number()
 
 		var alive_unit_ids = []
@@ -504,6 +510,8 @@ func _apply_state_update(state_update: Dictionary) -> void:
 				var amounts: Dictionary = state_update["player_resources"][player_id]
 				for resource_name in amounts.keys():
 					data_manager.set_resource_amount(player_id, resource_name, amounts[resource_name])
+		if completed_round:
+			_update_resource_deltas(previous_resources)
 		units_changed.emit()
 		# NOTE: most likely redundant call. Left since there is small possibility
 		#		that some functions might change it in between calls to this function?
@@ -888,7 +896,13 @@ func _on_player_message(player_id: int, message: String) -> void:
 ## Shows the client player's global resources in the in-game toolbar
 func _update_resources_gui() -> void:
 	if gui_scene is InGameDefaultGUI and data_manager != null:
-		gui_scene.set_resources(data_manager.get_player_resources(data_manager.get_client_player_id()), data_manager.get_resource_icons())
+		gui_scene.set_resources(data_manager.get_player_resources(data_manager.get_client_player_id()), data_manager.get_resource_icons(), data_manager.get_resource_abbreviations(), _resource_deltas)
+
+func _update_resource_deltas(previous_resources: Dictionary[String, int]) -> void:
+	_resource_deltas.clear()
+	var current := data_manager.get_player_resources(data_manager.get_client_player_id())
+	for resource_name in current:
+		_resource_deltas[resource_name] = current[resource_name] - previous_resources[resource_name]
 
 
 func _clicked(button : MouseButton):

@@ -233,6 +233,105 @@ func test_cancel_desktop_game_import_preserves_current_game() -> void:
 	))
 
 
+func test_player_starting_resources_stay_independent_and_sync_by_name() -> void:
+	game_editor._game_rules.import_resources(["Gold"] as Array[String])
+	await wait_process_frames(1)
+	var first: PlayerUi = game_editor._add_new_player()
+	var second: PlayerUi = game_editor._add_new_player()
+	await wait_process_frames(1)
+	assert_eq(int(first._resource_amount_uis["Gold"].value), 0)
+	first._resource_amount_uis["Gold"].value = 12
+	second._resource_amount_uis["Gold"].value = 4
+	game_editor._game_rules.import_resources(["Wood", "Gold"] as Array[String])
+	await wait_process_frames(1)
+	assert_eq(int(first._resource_amount_uis["Gold"].value), 12)
+	assert_eq(int(second._resource_amount_uis["Gold"].value), 4)
+	assert_eq(int(first._resource_amount_uis["Wood"].value), 0)
+	game_editor._game_rules.import_resources(["Wood"] as Array[String])
+	await wait_process_frames(1)
+	assert_false(first._resource_amount_uis.has("Gold"))
+	assert_false(second._resource_amount_uis.has("Gold"))
+	assert_eq(first.export().get_starting_resources(), {"Wood": 0})
+	assert_eq(second.export().get_starting_resources(), {"Wood": 0})
+
+
+func test_pending_starting_amount_is_exported() -> void:
+	game_editor._game_rules.import_resources(["Gold"] as Array[String])
+	var player: PlayerUi = game_editor._add_new_player()
+	var field := player._resource_amount_uis["Gold"].get_line_edit()
+	field.edit()
+	field.text = "37"
+	assert_true(field.is_editing())
+	assert_eq(player.export().get_starting_resources(), {"Gold": 37})
+
+
+func test_automatic_and_manual_resource_abbreviations() -> void:
+	var rules: GameRules = game_editor._game_rules
+	rules.import_resources(["Gold"] as Array[String])
+	assert_eq(rules.get_resource_abbreviations(), {"Gold": "GOLD"})
+	rules._resource_name_uis[0].text = "Silver"
+	rules._on_resource_name_changed("Silver", 0)
+	assert_eq(rules.get_resource_abbreviations(), {"Silver": "SILV"})
+	rules._on_resource_abbreviation_changed("ag", 0)
+	assert_eq(rules._resource_abbreviation_uis[0].text, "AG")
+	rules._resource_name_uis[0].text = "Copper"
+	rules._on_resource_name_changed("Copper", 0)
+	assert_eq(rules.get_resource_abbreviations(), {"Copper": "AG"})
+
+
+func test_invalid_resource_abbreviation_prevents_game_save() -> void:
+	game_editor._game_rules.import_resources(["Gold"] as Array[String], {} as Dictionary[String, Texture2D], {"Gold": "G1"} as Dictionary[String, String])
+	assert_ne(game_editor._game_rules.validate_resource_abbreviations(), "")
+	game_editor.save_to_file()
+	assert_null(game_editor.ftm.current_dialog)
+	var dialog: AcceptDialog = game_editor.get_children().filter(func(child: Node) -> bool: return child is AcceptDialog)[0] as AcceptDialog
+	assert_not_null(dialog)
+	if dialog != null:
+		assert_string_contains(dialog.dialog_text, "Gold")
+
+
+func test_resource_abbreviation_defaults_and_edits_do_not_reload_resource_selectors() -> void:
+	game_editor._game_rules.import_resources(["Redwood", "iron-ore", "123"] as Array[String])
+	assert_eq(game_editor._game_rules.get_resource_abbreviations(), {"Redwood": "REDW", "iron-ore": "IRON", "123": ""})
+	assert_ne(game_editor._game_rules.validate_resource_abbreviations(), "")
+	watch_signals(game_editor._game_rules)
+	game_editor._game_rules._resource_abbreviation_uis[2].text = "MET"
+	assert_signal_not_emitted(game_editor._game_rules, "resources_changed")
+	assert_eq(game_editor._game_rules.validate_resource_abbreviations(), "")
+	assert_eq(game_editor._game_rules.get_resource_abbreviations()["123"], "MET")
+
+
+func test_importing_another_game_replaces_resource_metadata_and_amounts() -> void:
+	var first_game: GameDefinitionResource = ProductionGame.duplicate_deep()
+	first_game.save_resources(["Gold"] as Array[String])
+	first_game.save_resource_abbreviations({"Gold": "AU"} as Dictionary[String, String])
+	var first_players: Array[PlayerUiRes] = []
+	for i in range(first_game.player_uis.size()):
+		var source: PlayerUiRes = first_game.player_uis[i]
+		var teams: Dictionary[String, bool] = {}
+		for team_name in source.get_teams():
+			teams[team_name] = source.get_teams()[team_name]
+		var amounts: Dictionary[String, int] = {}
+		if i == 0:
+			amounts["Gold"] = 17
+		var imported_player := PlayerUiRes.new()
+		imported_player.init(teams, source.get_player_name(), source.get_key_unit_type_name(), amounts)
+		first_players.append(imported_player)
+	first_game.player_uis = first_players
+	game_editor.load_from_resource(first_game)
+	assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Gold"].value), 17)
+
+	var second_game: GameDefinitionResource = ProductionGame.duplicate_deep()
+	second_game.save_resources(["Wood"] as Array[String])
+	second_game.save_resource_abbreviations({"Wood": "WD"} as Dictionary[String, String])
+	game_editor.load_from_resource(second_game)
+	assert_eq(game_editor._game_rules.get_resources(), ["Wood"])
+	assert_eq(game_editor._game_rules.get_resource_abbreviations(), {"Wood": "WD"})
+	for player_ui in game_editor._player_uis:
+		assert_false(player_ui._resource_amount_uis.has("Gold"))
+		assert_eq(int(player_ui._resource_amount_uis["Wood"].value), 0)
+
+
 func _assert_import_dialog(parent: Node, title: String, message: String) -> void:
 	var dialogs: Array[Node] = parent.get_children().filter(
 		func(child: Node) -> bool: return child is AcceptDialog
@@ -266,8 +365,12 @@ func _assert_game_import_preserves_state(incoming: GameDefinitionResource, dialo
 	var current_game: GameDefinitionResource = ProductionGame.duplicate_deep()
 	current_game.save_resources(["Gold"])
 	current_game.save_resource_icons({"Gold": ResourceIcon})
+	current_game.save_resource_abbreviations({"Gold": "Au"})
 	current_game.save_rules({"combat_rounds": 3})
 	game_editor.ftm.resource_uploaded.emit(current_game)
+	assert_gt(game_editor._player_uis.size(), 0)
+	if game_editor._player_uis.size() > 0:
+		game_editor._player_uis[0]._resource_amount_uis["Gold"].value = 15
 	var tree_panel := unit_editor.tree_panel
 	var installed: Array[UnitResource] = tree_panel.get_units()
 	var units: Array[UnitResource] = installed.duplicate()
@@ -298,8 +401,11 @@ func _assert_game_import_preserves_state(incoming: GameDefinitionResource, dialo
 	assert_eq(unit_editor.production_options.chosen_list, [1, 99])
 	assert_eq(units[0].get_attribute_value("producible_units"), [1])
 	assert_eq(game_editor._game_rules.get_resources(), ["Gold"])
+	assert_eq(game_editor._game_rules.get_resource_abbreviations(), {"Gold": "AU"})
 	assert_eq(unit_editor.resources, ["Gold"])
 	assert_eq(game_editor._game_rules.get_resource_icons(), {"Gold": ResourceIcon})
+	if game_editor._player_uis.size() > 0:
+		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Gold"].value), 15)
 	assert_same(editor.map_editor.get_map_layer(), map_layer)
 	assert_same(game_editor._unit_painter.get_layer(game_editor._unit_layer_id), placements)
 	assert_eq(game_editor._teams, teams)
@@ -367,6 +473,7 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	var incoming: GameDefinitionResource = ProductionGame.duplicate_deep()
 	incoming.save_resources(["Wood", "Gold"])
 	incoming.save_resource_icons({"Gold": ResourceIcon})
+	incoming.save_resource_abbreviations({"Wood": "Wd", "Gold": "Au"})
 	var producer: UnitResource = incoming.units[0]
 	producer.set_attribute("producible_units", [1, 2])
 	var trade := ConsumeProduce.new()
@@ -393,6 +500,11 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	assert_true(is_same(unit_editor.resources, resources))
 	assert_eq(resources, ["Wood", "Gold"])
 	assert_eq(game_editor._game_rules.get_resource_icons(), {"Gold": ResourceIcon})
+	assert_eq(game_editor._game_rules.get_resource_abbreviations(), {"Wood": "WD", "Gold": "AU"})
+	assert_gt(game_editor._player_uis.size(), 0)
+	if game_editor._player_uis.size() > 0:
+		game_editor._player_uis[0]._resource_amount_uis["Wood"].value = 11
+		game_editor._player_uis[0]._resource_amount_uis["Gold"].value = 22
 	assert_eq(units.size(), 3)
 	assert_eq(units[0].id, 0)
 	assert_eq(units[1].id, 1)
@@ -409,8 +521,15 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	root.get_child(0).select(0)
 	assert_eq(units[1].load_actions().size(), 0, "Previous unit's panels cannot save to this unit.")
 	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+	if game_editor._player_uis.size() > 0:
+		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Wood"].value), 11)
+		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Gold"].value), 22)
 	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
 	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+	var pending_amount := game_editor._player_uis[0]._resource_amount_uis["Gold"].get_line_edit()
+	pending_amount.edit()
+	pending_amount.text = "23"
+	assert_true(pending_amount.is_editing())
 	game_editor.save_to_file()
 	var path: String = "user://game_editor_import_test.tres"
 	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
@@ -422,6 +541,9 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 
 	assert_eq(saved.load_resources(), ["Wood", "Gold"])
 	assert_eq(saved.load_resource_icons(), {"Gold": ResourceIcon})
+	assert_eq(saved.load_resource_abbreviations(), {"Wood": "WD", "Gold": "AU"})
+	if not saved.player_uis.is_empty():
+		assert_eq(saved.player_uis[0].get_starting_resources(), {"Wood": 11, "Gold": 23})
 	assert_eq(saved.units[0].get_attribute_value("producible_units"), [1, 2])
 	assert_eq(saved.units[1].load_actions().size(), 0)
 	assert_eq(saved.units[1].get_attribute_value("production_cost"), 2.0)
@@ -445,6 +567,11 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	assert_eq(saved_move_cost.cost_resource, "Gold")
 	assert_eq(saved_move_cost.amount, 2)
 	assert_eq(saved_move_cost.mode, MoveCost.Mode.REQUIRE)
+	game_editor.ftm.resource_uploaded.emit(saved)
+	assert_gt(game_editor._player_uis.size(), 0)
+	if game_editor._player_uis.size() > 0:
+		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Wood"].value), 11)
+		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Gold"].value), 23)
 	await wait_process_frames(1)
 
 

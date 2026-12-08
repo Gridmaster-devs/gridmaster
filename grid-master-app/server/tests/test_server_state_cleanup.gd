@@ -29,6 +29,38 @@ func test_mixed_cleanup_preserves_survivor_snapshot_fields() -> void:
 	DEBUG_assert_cleanup_and_snapshot([0, 8, -2, 0, 3, -1])
 
 
+func test_resource_snapshots_include_starting_and_current_zero_balances() -> void:
+	var definition: GameDefinitionResource = DEBUG_create_game_definition()
+	definition.save_resources(["Gold", "Wood"] as Array[String])
+	var first_team := TeamUiRes.new()
+	first_team.init({} as Dictionary[String, bool], "First team", Color.WHITE)
+	var second_team := TeamUiRes.new()
+	second_team.init({} as Dictionary[String, bool], "Second team", Color.RED)
+	definition.team_uis = [first_team, second_team] as Array[TeamUiRes]
+	var first := PlayerUiRes.new()
+	first.init({"First team": true} as Dictionary[String, bool], "First", "", {"Gold": 8} as Dictionary[String, int])
+	var second := PlayerUiRes.new()
+	second.init({"Second team": true} as Dictionary[String, bool], "Second", "", {"Gold": 3, "Wood": 4} as Dictionary[String, int])
+	definition.player_uis = [first, second] as Array[PlayerUiRes]
+	server_state = ServerState.new(definition)
+	server_node.server_state = server_state
+	var players: Dictionary[int, Player] = server_state.data_manager.get_players()
+	var first_player: Player = players.values().filter(func(player: Player) -> bool: return player.player_name == "First")[0]
+	var second_player: Player = players.values().filter(func(player: Player) -> bool: return player.player_name == "Second")[0]
+	server_state.join(2)
+	server_state.assign_peer_to_team(2, first_player.team.team_id)
+	server_state.join(3)
+	server_state.assign_peer_to_team(3, second_player.team.team_id)
+	var first_snapshot: Dictionary = server_node._create_state_update_dict(2)["player_resources"]
+	var second_snapshot: Dictionary = server_node._create_state_update_dict(3)["player_resources"]
+	assert_eq(first_snapshot, {first_player.player_id: {"Gold": 8, "Wood": 0}})
+	assert_eq(second_snapshot, {second_player.player_id: {"Gold": 3, "Wood": 4}})
+	server_state.data_manager.set_resource_amount(first_player.player_id, "Gold", 0)
+	first_snapshot = server_node._create_state_update_dict(2)["player_resources"]
+	assert_eq(first_snapshot, {first_player.player_id: {"Gold": 0, "Wood": 0}})
+	assert_eq(server_node._create_state_update_dict(99)["player_resources"], {})
+
+
 func test_production_requests_require_an_idle_owned_producer_and_eligible_target() -> void:
 	var manager: GameDataManager = server_state.data_manager
 	var definition: GameDefinition = manager.get_game_defintion()

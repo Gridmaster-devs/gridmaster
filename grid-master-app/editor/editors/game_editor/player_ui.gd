@@ -5,10 +5,13 @@ const KEY_UNIT_OPTION_PATH := "EditorPanel/TopVBox/ScrollContainer/ContentsVBox/
 
 @onready var _teams_vbox = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/TeamsVbox
 @onready var _player_name_ui = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/LineEdit
+@onready var _starting_resources_title: Label = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/StartingResourcesTitle
+@onready var _starting_resources_section: VBoxContainer = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/StartingResources
 
 
 var _teams: Dictionary[String, bool] = {}
 var _team_uis: Dictionary[String, LabelCheckbox] = {}
+var _resource_amount_uis: Dictionary[String, SpinBox] = {}
 
 ##signals
 signal team_unselected(team_name: String)
@@ -20,6 +23,52 @@ func _ready() -> void:
 	TooltipHelper.apply($EditorPanel/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/Label, "game", "player_name")
 	TooltipHelper.apply($EditorPanel/TopVBox/ScrollContainer/ContentsVBox/KeyUnitHBox/Label, "game", "player_key_unit")
 	_player_name_ui.text_changed.connect(_on_name_changed)
+
+func sync_resources(resources: Array[String]) -> void:
+	if not is_node_ready():
+		call_deferred("sync_resources", resources.duplicate())
+		return
+	apply_pending_resource_edits()
+	var existing: Dictionary[String, int] = {}
+	for resource_name in _resource_amount_uis:
+		var amount_ui: SpinBox = _resource_amount_uis[resource_name]
+		existing[resource_name] = int(amount_ui.value)
+	var wanted: Array[String] = []
+	for resource_name in resources:
+		if resource_name != "" and not wanted.has(resource_name):
+			wanted.append(resource_name)
+	for resource_name in _resource_amount_uis.keys():
+		if not wanted.has(resource_name):
+			var removed: SpinBox = _resource_amount_uis[resource_name]
+			_resource_amount_uis.erase(resource_name)
+			removed.get_parent().get_parent().remove_child(removed.get_parent())
+			removed.get_parent().queue_free()
+	for resource_name in wanted:
+		if not _resource_amount_uis.has(resource_name):
+			var row := HBoxContainer.new()
+			var label := Label.new()
+			label.text = resource_name
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var amount_ui := SpinBox.new()
+			amount_ui.min_value = 0
+			amount_ui.max_value = 2147483647
+			amount_ui.step = 1
+			amount_ui.value = 0
+			row.add_child(label)
+			row.add_child(amount_ui)
+			_starting_resources_section.add_child(row)
+			_resource_amount_uis[resource_name] = amount_ui
+		else:
+			var row := _resource_amount_uis[resource_name].get_parent()
+			_starting_resources_section.move_child(row, _starting_resources_section.get_child_count() - 1)
+			_resource_amount_uis[resource_name].value = existing.get(resource_name, 0)
+	_starting_resources_section.visible = not wanted.is_empty()
+	_starting_resources_title.visible = not wanted.is_empty()
+
+func apply_pending_resource_edits() -> void:
+	for amount_ui in _resource_amount_uis.values():
+		if amount_ui.get_line_edit().is_editing():
+			amount_ui.apply()
 
 
 func sync_teams(teams: Array) -> void: 
@@ -145,6 +194,9 @@ func _set_selected_key_unit_name(unit_name: String) -> void:
 func import(res: PlayerUiRes) -> void: 
 	reload_teams(res.get_teams())
 	_player_name_ui.text = res.get_player_name()
+	var saved_resources := res.get_starting_resources()
+	for resource_name in _resource_amount_uis:
+		_resource_amount_uis[resource_name].value = maxi(0, saved_resources.get(resource_name, 0))
 	name_changed.emit(res.get_player_name())
 	call_deferred("_apply_imported_key_unit", res.get_key_unit_type_name())
 
@@ -153,7 +205,12 @@ func _apply_imported_key_unit(unit_name: String) -> void:
 
 func export() -> PlayerUiRes: 
 	var res = PlayerUiRes.new()
-	res.init(_teams, _player_name_ui.text, _get_selected_key_unit_name())
+	var starting_resources: Dictionary[String, int] = {}
+	apply_pending_resource_edits()
+	for resource_name in _resource_amount_uis:
+		var amount_ui: SpinBox = _resource_amount_uis[resource_name]
+		starting_resources[resource_name] = int(amount_ui.value)
+	res.init(_teams, _player_name_ui.text, _get_selected_key_unit_name(), starting_resources)
 	return res
 
 

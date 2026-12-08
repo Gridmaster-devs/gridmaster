@@ -29,6 +29,7 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 	new_game_definition.game_name = game_definition_resource.game_name
 	new_game_definition.resources = game_definition_resource.load_resources()
 	new_game_definition.resource_icons = game_definition_resource.load_resource_icons()
+	new_game_definition.resource_abbreviations = game_definition_resource.load_resource_abbreviations()
 	new_game_definition._grid = GameGrid.initFromMapResource(game_definition_resource.loadMap())
 	
 	var game_def_teams: Array[TeamUiRes] = game_definition_resource.team_uis
@@ -67,6 +68,11 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 			key_unit_type = new_game_definition.unit_types[unit_name_type_dict[key_unit_name]]
 		#add the player 
 		var p_id = new_game_definition.add_player(player_name, team_id_dict[player_team], false, key_unit_type)
+		var starting_resources := player.get_starting_resources()
+		for resource_name in new_game_definition.resources:
+			var starting_amount: int = maxi(0, starting_resources.get(resource_name, 0))
+			if starting_amount > 0:
+				new_game_state.set_resource_amount(p_id, resource_name, starting_amount)
 		player_name_id_dict[player_name] = p_id
 		#add the client player as the first one
 		if !client_player_added: 
@@ -170,6 +176,9 @@ func get_player_resources(player_id: int) -> Dictionary[String, int]:
 ## Returns the icons of the global resources by name. Resources without an icon aren't in it.
 func get_resource_icons() -> Dictionary[String, Texture2D]:
 	return _game_definition.resource_icons
+
+func get_resource_abbreviations() -> Dictionary[String, String]:
+	return _game_definition.resource_abbreviations
 
 # Checks if the target tile is visible to the given player (defaults to client player)
 func is_tile_visible(tile_pos: Vector2i, player_id: int = -2) -> bool:

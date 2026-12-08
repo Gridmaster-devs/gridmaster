@@ -12,6 +12,7 @@ extends Resource
 @export var resources: Array[String] = []
 ## Icons of the global resources by resource name. Resources without an icon aren't in it.
 @export var resource_icons: Dictionary[String, Texture2D] = {}
+@export var resource_abbreviations: Dictionary[String, String] = {}
 
 func save_units(unit_array : Array[UnitResource]):
 	if (unit_array != null):
@@ -35,6 +36,12 @@ func save_resource_icons(icons: Dictionary[String, Texture2D]) -> void:
 
 func load_resource_icons() -> Dictionary[String, Texture2D]:
 	return resource_icons.duplicate()
+
+func save_resource_abbreviations(abbreviations: Dictionary[String, String]) -> void:
+	resource_abbreviations = abbreviations.duplicate()
+
+func load_resource_abbreviations() -> Dictionary[String, String]:
+	return resource_abbreviations.duplicate()
 
 func load_units() -> Array[UnitResource]:
 	return units.duplicate_deep()

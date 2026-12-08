@@ -211,6 +211,7 @@ func _remove_team_units_from_map(team_name: String) -> void:
 func _clear_players() -> void:
 	_players.clear()
 	for player_ui in _player_uis:
+		player_ui.apply_pending_resource_edits()
 		_players_container.remove_child(player_ui)
 		player_ui.queue_free()
 	_player_uis.clear()
@@ -248,6 +249,7 @@ func _add_new_player() -> PlayerUi:
 		return null
 	_players_container.add_child(new_player_ui)
 	new_player_ui.init_teams(team_names)
+	new_player_ui.sync_resources(_game_rules.get_resources())
 	_sync_player_key_units_for(new_player_ui)
 	_player_uis.append(new_player_ui)
 	#signals
@@ -350,12 +352,24 @@ func _on_tab_changed(tab_id: int) -> void:
 
 #resources#
 func _on_resources_changed(resources: Array[String]) -> void:
+	for player_ui in _player_uis:
+		player_ui.sync_resources(resources)
 	editor_main.set_resources(resources)
 
 
 ##IMPORT / EXPORT 
 # called by pressing the save button
 func save_to_file():
+	var abbreviation_error := _game_rules.validate_resource_abbreviations()
+	if abbreviation_error != "":
+		var dialog := AcceptDialog.new()
+		dialog.title = "Invalid resource abbreviation"
+		dialog.dialog_text = abbreviation_error
+		add_child(dialog)
+		dialog.confirmed.connect(dialog.queue_free)
+		dialog.canceled.connect(dialog.queue_free)
+		dialog.popup_centered()
+		return
 	var units = editor_main.get_units()
 	var map = editor_main.getMap()
 	
@@ -372,6 +386,7 @@ func save_to_file():
 	game_resource.save_rules(_game_rules.get_rules())
 	game_resource.save_resources(_game_rules.get_resources())
 	game_resource.save_resource_icons(_game_rules.get_resource_icons())
+	game_resource.save_resource_abbreviations(_game_rules.get_resource_abbreviations())
 	ftm.download_data(game_resource, game_name + ".tres", "*.tres", true)
 
 func load_from_file() -> void:
@@ -384,7 +399,7 @@ func load_from_resource(resource : GameDefinitionResource) -> void:
 		return
 
 	# Action panels need the incoming resource names when units are installed.
-	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons())
+	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons(), resource.load_resource_abbreviations())
 	editor_main.install_units(planned_ids)
 
 	set_game_name(resource.game_name)
