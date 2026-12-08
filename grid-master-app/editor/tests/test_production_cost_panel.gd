@@ -76,3 +76,16 @@ func test_standalone_unit_round_trip() -> void:
 	assert_eq(saved.get_attribute_value("health"), 17.0)
 	assert_eq(saved.load_actions().size(), 1)
 	assert_true(saved.load_actions()[0] is MoveCost)
+
+func test_undefined_consume_produce_references_survive_reload() -> void:
+	var item: ActionPanelItem = load("res://editor/editors/unit_editor/Action panels/ActionPanelItem.tscn").instantiate()
+	add_child_autofree(item)
+	var resources: Array[String] = ["Gold"]
+	item.resources = resources
+	var action := ConsumeProduce.new()
+	action.consumed_resource = "Missing input"
+	action.produced_resource = "Missing output"
+	item.load_from_action(action)
+	var saved: ConsumeProduce = item.child_panel.save_to_action()
+	assert_eq(saved.consumed_resource, "Missing input")
+	assert_eq(saved.produced_resource, "Missing output")

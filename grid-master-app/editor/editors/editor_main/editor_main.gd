@@ -30,8 +30,8 @@ func install_units(planned_ids: Dictionary[UnitResource, int]) -> void:
 
 
 # tells the unit editor which resources units can consume or produce
-func set_resources(resources_p : Array[String]):
-	unit_editor.set_resources(resources_p)
+func set_resources(resources_p: Array[String], old_name: String = "", new_name: String = ""):
+	unit_editor.set_resources(resources_p, old_name, new_name)
 
 
 func getMap() -> MapResource:

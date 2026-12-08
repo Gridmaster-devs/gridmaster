@@ -351,15 +351,17 @@ func _on_tab_changed(tab_id: int) -> void:
 		_sync_player_libraries()
 
 #resources#
-func _on_resources_changed(resources: Array[String]) -> void:
+func _on_resources_changed(resources: Array[String], old_name: String, new_name: String) -> void:
 	for player_ui in _player_uis:
-		player_ui.sync_resources(resources)
-	editor_main.set_resources(resources)
+		player_ui.sync_resources(resources, old_name, new_name)
+	editor_main.set_resources(resources, old_name, new_name)
 
 
 ##IMPORT / EXPORT 
 # called by pressing the save button
 func save_to_file():
+	if not _game_rules.commit_pending_resource_names():
+		return
 	var abbreviation_error := _game_rules.validate_resource_abbreviations()
 	if abbreviation_error != "":
 		var dialog := AcceptDialog.new()

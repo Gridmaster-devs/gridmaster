@@ -110,12 +110,27 @@ func install_units(planned_ids: Dictionary[UnitResource, int]) -> void:
 ##
 ## Called by the editor main when the game's resources change.
 ## The array is updated in place because the action panels hold a reference to it.
-func set_resources(resources_p : Array[String]) -> void:
+func set_resources(resources_p: Array[String], old_name: String = "", new_name: String = "") -> void:
+	if old_name != "":
+		for unit in get_units():
+			if unit.get_attribute_value("production_cost_resource") == old_name:
+				unit.set_attribute("production_cost_resource", new_name)
+			for action in unit.load_actions():
+				if action is ConsumeProduce:
+					if action.consumed_resource == old_name:
+						action.consumed_resource = new_name
+					if action.produced_resource == old_name:
+						action.produced_resource = new_name
+				elif action is MoveCost and action.cost_resource == old_name:
+					action.cost_resource = new_name
 	var selected_value: String = cost_resource.get_item_metadata(cost_resource.selected) if cost_resource != null and cost_resource.selected >= 0 else ConsumeProduce.NO_RESOURCE
 	var new_resources: Array[String] = resources_p.duplicate()
 	resources.clear()
 	resources.append_array(new_resources)
-	if cost_resource != null:
+	if old_name != "" and unit_resource != null:
+		_load_cost_resource(unit_resource)
+		action_panel.load_from_resource(unit_resource)
+	elif cost_resource != null:
 		_rebuild_cost_resources(selected_value)
 
 

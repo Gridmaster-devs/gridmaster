@@ -24,11 +24,16 @@ func _ready() -> void:
 	TooltipHelper.apply($EditorPanel/TopVBox/ScrollContainer/ContentsVBox/KeyUnitHBox/Label, "game", "player_key_unit")
 	_player_name_ui.text_changed.connect(_on_name_changed)
 
-func sync_resources(resources: Array[String]) -> void:
+func sync_resources(resources: Array[String], old_name: String = "", new_name: String = "") -> void:
 	if not is_node_ready():
-		call_deferred("sync_resources", resources.duplicate())
+		call_deferred("sync_resources", resources.duplicate(), old_name, new_name)
 		return
 	apply_pending_resource_edits()
+	if old_name != "" and _resource_amount_uis.has(old_name):
+		var renamed: SpinBox = _resource_amount_uis[old_name]
+		_resource_amount_uis.erase(old_name)
+		_resource_amount_uis[new_name] = renamed
+		(renamed.get_parent().get_child(0) as Label).text = new_name
 	var existing: Dictionary[String, int] = {}
 	for resource_name in _resource_amount_uis:
 		var amount_ui: SpinBox = _resource_amount_uis[resource_name]
