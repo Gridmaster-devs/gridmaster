@@ -50,7 +50,7 @@ func _ready() -> void:
 
 
 ## Fills the card with the unit's information. Call after add_to_tree().
-func set_unit_info(unit: Unit, game_data_manager: GameDataManager) -> void:
+func set_unit_info(unit: Unit, game_data_manager: GameDataManager, can_issue_orders: Callable) -> void:
 	_portrait.texture = unit.type.texture
 	_name_label.text = unit.get_unit_name()
 	_owner_label.text = unit.player.player_name if unit.player != null else "Neutral"
@@ -74,7 +74,7 @@ func set_unit_info(unit: Unit, game_data_manager: GameDataManager) -> void:
 		_resources_section.add_child(line_label)
 	_resources_section.visible = _resources_section.get_child_count() > 1
 
-	_set_production(game_data_manager.get_unit_by_id(unit.getId()), game_data_manager)
+	_set_production(game_data_manager.get_unit_by_id(unit.getId()), game_data_manager, can_issue_orders)
 
 
 ## Formats an attribute's value for the card, e.g. 2.0 -> "2", a movement type -> "Walking", true -> "Yes"
@@ -141,14 +141,14 @@ func _add_stat(stat_name: String, value: String) -> void:
 	_stats_grid.add_child(row)
 
 
-func _set_production(unit: Unit, game_data_manager: GameDataManager) -> void:
+func _set_production(unit: Unit, game_data_manager: GameDataManager, can_issue_orders: Callable) -> void:
 	# Other players' units don't show what they produce or let the player order production
 	if not unit.type.is_production_unit or unit.get_player_id() != game_data_manager.get_client_player_id():
 		return
-	if unit.current_action == null:
+	if unit.current_action == null and can_issue_orders.call():
 		var item : ProductionControlItem = PRODUCTION_CONTROL_ITEM_SCENE.instantiate()
 		_production_section.add_child(item)
-		item.setup(unit.getId(), game_data_manager)
+		item.setup(unit.getId(), game_data_manager, can_issue_orders)
 		item.production_selected.connect(_on_production_selected)
 	elif unit.current_action is ProductionAction:
 		var action : ProductionAction = unit.current_action as ProductionAction

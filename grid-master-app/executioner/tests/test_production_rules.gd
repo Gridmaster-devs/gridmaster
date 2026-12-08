@@ -264,7 +264,7 @@ func test_production_control_ignores_unit_from_replaced_state():
 	var producer: Unit = game_state.addUnit(producer_type, Vector2i(0, 0), game_def.players.get(player_id))
 	var control: ProductionControlItem = load("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/production_control_item.tscn").instantiate()
 	add_child_autofree(control)
-	control.setup(producer.getId(), game_manager)
+	control.setup(producer.getId(), game_manager, func(): return true)
 	game_manager.replace_game_state(game_state.deep_copy())
 	control._on_pressed()
 	assert_null(producer.current_action)
@@ -306,3 +306,20 @@ func test_ai_race_costs_and_durations_load() -> void:
 			assert_eq(type.production_cost_amount, int(amount))
 	costs.sort()
 	assert_eq(costs, [10, 20, 40, 70, 100, 500] as Array[int])
+
+func test_spawned_unit_produces_resources_only_next_round() -> void:
+	GameArgs.initialize(game_manager, {})
+	var produced := create_produced_type("Mine", "Gold", 0, 1)
+	var income := ConsumeProduce.new()
+	income.consumed_resource = ConsumeProduce.NO_RESOURCE
+	income.produced_resource = "Gold"
+	income.produced_amount = 4
+	produced.consume_produce_actions.append(income)
+	add_producer(produced)
+	game_manager.process_turn()
+	assert_eq(game_manager.get_turn_number(), 1)
+	assert_eq(game_manager.get_units().size(), 2)
+	assert_eq(game_manager.get_player_resources(player_id)["Gold"], 0)
+	game_manager.process_turn()
+	assert_eq(game_manager.get_turn_number(), 2)
+	assert_eq(game_manager.get_player_resources(player_id)["Gold"], 4)

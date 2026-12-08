@@ -42,6 +42,7 @@ var movement_left : int # How many points of movement the unit still has left
 
 var _unit_information_popup: UnitInformationPopup = null
 var _game_over_popup: GameOverPopup = null
+var _turn_submitted := false
 var _game_over := false
 var _client_player_eliminated := false
 var _eliminated_players: Array[int] = []
@@ -104,103 +105,16 @@ func local_init_game(game_definition_resource: GameDefinitionResource):
 	initGraphics()
 	
 	MessageDispatcher.broadcast_message("Game \"%s\" loaded." % data_manager.get_game_name())
-	_log_round_started(data_manager.get_turn_number())
+	_process_post_turn_elimination()
+	if not _game_over:
+		_log_round_started(data_manager.get_turn_number())
 
 
-## Ends the turn and processes all the actions that have been queued up.
-## Unit actions are processed before other actions.
-## NOTE This method increments the game state by directly mutating game state. Contrast with [method GameMaster.process_end_turn_local_factory]
-func process_end_turn_local() -> void:
-	
-	var unit_array = data_manager.get_units().values()
-	var sort_func : Callable = GameArgs.args.get(GameArgs.ArgType.UNIT_INITIATIVE_FUNC)
-	sort_func.call(unit_array)
-	
-	# Looping through the move actions until every unit has stopped
-	# (reached their destination, or gotten stopped by a fight or something else)
-	var done = false
-	while(done == false):
-		done = true
-		
-		# Advance one step in each MoveAction
-		for unit : Unit in unit_array:
-			if (unit.current_action is MoveAction and unit.has_stopped() == false):
-				done = false
-				(unit.current_action as MoveAction).step()
-		
-		data_manager.remove_dead_units(unit_array)
-
-	# Units consume and produce global resources
-	data_manager.process_resources()
-
-	# Go through other actions. Only production actions at this time
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			(unit.current_action as ProductionAction).handle_turn()
-	
-	# Clear actions
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			if unit.current_action.finished:
-				unit.current_action = null
-		else:
-			unit.current_action = null
-		
-	
-	data_manager.increment_turn_number()
-
-## Ends the turn and processes all the actions that have been queued up.
-## Unit actions are processed before other actions.
-## NOTE This method does not increment the game state on its own, but returns a new gamestate that can be mounted. Contrast with [method GameMaster.process_end_turn_local]
-## INFO Essentially a proof of concept that game_state is now a completely portable object that can be mounted at will
+## Simulate on a copy, leaving the original unit objects unchanged.
 func process_end_turn_local_builder() -> GameState:
-	var new_game_state = data_manager.get_game_state().deep_copy()
-	
-	# Have to mount new game state here because actions rely on it right now
+	var new_game_state := data_manager.get_game_state().deep_copy()
 	data_manager.replace_game_state(new_game_state)
-
-	# Moves and new productions are paid for before anything moves, the same as on the server.
-	# See GameDataManager.charge_move_costs and charge_production_costs for the rules.
-	data_manager.charge_move_costs()
-	data_manager.charge_production_costs()
-
-	var unit_array = new_game_state._units.values()
-	var sort_func : Callable = GameArgs.args.get(GameArgs.ArgType.UNIT_INITIATIVE_FUNC)
-	sort_func.call(unit_array)
-	
-	# Looping through the move actions until every unit has stopped
-	# (reached their destination, or gotten stopped by a fight or something else)
-	var done = false
-	while(done == false):
-		done = true
-		
-		# Advance one step in each MoveAction
-		for unit : Unit in unit_array:
-			if (unit.current_action is MoveAction and unit.has_stopped() == false):
-				done = false
-				(unit.current_action as MoveAction).step()
-		
-		data_manager.remove_dead_units(unit_array)
-
-	# Units consume and produce global resources
-	data_manager.process_resources()
-
-	# Go through other actions. Only production actions at this time
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			(unit.current_action as ProductionAction).handle_turn()
-	
-	# Clear actions
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			if unit.current_action.finished:
-				unit.current_action = null
-		else:
-			unit.current_action = null
-
-
-	new_game_state.increment_turn_number()
-	
+	data_manager.process_turn()
 	return new_game_state
 
 ## Initializes the user interface and graphics elements at the start of the game
@@ -214,12 +128,11 @@ func load_game_from_file() -> void:
 
 
 func end_turn_local() -> void:
-	if _game_over:
+	if not can_issue_orders():
 		return
 	var previous_resources := data_manager.get_player_resources(data_manager.get_client_player_id())
 	_custom_graphics.clear()
-	var new_state = process_end_turn_local_builder()
-	data_manager.replace_game_state(new_state)
+	process_end_turn_local_builder()
 	_update_resource_deltas(previous_resources)
 	units_changed.emit()
 	_process_post_turn_elimination()
@@ -227,7 +140,7 @@ func end_turn_local() -> void:
 		_log_round_started(data_manager.get_turn_number())
 
 func end_turn() -> void:
-	if _game_over:
+	if not can_issue_orders():
 		return
 	_clear_unit_selection()
 	if Global.game_type == Global.GameType.SINGLEPLAYER:
@@ -305,6 +218,7 @@ func _on_game_state_received(state_update: Dictionary) -> void:
 		_fail_multiplayer_load("Invalid initial game state from server.")
 		return
 	_resource_deltas.clear()
+	_turn_submitted = bool(state_update["turn_submitted"])
 	_apply_state_update(state_update)
 	switch_gui_scene(IN_GAME_DEFAULT_GUI, data_manager.get_game_name())
 	ui_state = UIState.IN_GAME_DEFAULT
@@ -312,16 +226,18 @@ func _on_game_state_received(state_update: Dictionary) -> void:
 	_apply_eliminated_players_from_state(state_update)
 	if state_update.get("game_over", false):
 		_finish_game_from_state(state_update)
-	elif state_update.get("eliminated_players", []).has(data_manager.get_client_player_id()):
-		gui_scene.set_eliminated()
+	elif _eliminated_players.has(data_manager.get_client_player_id()):
+		_detect_local_player_elimination(state_update)
 	elif state_update.get("turn_submitted", false):
 		gui_scene.set_waiting()
 	else:
 		_log_round_started(int(state_update["turn_number"]))
 
 func end_network_game_turn() -> void:
-	if _game_over:
+	if not can_issue_orders():
 		return
+	_turn_submitted = true
+	_clear_unit_selection()
 	_custom_graphics.clear()
 
 	# Compile locally assigned actions into the queue for server to process
@@ -357,6 +273,7 @@ func end_network_game_turn() -> void:
 	GML.log("[Client] Turn ended, waiting for server...", GML.LogLevel.DEBUG)
 
 func _on_turn_ended(state_update: Dictionary):
+	_turn_submitted = false
 	_apply_state_update(state_update, true)
 	_broadcast_server_messages(state_update)
 	_apply_eliminated_players_from_state(state_update)
@@ -391,14 +308,12 @@ func _process_post_turn_elimination() -> void:
 	if _game_over or data_manager == null:
 		return
 	var players := data_manager.get_players()
-	var units := data_manager.get_units()
-	for player_id in GameElimination.get_newly_eliminated(players, units, _eliminated_players):
-		_eliminated_players.append(player_id)
+	for player_id in data_manager.process_eliminations(_eliminated_players):
 		var player: Player = players[player_id]
 		MessageDispatcher.broadcast_message("%s has been eliminated." % player.player_name)
-		if player_id == data_manager.get_client_player_id():
-			_on_local_player_eliminated()
 	_check_for_victory()
+	if not _game_over:
+		_detect_local_player_elimination({})
 
 func _on_local_player_eliminated() -> void:
 	if _client_player_eliminated:
@@ -435,6 +350,7 @@ func _finish_game_from_state(state_update: Dictionary) -> void:
 	var my_player_id := data_manager.get_client_player_id()
 	var winner_id: int = state_update.get("winner_player_id", -1)
 	if winner_id == my_player_id:
+		_client_player_eliminated = _eliminated_players.has(my_player_id)
 		_end_game("You won!")
 	elif _eliminated_players.has(my_player_id) or state_update.get("eliminated_players", []).has(my_player_id):
 		if not _client_player_eliminated:
@@ -458,6 +374,7 @@ func _display_result_popup(message: String) -> void:
 
 func _reset_game_over_state() -> void:
 	_game_over = false
+	_turn_submitted = false
 	_client_player_eliminated = false
 	_eliminated_players.clear()
 	if _game_over_popup != null:
@@ -465,6 +382,9 @@ func _reset_game_over_state() -> void:
 		_game_over_popup = null
 
 func _apply_state_update(state_update: Dictionary, completed_round: bool = false) -> void:
+	_clear_unit_selection()
+	if _custom_graphics != null:
+		_custom_graphics.clear()
 	# Create units from the dictionary
 	if data_manager != null:
 		var previous_resources := data_manager.get_player_resources(data_manager.get_client_player_id())
@@ -537,9 +457,11 @@ func _apply_production_state(unit: Unit, u_state: Dictionary) -> void:
 ##
 ## Called by the graphics element or its children via a group.
 ## Calls the appropriate input handler based on the UI state.
+func can_issue_orders() -> bool:
+	return not _turn_submitted and not _game_over and not _client_player_eliminated
+
+
 func receive_ui_event(event : StateMachineEvent):
-	if _game_over or _client_player_eliminated:
-		return
 	
 	if (event is MouseMovedToTileEvent):
 		_custom_graphics.draw_tile_cursor(event.new_pos)
@@ -683,7 +605,7 @@ func _handle_event_default_in_game(event : StateMachineEvent):
 
 
 			# Other players' units only show their information, they can't be given orders
-			if unit.get_player_id() != data_manager.get_client_attributes().client_player_id:
+			if unit.get_player_id() != data_manager.get_client_attributes().client_player_id or not can_issue_orders():
 				moved_unit = null
 				_show_unit_information(unit)
 				return
@@ -728,6 +650,8 @@ func _handle_event_default_in_game(event : StateMachineEvent):
 
 ## Handler for when the user has clicked on a unit and is moving it
 func _handle_event_unit_move(event : StateMachineEvent) -> void:
+	if not can_issue_orders() or moved_unit == null:
+		return
 	_custom_graphics.clear_id(moved_unit.getId())
 	
 	# User clicked on a tile
@@ -847,7 +771,7 @@ func _show_unit_information(unit: Unit) -> void:
 	_close_unit_information_popup()
 	_unit_information_popup = preload("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/unit_information_popup.tscn").instantiate()
 	_unit_information_popup.add_to_tree()
-	_unit_information_popup.set_unit_info(unit, data_manager)
+	_unit_information_popup.set_unit_info(unit, data_manager, can_issue_orders)
 	_unit_information_popup.production_selected.connect(_on_production_selected)
 
 

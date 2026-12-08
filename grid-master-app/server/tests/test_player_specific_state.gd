@@ -473,3 +473,125 @@ func test_allied_players_receive_only_their_own_private_state() -> void:
 	assert_true(allied["message_queue"].has("Ally secret"))
 	assert_false(first["units"][0].has("production_type_id"))
 	assert_true(allied["units"][0].has("production_type_id"))
+
+func test_elimination_cancels_paid_production_across_later_rounds() -> void:
+	GameArgs.initialize(server_state.data_manager, {})
+	var definition := server_state.data_manager.get_game_defintion()
+	var third_id := definition.add_player("Player 3", definition.get_player_by_id(other_player_id).team.team_id, false)
+	server_state.assign_peer_to_player(30, third_id)
+	var castle := create_castle(3, 3)
+	var producer := add_castle_producer(castle, player_id, Vector2i(0, 0))
+	var key := add_test_unit(player_id, Vector2i(0, 1))
+	definition.get_player_by_id(player_id).key_unit_type = key.type
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	add_test_unit(third_id, Vector2i(2, 0))
+	server_state.data_manager.set_resource_amount(player_id, "Gold", 5)
+	server_node._on_player_turn_end(PEER_ID, 0, [{"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}])
+	key._hp = 0
+	server_node._on_player_turn_end(OTHER_PEER_ID, 0, [])
+	server_node._on_player_turn_end(30, 0, [])
+	assert_true(server_state.is_player_eliminated(player_id))
+	assert_same(server_state.data_manager.get_unit_by_id(producer.getId()), producer)
+	assert_null(producer.current_action)
+	assert_eq(get_gold(player_id), 2)
+	for turn in [1, 2, 3]:
+		server_node._on_player_turn_end(OTHER_PEER_ID, turn, [])
+		server_node._on_player_turn_end(30, turn, [])
+	assert_eq(server_state.data_manager.get_turn_number(), 4)
+	assert_eq(server_state.data_manager.get_production_winner_id(), -1)
+	assert_false(server_state.game_over)
+	assert_eq(get_gold(player_id), 2)
+
+func test_completed_production_wins_in_same_round_as_elimination() -> void:
+	GameArgs.initialize(server_state.data_manager, {})
+	var castle := create_castle(1, 0)
+	var producer := add_castle_producer(castle, player_id, Vector2i(0, 0))
+	var key := add_test_unit(player_id, Vector2i(0, 1))
+	server_state.data_manager.get_player_by_id(player_id).key_unit_type = key.type
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	server_node._on_player_turn_end(PEER_ID, 0, [{"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}])
+	key._hp = 0
+	server_node._on_player_turn_end(OTHER_PEER_ID, 0, [])
+	assert_true(server_state.is_player_eliminated(player_id))
+	assert_true(server_state.game_over)
+	assert_eq(server_state.winner_player_id, player_id)
+
+func test_initial_elimination_snapshot_and_read_only_readiness() -> void:
+	var definition := server_state.data_manager.get_game_defintion()
+	var third_id := definition.add_player("Player 3", definition.get_player_by_id(other_player_id).team.team_id, false)
+	server_state.assign_peer_to_player(30, third_id)
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	add_test_unit(third_id, Vector2i(2, 0))
+	assert_false(server_state.are_all_players_finished())
+	assert_true(server_state.eliminated_players.is_empty())
+	assert_true(server_state.get_message_queue().is_empty())
+	server_state.process_eliminations_and_victory()
+	var snapshot: Dictionary = server_node._create_state_update_dict(PEER_ID)
+	assert_true(snapshot["eliminated_players"].has(player_id))
+	assert_false(snapshot["game_over"])
+	assert_false(snapshot["turn_submitted"])
+	assert_eq(snapshot["turn_number"], 0)
+	var messages := server_state.get_message_queue().duplicate()
+	server_state.players_ended_turn.append_array([other_player_id, third_id])
+	assert_true(server_state.are_all_players_finished())
+	assert_eq(server_state.get_message_queue(), messages)
+	assert_eq(server_state.eliminated_players, [player_id] as Array[int])
+
+func test_initial_terminal_winner_and_draw() -> void:
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	server_state.process_eliminations_and_victory()
+	var snapshot: Dictionary = server_node._create_state_update_dict(PEER_ID)
+	assert_true(snapshot["game_over"])
+	assert_eq(snapshot["winner_player_id"], other_player_id)
+	assert_eq(snapshot["turn_number"], 0)
+	var draw := ServerState.new(DEBUG_create_game_definition())
+	var definition := draw.data_manager.get_game_defintion()
+	var team := definition.add_team("Team", Color.WHITE, [])
+	definition.add_player("No units", team, false)
+	draw.process_eliminations_and_victory()
+	assert_true(draw.game_over)
+	assert_eq(draw.winner_player_id, -1)
+	assert_eq(draw.data_manager.get_turn_number(), 0)
+
+func test_single_player_and_server_simulate_identical_orders() -> void:
+	GameArgs.initialize(server_state.data_manager, {})
+	var saved: Callable = GameArgs.args[GameArgs.ArgType.UNIT_INITIATIVE_FUNC]
+	GameArgs.args[GameArgs.ArgType.UNIT_INITIATIVE_FUNC] = func(_units: Array[Unit]) -> void: pass
+	var castle := create_castle(3, 3)
+	castle.wins_when_produced = false
+	var producer := add_castle_producer(castle, player_id, Vector2i(0, 0))
+	var mover := add_test_unit(player_id, Vector2i(0, 2))
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	server_state.data_manager.set_resource_amount(player_id, "Gold", 7)
+	var path: Array[Vector2i] = [Vector2i(0, 2), Vector2i(1, 2)]
+	producer.current_action = ProductionAction.new(player_id, producer, server_state.data_manager, castle)
+	mover.current_action = MoveAction.new(path, player_id, mover, server_state.data_manager)
+	var local_manager := GameDataManager.new(server_state.data_manager.get_game_state().deep_copy(), server_state.data_manager.get_game_defintion(), ClientAttributes.new())
+	var local_producer := local_manager.get_unit_by_id(producer.getId())
+	var local_mover := local_manager.get_unit_by_id(mover.getId())
+	local_producer.current_action = ProductionAction.new(player_id, local_producer, local_manager, castle)
+	local_mover.current_action = MoveAction.new(path, player_id, local_mover, local_manager)
+	var local_original := local_manager.get_game_state()
+	var master := GameMaster.new()
+	master.data_manager = local_manager
+	master.process_end_turn_local_builder()
+	server_state.players_ended_turn.append_array([player_id, other_player_id])
+	server_node._try_complete_round()
+	assert_eq(local_manager.get_turn_number(), server_state.data_manager.get_turn_number())
+	assert_eq(local_manager.get_player_resources(player_id), server_state.data_manager.get_player_resources(player_id))
+	assert_eq(local_manager.get_units().size(), server_state.data_manager.get_units().size())
+	for unit: Unit in server_state.data_manager.get_units().values():
+		var local_unit := local_manager.get_unit_by_id(unit.getId())
+		assert_eq(local_unit.grid_position, unit.grid_position)
+		assert_eq(local_unit.hp, unit.hp)
+		assert_eq(local_unit.get_player_id(), unit.get_player_id())
+		if unit.current_action is ProductionAction:
+			assert_true(local_unit.current_action is ProductionAction)
+			assert_eq(local_unit.current_action.remaining_turns, unit.current_action.remaining_turns)
+	assert_eq(server_state.data_manager.get_player_resources(player_id)["Gold"], 2)
+	for unit: Unit in local_manager.get_units().values():
+		unit.current_action = null
+	for unit: Unit in local_original.getUnits():
+		unit.current_action = null
+	master.free()
+	GameArgs.args[GameArgs.ArgType.UNIT_INITIATIVE_FUNC] = saved

@@ -75,7 +75,7 @@ func DEBUG_assert_turn_cleanup(hit_points: Array[int], use_builder: bool) -> voi
 		for index: int in range(original_units.size()):
 			assert_eq(original_units[index].hp, hit_points[index])
 	else:
-		game_master.process_end_turn_local()
+		game_master.data_manager.process_turn()
 		result = game_master.data_manager.get_game_state()
 		assert_same(result, game_state)
 	assert_eq(result._turn_number, 8, "Exactly one turn must elapse")

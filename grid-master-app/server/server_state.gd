@@ -59,11 +59,6 @@ func are_all_players_finished() -> bool:
 	for player_id: int in peer_player_ids.values():
 		if is_player_eliminated(player_id):
 			continue
-		var player: Player = data_manager.get_players().get(player_id)
-		if player != null and not GameElimination.player_has_key_units(player, data_manager.get_units()):
-			mark_player_eliminated(player_id)
-			push_message("%s has been eliminated." % player.player_name)
-			continue
 		living += 1
 		if not players_ended_turn.has(player_id):
 			return false
@@ -76,8 +71,7 @@ func process_eliminations_and_victory() -> void:
 		return
 	var players := data_manager.get_players()
 	var units := data_manager.get_units()
-	for player_id in GameElimination.get_newly_eliminated(players, units, eliminated_players):
-		mark_player_eliminated(player_id)
+	for player_id in data_manager.process_eliminations(eliminated_players):
 		var player: Player = players[player_id]
 		push_message("%s has been eliminated." % player.player_name)
 	var winner := GameElimination.resolve_winner(players, units, eliminated_players, data_manager.get_production_winner_id())

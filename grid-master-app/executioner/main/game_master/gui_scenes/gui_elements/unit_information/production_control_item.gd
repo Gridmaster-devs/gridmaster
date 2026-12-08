@@ -8,14 +8,16 @@ signal production_selected
 
 var _unit: Unit
 var _game_data_manager: GameDataManager
+var _can_issue_orders: Callable
 
 # Setups the optionbutton and the produce
 
 
-func setup(unit_id: int, game_data_manager: GameDataManager) -> void:
+func setup(unit_id: int, game_data_manager: GameDataManager, can_issue_orders: Callable) -> void:
 	_selector.clear()
 	_unit = game_data_manager.get_unit_by_id(unit_id)
 	_game_data_manager = game_data_manager
+	_can_issue_orders = can_issue_orders
 	
 	for u in _unit.type.producible_units:
 		if u.production_cost_amount > 0 and u.production_cost_resource != ConsumeProduce.NO_RESOURCE and u.production_cost_resource != "":
@@ -28,7 +30,7 @@ func setup(unit_id: int, game_data_manager: GameDataManager) -> void:
 
 
 func _on_pressed() -> void:
-	if _unit == null or not _unit.type.is_production_unit or _unit.current_action != null:
+	if not _can_issue_orders.call() or _unit == null or not _unit.type.is_production_unit or _unit.current_action != null:
 		return
 	# The unit is from a game state that has been replaced, an order given to it would never run
 	if _game_data_manager.get_unit_by_id(_unit.getId()) != _unit:

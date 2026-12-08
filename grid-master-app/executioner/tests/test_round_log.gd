@@ -112,7 +112,7 @@ func test_snapshot_applies_capture_and_production_to_existing_unit() -> void:
 	producer.current_action = null
 	var popup: UnitInformationPopup = load("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/unit_information_popup.tscn").instantiate()
 	add_child_autofree(popup)
-	popup.set_unit_info(producer, manager)
+	popup.set_unit_info(producer, manager, game_master.can_issue_orders)
 	assert_true(popup._production_section.visible)
 	assert_true(popup._production_section.get_child(1) is ProductionControlItem)
 
@@ -164,7 +164,7 @@ func test_local_action_messages_precede_next_round() -> void:
 	producer.type.producible_units = [produced_type, same_name]
 	var control: ProductionControlItem = load("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/production_control_item.tscn").instantiate()
 	add_child_autofree(control)
-	control.setup(producer.getId(), game_master.data_manager)
+	control.setup(producer.getId(), game_master.data_manager, game_master.can_issue_orders)
 	control._selector.select(-1)
 	control._button.pressed.emit()
 	assert_null(producer.current_action)
@@ -275,3 +275,63 @@ func test_rejoined_player_with_submitted_turn_waits():
 	game_master._on_game_state_received(state)
 	assert_true((game_master.gui_scene as InGameDefaultGUI)._end_turn_button.disabled)
 	assert_eq((game_master.gui_scene as InGameDefaultGUI)._end_turn_button.text, "Waiting for others...")
+
+func test_waiting_blocks_action_mutations_and_restores_orders() -> void:
+	_start_multiplayer(0)
+	var waiting := WaitingMultiplayer.new()
+	get_tree().set_multiplayer(waiting)
+	var manager := game_master.data_manager
+	var producer: Unit = manager.get_units().values()[0]
+	var path: Array[Vector2i] = [producer.grid_position, producer.grid_position + Vector2i.RIGHT]
+	var action := MoveAction.new(path, manager.get_client_player_id(), producer, manager)
+	producer.current_action = action
+	game_master.end_network_game_turn()
+	game_master.end_network_game_turn()
+	assert_eq(waiting.submitted_actions.size(), 1)
+	game_master._handle_event_default_in_game(GridTileClickedEvent.new(MOUSE_BUTTON_LEFT, producer.grid_position))
+	assert_same(producer.current_action, action)
+	assert_ne(game_master.ui_state, GameMaster.UIState.UNIT_MOVE)
+	assert_not_null(game_master._unit_information_popup)
+	assert_false(game_master._unit_information_popup._production_section.visible)
+	var snapshot := _state_update(0)
+	snapshot["turn_submitted"] = true
+	game_master._on_game_state_received(snapshot)
+	assert_false(game_master.can_issue_orders())
+	var control: ProductionControlItem = load("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/production_control_item.tscn").instantiate()
+	add_child_autofree(control)
+	control.setup(producer.getId(), manager, game_master.can_issue_orders)
+	control._on_pressed()
+	assert_null(producer.current_action)
+	game_master._on_turn_ended(_state_update(1))
+	assert_true(game_master.can_issue_orders())
+	control._on_pressed()
+	assert_true(producer.current_action is ProductionAction)
+
+func test_reconnected_eliminated_player_cannot_order() -> void:
+	_start_multiplayer(0)
+	var manager := game_master.data_manager
+	var state := _state_update(0)
+	state["eliminated_players"] = [manager.get_client_player_id()]
+	game_master._on_game_state_received(state)
+	assert_true(game_master._client_player_eliminated)
+	assert_false(game_master.can_issue_orders())
+	var unit: Unit = manager.get_units().values()[0]
+	game_master._handle_event_default_in_game(GridTileClickedEvent.new(MOUSE_BUTTON_LEFT, unit.grid_position))
+	assert_null(unit.current_action)
+	assert_ne(game_master.ui_state, GameMaster.UIState.UNIT_MOVE)
+
+func test_same_round_production_winner_receives_win_result() -> void:
+	game_master.local_init_game(GAME)
+	var manager := game_master.data_manager
+	var producer: Unit = manager.get_units().values()[0]
+	var winner: UnitType = producer.type.producible_units[0]
+	winner.wins_when_produced = true
+	winner.production_cost = 1
+	var key := UnitType.debugType()
+	key.unit_name = "Missing key"
+	manager.get_player_by_id(manager.get_client_player_id()).key_unit_type = key
+	producer.current_action = ProductionAction.new(manager.get_client_player_id(), producer, manager, winner)
+	game_master.end_turn()
+	producer.current_action = null
+	assert_true(game_master._game_over)
+	assert_eq(game_master._game_over_popup._message_label.text, "You won!")

@@ -140,6 +140,7 @@ func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void
 		return
 	server_state = new_state
 	GameArgs.initialize(server_state.data_manager, game_def.game_rules)
+	server_state.process_eliminations_and_victory()
 	GML.log("[Upload] Game updated to: %s" % game_def.game_name, GML.LogLevel.INFO)
 	Networking.receive_upload_result.rpc_id(peer_id, true)
 
@@ -272,9 +273,6 @@ func _on_player_turn_end(peer_id: int, turn_number: int, action_queue: Array) ->
 	if player_id < 0 or server_state.is_player_eliminated(player_id) or server_state.players_ended_turn.has(player_id):
 		GML.log("Peer %d cannot submit this turn." % peer_id, GML.LogLevel.WARN)
 		return
-	var player: Player = server_state.data_manager.get_players().get(player_id)
-	if player == null or not GameElimination.player_has_key_units(player, server_state.data_manager.get_units()):
-		return
 	server_state.players_ended_turn.append(player_id)
 	for dict_action in action_queue:
 		_accept_unit_action(dict_action, player_id)
@@ -286,52 +284,9 @@ func _try_complete_round() -> void:
 
 	GML.log("All players have ended their turn. Processing actions..", GML.LogLevel.INFO)
 	
-	# Moves are paid for before anything moves. See GameDataManager.charge_move_costs for the rules.
-	for refused_unit in server_state.data_manager.charge_move_costs():
-		GML.log("Refused move of unit %d (player %d): %s" % [refused_unit.getId(), refused_unit.get_player_id(), GameDataManager.move_refused_message(refused_unit)], GML.LogLevel.INFO)
-	for refused_unit in server_state.data_manager.charge_production_costs():
-		GML.log("Refused production of unit %d (player %d)." % [refused_unit.getId(), refused_unit.get_player_id()], GML.LogLevel.INFO)
-
-	## Finally execute all the actions
-	var unit_array = server_state.data_manager.get_units().values()
-	var sort_func : Callable = GameArgs.args.get(GameArgs.ArgType.UNIT_INITIATIVE_FUNC)
-	sort_func.call(unit_array)
-	
-	# Looping through the move actions until every unit has stopped
-	# (reached their destination, or gotten stopped by a fight or something else)
-	var done = false
-	while not done:
-		done = true
-
-		# Advance one step in each MoveAction
-		for unit : Unit in unit_array:
-			if (unit.current_action is MoveAction and unit.has_stopped() == false):
-				done = false
-				(unit.current_action as MoveAction).step()
-
-		server_state.data_manager.remove_dead_units(unit_array)
-
-	# Units consume and produce global resources
-	server_state.data_manager.process_resources()
-
-	# Go through other actions. Only production actions at this time
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			(unit.current_action as ProductionAction).handle_turn()
-
-	# Eliminations and the winner are decided once, after every action, in the same order as single-player
+	server_state.data_manager.process_turn()
 	server_state.process_eliminations_and_victory()
 
-	## Clear turn related information and increment the turn number
-	# Clear actions
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			if unit.current_action.finished:
-				unit.current_action = null
-		else:
-			unit.current_action = null
-	
-	server_state.data_manager.increment_turn_number()
 	server_state.clear_player_turns()
 
 	GML.log("Turn completed. Server state has %d units." % server_state.data_manager.get_units().values().size(), GML.LogLevel.INFO)

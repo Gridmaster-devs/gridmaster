@@ -250,6 +250,41 @@ func remove_dead_units(unit_array: Array[Unit]) -> void:
 	unit_array.resize(write_index)
 
 
+## Processes one round on the mounted state.
+func process_turn() -> void:
+	charge_move_costs()
+	charge_production_costs()
+	var units: Array[Unit] = _game_state.getUnits()
+	var sort_func: Callable = GameArgs.args.get(GameArgs.ArgType.UNIT_INITIATIVE_FUNC)
+	sort_func.call(units)
+	var done := false
+	while not done:
+		done = true
+		for unit: Unit in units:
+			if unit.current_action is MoveAction and not unit.has_stopped():
+				done = false
+				(unit.current_action as MoveAction).step()
+		remove_dead_units(units)
+	process_resources()
+	for unit: Unit in units:
+		if unit.current_action is ProductionAction:
+			(unit.current_action as ProductionAction).handle_turn()
+	for unit: Unit in units:
+		if not unit.current_action is ProductionAction or unit.current_action.finished:
+			unit.current_action = null
+	increment_turn_number()
+
+
+## Updates permanent eliminations and cancels their unfinished production.
+func process_eliminations(eliminated: Array[int]) -> Array[int]:
+	var newly_eliminated := GameElimination.get_newly_eliminated(get_players(), get_units(), eliminated)
+	eliminated.append_array(newly_eliminated)
+	for unit: Unit in _game_state.getUnits():
+		if eliminated.has(unit.get_player_id()) and unit.current_action is ProductionAction:
+			unit.current_action = null
+	return newly_eliminated
+
+
 func add_unit(unit_type : UnitType, position : Vector2i, player : Player) -> void:
 	_game_state.addUnit(unit_type, position, player)
 

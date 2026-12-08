@@ -136,7 +136,7 @@ func test_card_shows_unit_and_production():
 	var producer: Unit = place_unit("Claude", Vector2i(6, 6))
 	var popup: UnitInformationPopup = POPUP_SCENE.instantiate()
 	add_child_autofree(popup)
-	popup.set_unit_info(producer, game_manager)
+	popup.set_unit_info(producer, game_manager, func(): return true)
 	assert_eq(popup._name_label.text, producer.get_unit_name())
 	assert_eq(popup._owner_label.text, producer.player.player_name)
 	assert_true(popup._production_section.visible)
@@ -153,6 +153,6 @@ func test_enemy_card_has_no_production_controls():
 			game_manager.get_client_attributes().client_player_id = other_player_id
 	var popup: UnitInformationPopup = POPUP_SCENE.instantiate()
 	add_child_autofree(popup)
-	popup.set_unit_info(producer, game_manager)
+	popup.set_unit_info(producer, game_manager, func(): return true)
 	assert_eq(popup._health_value.text, "15 / 15")
 	assert_false(popup._production_section.visible)
