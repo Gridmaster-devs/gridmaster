@@ -13,7 +13,7 @@ var tabs: TabContainer
 
 func before_each() -> void:
 	editor = EditorScene.instantiate()
-	add_child_autofree(editor)
+	add_child_autoqfree(editor)
 	game_editor = editor.game_editor
 	unit_editor = editor.unit_editor
 	tabs = editor.get_node("TabContainer")
@@ -919,7 +919,7 @@ func test_rename_updates_all_units_and_active_save_round_trip() -> void:
 		move.cost_resource = "Gold"
 		move.amount = 7
 		move.mode = MoveCost.Mode.REQUIRE
-		unit.set_attribute("health", 17)
+		unit.set_attribute("health", 17.0)
 		unit.save_actions([cp, move] as Array[Action])
 	assert_true(editor.set_units([first, second]))
 	unit_editor.tree_panel.tree_root.get_child(0).select(0)

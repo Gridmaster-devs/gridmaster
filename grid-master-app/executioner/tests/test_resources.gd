@@ -177,7 +177,7 @@ func test_starting_resources_initialize_by_assigned_player_id():
 #Test that the resource bar shows one entry per resource, with the icon only where there is one
 func test_resource_bar_shows_entries():
 	var gui: InGameDefaultGUI = preload("res://executioner/main/game_master/gui_scenes/in_game_default_gui.tscn").instantiate()
-	add_child_autofree(gui)
+	add_child_autoqfree(gui)
 	gui.set_resources({"Gold": 3, "Wood": 1} as Dictionary[String, int], {"Gold": create_icon(Color.YELLOW)} as Dictionary[String, Texture2D], {"Gold": "Au", "Wood": "W1"} as Dictionary[String, String])
 	await wait_process_frames(1)
 
@@ -193,7 +193,7 @@ func test_resource_bar_shows_entries():
 
 func test_resource_bar_shows_round_deltas():
 	var gui: InGameDefaultGUI = preload("res://executioner/main/game_master/gui_scenes/in_game_default_gui.tscn").instantiate()
-	add_child_autofree(gui)
+	add_child_autoqfree(gui)
 	gui.set_resources({"Gold": 3, "Wood": 1, "Stone": 0} as Dictionary[String, int], {} as Dictionary[String, Texture2D], {} as Dictionary[String, String], {"Gold": 2, "Wood": -3, "Stone": 0} as Dictionary[String, int])
 	var entries := gui._resources_container.get_children()
 	assert_eq(entries[0]._delta_label.text, "+2")
@@ -214,7 +214,7 @@ func test_round_delta_compares_player_balances():
 
 func test_local_round_delta_refresh_and_new_game_reset():
 	var master: GameMaster = preload("res://executioner/main/game_master/GameMaster.tscn").instantiate()
-	add_child_autofree(master)
+	add_child_autoqfree(master)
 	master.grid_graphics.tile_grid.tile_set = master.grid_graphics.tile_grid.tile_set.duplicate(true)
 	var definition: GameDefinitionResource = ProductionGame.duplicate_deep()
 	definition.save_resources(["Gold", "Wood"] as Array[String])
@@ -244,7 +244,7 @@ func test_local_round_delta_refresh_and_new_game_reset():
 
 func test_initial_network_sync_clears_previous_delta():
 	var master: GameMaster = preload("res://executioner/main/game_master/GameMaster.tscn").instantiate()
-	add_child_autofree(master)
+	add_child_autoqfree(master)
 	var definition: GameDefinitionResource = ProductionGame.duplicate_deep()
 	definition.save_resources(["Gold", "Wood"] as Array[String])
 	definition.save_resource_visibility({"Gold": false})
@@ -264,7 +264,7 @@ func test_initial_network_sync_clears_previous_delta():
 #Test that the resource bar hides the resources if the game has none
 func test_resource_bar_hidden_without_resources():
 	var gui: InGameDefaultGUI = preload("res://executioner/main/game_master/gui_scenes/in_game_default_gui.tscn").instantiate()
-	add_child_autofree(gui)
+	add_child_autoqfree(gui)
 	gui.set_resources({} as Dictionary[String, int], {} as Dictionary[String, Texture2D])
 	assert_false(gui._resources_container.visible)
 
@@ -288,15 +288,18 @@ func test_no_resource_message_without_resource_actions():
 
 func test_resource_bar_visibility_and_metadata():
 	var gui: InGameDefaultGUI = preload("res://executioner/main/game_master/gui_scenes/in_game_default_gui.tscn").instantiate()
-	add_child_autofree(gui)
+	add_child_autoqfree(gui)
 	var amounts := {"Gold": 7, "Wood": 4, "Stone": 2} as Dictionary[String, int]
 	var icon := create_icon(Color.YELLOW)
 	var icons := {"Gold": icon} as Dictionary[String, Texture2D]
 	var abbreviations := {"Gold": "AU", "Stone": "ST"} as Dictionary[String, String]
 	var deltas := {"Gold": -2, "Stone": 3} as Dictionary[String, int]
 	var visibility := {"Wood": false, "Gold": true} as Dictionary[String, bool]
+	var old_entries: Array[Node] = []
 	for i in 2:
 		gui.set_resources(amounts, icons, abbreviations, deltas, visibility)
+		for old_entry in old_entries:
+			assert_null(old_entry.get_parent())
 		var entries := gui._resources_container.get_children()
 		assert_eq(entries.size(), 2)
 		if entries.size() == 2:
@@ -306,8 +309,14 @@ func test_resource_bar_visibility_and_metadata():
 			assert_same(entries[0]._icon_rect.texture, icon)
 			assert_eq(entries[1]._name_label.text, "ST")
 			assert_eq(entries[1]._delta_label.text, "+3")
+		old_entries.append_array(entries)
 	gui.set_resources(amounts, icons, abbreviations, deltas, {"Gold": false, "Wood": false, "Stone": false} as Dictionary[String, bool])
+	for old_entry in old_entries:
+		assert_null(old_entry.get_parent())
 	assert_false(gui._resources_container.visible)
 	assert_eq(gui._resources_container.get_child_count(), 0)
 	gui.set_resources(amounts, icons, abbreviations, deltas, visibility)
 	assert_true(gui._resources_container.visible)
+	await get_tree().process_frame
+	for old_entry in old_entries:
+		assert_false(is_instance_valid(old_entry))
