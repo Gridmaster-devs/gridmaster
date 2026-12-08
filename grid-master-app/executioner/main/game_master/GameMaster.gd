@@ -432,18 +432,18 @@ func _apply_state_update(state_update: Dictionary, completed_round: bool = false
 
 ## Sets the unit's production from the server's state, which also clears the turn's other actions.
 ## Production carries over turns, so it is taken from the server every turn instead of being counted
-## down on the client. This also restores it for a player who reconnects. The owner gets what is
-## produced and the turns left, other players only that the unit is producing.
+## down on the client. Only the owner's production is restored, including on reconnect.
 func _apply_production_state(unit: Unit, u_state: Dictionary) -> void:
-	unit.hidden_production = false
 	unit.current_action = null
+	var player_id: int = data_manager.get_client_player_id()
+	if player_id < 0 or unit.get_player_id() != player_id:
+		return
 	if not u_state.get("producing", false):
 		return
 	var produced: UnitType = null
 	if u_state.has("production_type_id"):
 		produced = data_manager.get_unit_type_by_id(u_state["production_type_id"])
 	if produced == null:
-		unit.hidden_production = true
 		return
 	var action := ProductionAction.new(unit.get_player_id(), unit, data_manager, produced)
 	action.remaining_turns = u_state.get("production_remaining_turns", produced.production_cost)

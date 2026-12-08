@@ -65,10 +65,6 @@ var grid_position : Vector2i ## The current position of the unit on the grid
 # DANGER Forgoing this reference and using a global queue would be better for actions
 var current_action : UnitAction = null ## The action the unit is set to perform on this turn
 
-## In multiplayer, another player's unit that the server says is producing. Only the owner
-## learns what is produced, so the client has no production action for the unit.
-var hidden_production : bool = false
-
 ## Initializes the unit from a specific unit type
 func initFromUnitType() -> void:
 	assert(type != null, "Unit type should not be null!")
@@ -80,7 +76,6 @@ func deep_copy() -> Unit:
 	new_unit._hp = self._hp
 	new_unit._morale = self._morale
 	new_unit.unit_number = self.unit_number
-	new_unit.hidden_production = self.hidden_production
 	var old_action = self.current_action
 	if old_action == null:
 		new_unit.current_action = null
@@ -89,9 +84,9 @@ func deep_copy() -> Unit:
 	
 	return new_unit
 
-## Whether the unit is producing another unit, also when only the server knows what
+## Whether the unit has a production action
 func is_producing() -> bool:
-	return current_action is ProductionAction or hidden_production
+	return current_action is ProductionAction
 
 ## Returns the ID of the unit
 func getId() -> int:

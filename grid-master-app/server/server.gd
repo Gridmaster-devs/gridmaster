@@ -206,16 +206,17 @@ func _create_state_update_dict(peer_id: int) -> Dictionary:
 	var player_id: int = server_state.get_peer_player_id(peer_id)
 	var units_state = []
 	for unit in server_state.data_manager.get_units().values():
+		# Production status and details are private to the exact owner.
+		var show_production: bool = player_id >= 0 and unit.get_player_id() == player_id and unit.current_action is ProductionAction
 		var unit_state := {
 			"id": unit.getId(),
 			"position": unit.grid_position,
 			"hp": unit.hp,
 			"player_id": unit.player.player_id,
 			"type_id": unit.type.type_id,
-			"producing": unit.current_action is ProductionAction
+			"producing": show_production
 		}
-		# Only the owner learns what the unit produces and how long it takes
-		if unit.current_action is ProductionAction and player_id >= 0 and unit.get_player_id() == player_id:
+		if show_production:
 			var action: ProductionAction = unit.current_action as ProductionAction
 			unit_state["production_type_id"] = action.producible_unit.type_id
 			unit_state["production_remaining_turns"] = action.remaining_turns

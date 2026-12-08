@@ -16,9 +16,10 @@ func getScreenPosition() -> Vector2i:
 # This is required because _init() does not work when instantiating an instance
 # of a scene in Godot
 ## Initalizes the instance of the class
-func initialize(unit: Unit, screen_pos: Vector2) -> void:
+func initialize(unit: Unit, screen_pos: Vector2, viewer_player_id: int) -> void:
 	position = screen_pos
 	initSprite(unit)
+	_producing_label.visible = viewer_player_id >= 0 and unit.get_player_id() == viewer_player_id and unit.is_producing()
 
 
 ## Initalizes the sprite and the outline shader
@@ -35,8 +36,6 @@ func initSprite(unit: Unit):
 	set_instance_shader_parameter("team_color", unit.team.color)
 	if (GameArgs.no_unit_numbers == false):
 		unit_id_label.text = String.num_int64(unit.unit_id)
-	# Units that are producing another unit are marked on the map
-	_producing_label.visible = unit.is_producing()
 
 
 func update_screen_position(pos: Vector2i): 

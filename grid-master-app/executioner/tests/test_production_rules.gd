@@ -243,15 +243,21 @@ func test_client_restores_own_production_from_server():
 	assert_null(producer.current_action)
 	assert_false(producer.is_producing())
 
-#Test that another player's unit is shown producing without the client knowing what it produces
-func test_client_marks_other_players_production():
-	var other_unit: Unit = game_state.addUnit(UnitType.debugType(), Vector2i(0, 0), game_def.players.get(other_player_id))
+# Other players' production is never reconstructed, even from unexpected details.
+func test_client_does_not_restore_other_players_production():
+	var castle: UnitType = create_produced_type("Castle", ConsumeProduce.NO_RESOURCE, 0, 3)
+	castle.type_id = 7
+	game_def.unit_types[7] = castle
+	var other_unit: Unit = add_producer(castle, other_player_id)
 	var game_master: GameMaster = autofree(GameMaster.new())
 	game_master.data_manager = game_manager
-	game_master._apply_production_state(other_unit, {"producing": true})
+	game_master._apply_production_state(other_unit, {"producing": true, "production_type_id": 7, "production_remaining_turns": 2})
 	assert_null(other_unit.current_action)
-	assert_true(other_unit.is_producing())
-	assert_true(other_unit.deep_copy().is_producing())
+	assert_false(other_unit.is_producing())
+	other_unit.current_action = ProductionAction.new(other_player_id, other_unit, game_manager, castle)
+	game_master._apply_production_state(other_unit, {})
+	assert_null(other_unit.current_action)
+	assert_false(other_unit.is_producing())
 
 
 #ending the turn with the unit information open
@@ -323,3 +329,24 @@ func test_spawned_unit_produces_resources_only_next_round() -> void:
 	game_manager.process_turn()
 	assert_eq(game_manager.get_turn_number(), 2)
 	assert_eq(game_manager.get_player_resources(player_id)["Gold"], 4)
+
+# Rendering hides production for other players without changing their actions.
+func test_producing_label_only_visible_to_owner():
+	var allied_id: int = game_def.add_player("Ally", game_def.get_player_by_id(player_id).team.team_id, false)
+	var produced: UnitType = create_produced_type("Castle", ConsumeProduce.NO_RESOURCE, 0, 3)
+	var own: Unit = add_producer(produced, player_id, Vector2i(0, 0))
+	var idle: Unit = game_state.addUnit(UnitType.debugType(), Vector2i(1, 0), game_def.get_player_by_id(player_id))
+	var other: Unit = add_producer(produced, other_player_id, Vector2i(2, 0))
+	var allied: Unit = add_producer(produced, allied_id, Vector2i(3, 0))
+	var scene: PackedScene = load("res://executioner/main/grid_graphics/unit_container/unit_container.tscn")
+	for unit: Unit in [own, idle, other, allied]:
+		var container: UnitContainer = scene.instantiate()
+		add_child_autofree(container)
+		container.initialize(unit, Vector2.ZERO, player_id)
+		assert_eq(container.get_node("ProducingLabel").visible, unit == own)
+	assert_true(other.current_action is ProductionAction)
+	assert_true(allied.current_action is ProductionAction)
+	var unassigned: UnitContainer = scene.instantiate()
+	add_child_autofree(unassigned)
+	unassigned.initialize(own, Vector2.ZERO, -1)
+	assert_false(unassigned.get_node("ProducingLabel").visible)

@@ -121,7 +121,7 @@ func test_production_victory_comes_before_elimination() -> void:
 	assert_eq(count_messages("Player 1 wins!"), 1)
 	assert_eq(count_messages("Player 2 wins!"), 0)
 
-#Test that only the owner learns what a unit produces and how long it takes, other players only that it is producing
+#Test that production status and details are private to the exact owner
 func test_state_update_only_shows_production_to_owner() -> void:
 	var castle: UnitType = create_castle(3, 0)
 	var producer: Unit = add_castle_producer(castle, player_id, Vector2i(0, 0))
@@ -135,9 +135,23 @@ func test_state_update_only_shows_production_to_owner() -> void:
 	assert_eq(own_unit["production_remaining_turns"], 2)
 
 	var other_unit: Dictionary = server_node._create_state_update_dict(OTHER_PEER_ID)["units"][0]
-	assert_true(other_unit["producing"])
+	assert_false(other_unit["producing"])
 	assert_false(other_unit.has("production_type_id"))
 	assert_false(other_unit.has("production_remaining_turns"))
+	var game_def: GameDefinition = server_state.data_manager.get_game_defintion()
+	var allied_id: int = game_def.add_player("Ally", game_def.get_player_by_id(player_id).team.team_id, false)
+	server_state.assign_peer_to_player(30, allied_id)
+	for peer_id in [30, 99]:
+		var hidden: Dictionary = server_node._create_state_update_dict(peer_id)["units"][0]
+		assert_false(hidden["producing"])
+		assert_false(hidden.has("production_type_id"))
+		assert_false(hidden.has("production_remaining_turns"))
+	assert_same(producer.current_action, action)
+	producer.current_action = null
+	var idle: Dictionary = server_node._create_state_update_dict(PEER_ID)["units"][0]
+	assert_false(idle["producing"])
+	assert_false(idle.has("production_type_id"))
+	assert_false(idle.has("production_remaining_turns"))
 	clear_actions()
 
 #Test that when two players produce a winning unit in the same turn only the first is announced the winner
@@ -170,7 +184,21 @@ func test_multiplayer_production_lifecycle() -> void:
 	var order: Dictionary = {"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}
 
 	# Turn 1: the order is sent and paid
-	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [order])
+	var initial_turn: int = server_state.data_manager.get_turn_number()
+	server_node._on_player_turn_end(PEER_ID, initial_turn, [order])
+	assert_eq(server_state.data_manager.get_turn_number(), initial_turn)
+	var submitted_action: UnitAction = producer.current_action
+	assert_true(submitted_action is ProductionAction)
+	assert_eq(get_gold(player_id), 5)
+	var pending_owner: Dictionary = server_node._create_state_update_dict(PEER_ID)["units"][0]
+	assert_true(pending_owner["producing"])
+	assert_eq(pending_owner["production_type_id"], castle.type_id)
+	assert_eq(pending_owner["production_remaining_turns"], 2)
+	var pending_other: Dictionary = server_node._create_state_update_dict(OTHER_PEER_ID)["units"][0]
+	assert_false(pending_other["producing"])
+	assert_false(pending_other.has("production_type_id"))
+	assert_false(pending_other.has("production_remaining_turns"))
+	assert_same(producer.current_action, submitted_action)
 	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [])
 	assert_false(server_state.game_over)
 	assert_eq(get_gold(player_id), 2)
@@ -180,7 +208,7 @@ func test_multiplayer_production_lifecycle() -> void:
 	assert_eq(own_unit["production_remaining_turns"], 1)
 	assert_eq(server_node.sent[PEER_ID]["player_resources"][player_id]["Gold"], 2)
 	var other_unit: Dictionary = server_node.sent[OTHER_PEER_ID]["units"][0]
-	assert_true(other_unit["producing"])
+	assert_false(other_unit["producing"])
 	assert_false(other_unit.has("production_type_id"))
 	assert_false(other_unit.has("production_remaining_turns"))
 	var cost_message := "Barracks %d started producing Castle for 3 Gold." % player_id
