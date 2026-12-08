@@ -90,20 +90,20 @@ func test_production_requests_require_an_idle_owned_producer_and_eligible_target
 		requests.append({"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": target_id})
 	requests.append({"type": "ProductionAction", "unit_id": non_producer.getId(), "producible_unit_id": 13})
 	requests.append({"type": "ProductionAction", "unit_id": enemy_producer.getId(), "producible_unit_id": 11})
-	server_node._on_player_turn_end(2, requests)
+	server_node._on_player_turn_end(2, server_state.data_manager.get_turn_number(), requests)
 	assert_null(producer.current_action)
 	assert_null(non_producer.current_action)
 	assert_null(enemy_producer.current_action)
 
 	var valid_request: Dictionary = {"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": 11}
 	server_state.clear_player_turns()
-	server_node._on_player_turn_end(2, [valid_request])
+	server_node._on_player_turn_end(2, server_state.data_manager.get_turn_number(), [valid_request])
 	var action: ProductionAction = producer.current_action as ProductionAction
 	assert_not_null(action)
 	if action != null:
 		assert_same(action.producible_unit, allowed_target)
 		server_state.clear_player_turns()
-		server_node._on_player_turn_end(2, [valid_request])
+		server_node._on_player_turn_end(2, server_state.data_manager.get_turn_number(), [valid_request])
 		assert_same(producer.current_action, action)
 	producer.current_action = null
 	non_producer.current_action = null

@@ -9,7 +9,7 @@ class WaitingMultiplayer extends MultiplayerAPIExtension:
 
 	func _rpc(_peer: int, _object: Object, method: StringName, args: Array) -> Error:
 		if method == &"end_peer_turn":
-			submitted_actions.append(args[0])
+			submitted_actions.append(args[1])
 		return OK
 
 
@@ -83,6 +83,49 @@ func _start_multiplayer(completed_turns: int) -> void:
 	# Exercise the real file-received -> state-received sequence, including GUI replacement.
 	game_master._on_game_file_received(FileAccess.get_file_as_bytes("res://test_games/Production test.tres"), 1)
 	game_master._on_game_state_received(_state_update(completed_turns))
+
+
+func test_snapshot_applies_capture_and_production_to_existing_unit() -> void:
+	game_master.local_init_game(GAME)
+	var manager := game_master.data_manager
+	var producer: Unit = manager.get_units().values()[0]
+	var owner := manager.get_player_by_id(manager.get_client_player_id())
+	var neutral := manager.get_player_by_id(-1)
+	producer.capture(neutral)
+	var snapshot := _state_update(0)
+	for unit_state in snapshot["units"]:
+		if unit_state["id"] == producer.getId():
+			unit_state["player_id"] = owner.player_id
+			unit_state["hp"] = 1
+			unit_state["producing"] = true
+			unit_state["production_type_id"] = producer.type.producible_units[0].type_id
+			unit_state["production_remaining_turns"] = 1
+	game_master._apply_state_update(snapshot)
+	assert_same(manager.get_unit_by_id(producer.getId()), producer)
+	assert_same(producer.player, owner)
+	assert_eq(producer.get_team_id(), owner.team.team_id)
+	assert_eq(producer.get_player_id(), manager.get_client_player_id())
+	assert_eq(producer.hp, 1)
+	assert_true(producer.current_action is ProductionAction)
+	assert_eq((producer.current_action as ProductionAction).remaining_turns, 1)
+	assert_same((producer.current_action as ProductionAction).producible_unit, producer.type.producible_units[0])
+	producer.current_action = null
+	var popup: UnitInformationPopup = load("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/unit_information_popup.tscn").instantiate()
+	add_child_autofree(popup)
+	popup.set_unit_info(producer, manager)
+	assert_true(popup._production_section.visible)
+	assert_true(popup._production_section.get_child(1) is ProductionControlItem)
+
+
+func test_snapshot_applies_health_to_new_unit() -> void:
+	game_master.local_init_game(GAME)
+	var snapshot := _state_update(0)
+	var new_unit: Dictionary = snapshot["units"][0].duplicate()
+	new_unit["id"] = 9999
+	new_unit["hp"] = 1
+	snapshot["units"].append(new_unit)
+	game_master._apply_state_update(snapshot)
+	assert_eq(game_master.data_manager.get_unit_by_id(9999).hp, 1)
 
 
 func test_local_initial_round_follows_loaded_message_once():

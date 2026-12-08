@@ -66,7 +66,7 @@ func _start_player() -> void:
 	net.players_received.connect(_on_players_received)
 	net.join_rejected.connect(_on_join_rejected)
 	net.game_file_received.connect(_on_game_file_received)
-	net.game_state_received.connect(func(state: Dictionary): _start_turn = int(state.get("turn_number", -1)))
+	net.game_state_received.connect(_on_initial_state)
 	net.turn_ended.connect(_on_turn_ended)
 	root.multiplayer.connection_failed.connect(func(): _done(false, "could not connect to %s" % url))
 	root.multiplayer.server_disconnected.connect(func(): _done(false, "server disconnected"))
@@ -88,9 +88,16 @@ func _on_game_file_received(data: PackedByteArray, player_id: int) -> void:
 	if OS.get_cmdline_user_args().has("--expect-rejection"):
 		_done(false, "duplicate player selection was accepted")
 		return
-	_log("received game file (%d bytes) for player %d; ending turn in %.1f s" % [data.size(), player_id, end_turn_delay])
+	_log("received game file (%d bytes) for player %d" % [data.size(), player_id])
+
+
+func _on_initial_state(state: Dictionary) -> void:
+	_start_turn = int(state.get("turn_number", -1))
+	if _start_turn < 0:
+		_done(false, "initial state has no valid turn number")
+		return
 	await create_timer(end_turn_delay).timeout
-	net.end_peer_turn.rpc_id(net.SERVER_PEER_ID, [])
+	net.end_peer_turn.rpc_id(net.SERVER_PEER_ID, _start_turn, [])
 
 
 func _on_turn_ended(state: Dictionary) -> void:

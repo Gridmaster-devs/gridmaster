@@ -349,7 +349,7 @@ func end_network_game_turn() -> void:
 
 	GML.log("[Client] Packing end_turn actions. Checked %d units. Found %d valid actions for player %d." % [data_manager.get_units().size(), outgoing_actions.size(), data_manager.get_client_player_id()], GML.LogLevel.DEBUG)
 
-	Networking.end_peer_turn.rpc_id(Networking.SERVER_PEER_ID, outgoing_actions)
+	Networking.end_peer_turn.rpc_id(Networking.SERVER_PEER_ID, data_manager.get_turn_number(), outgoing_actions)
 
 	if gui_scene is InGameDefaultGUI:
 		gui_scene.set_waiting()
@@ -368,11 +368,9 @@ func _on_turn_ended(state_update: Dictionary):
 	_detect_local_player_elimination(state_update)
 	_log_round_started(int(state_update["turn_number"]))
 
-	if _should_auto_pass_turn(state_update):
-		_mark_client_player_eliminated()
+	if _eliminated_players.has(data_manager.get_client_player_id()):
 		if gui_scene is InGameDefaultGUI:
 			gui_scene.set_eliminated()
-		_auto_pass_turn()
 	elif gui_scene is InGameDefaultGUI:
 		gui_scene.set_turn_active()
 
@@ -388,34 +386,6 @@ func _apply_eliminated_players_from_state(state_update: Dictionary) -> void:
 	for player_id in state_update["eliminated_players"]:
 		if not _eliminated_players.has(player_id):
 			_eliminated_players.append(player_id)
-
-func _should_auto_pass_turn(state_update: Dictionary) -> bool:
-	if _game_over:
-		return true
-	if _client_player_eliminated:
-		return true
-	if data_manager == null:
-		return false
-	var my_player_id := data_manager.get_client_player_id()
-	var my_player = data_manager.get_players().get(my_player_id)
-	if my_player == null:
-		return false
-	if state_update.has("eliminated_players") and state_update["eliminated_players"].has(my_player_id):
-		return true
-	return not GameElimination.player_has_key_units(my_player, data_manager.get_units())
-
-func _mark_client_player_eliminated() -> void:
-	if _client_player_eliminated:
-		return
-	_client_player_eliminated = true
-
-func _auto_pass_turn() -> void:
-	if _game_over:
-		return
-	print("[Client] Auto-passing turn (player eliminated or has no key units).")
-	Networking.end_peer_turn.rpc_id(Networking.SERVER_PEER_ID, [])
-	if gui_scene is InGameDefaultGUI:
-		gui_scene.set_waiting()
 
 func _process_post_turn_elimination() -> void:
 	if _game_over or data_manager == null:
@@ -515,14 +485,16 @@ func _apply_state_update(state_update: Dictionary, completed_round: bool = false
 		for u_state in state_update["units"]:
 			var unit_id = u_state["id"]
 			var unit = data_manager.get_unit_by_id(unit_id)
-			if unit != null:
-				if unit.grid_position != u_state["position"]:
-					data_manager.move_unit(unit.getId(), u_state["position"])
-				if u_state.has("hp"):
-					unit._hp = u_state["hp"]
-			else:
+			if unit == null:
 				data_manager.addUnitWithId(data_manager.get_unit_type_by_id(u_state["type_id"]), u_state["position"], data_manager.get_player_by_id(u_state["player_id"]), unit_id)
 				unit = data_manager.get_unit_by_id(unit_id)
+			var owner = data_manager.get_player_by_id(u_state["player_id"])
+			if unit.player != owner:
+				unit.capture(owner)
+			if unit.grid_position != u_state["position"]:
+				data_manager.move_unit(unit.getId(), u_state["position"])
+			if u_state.has("hp"):
+				unit._hp = u_state["hp"]
 			_apply_production_state(unit, u_state)
 
 		# Global resources of each player

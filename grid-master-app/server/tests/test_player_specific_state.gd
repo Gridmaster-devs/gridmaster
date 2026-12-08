@@ -146,8 +146,8 @@ func test_two_production_winners_in_one_turn_announce_one_winner() -> void:
 	var castle: UnitType = create_castle(1, 0)
 	var producer: Unit = add_castle_producer(castle, player_id, Vector2i(0, 0))
 	var other_producer: Unit = add_castle_producer(castle, other_player_id, Vector2i(2, 2))
-	server_node._on_player_turn_end(PEER_ID, [{"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}])
-	server_node._on_player_turn_end(OTHER_PEER_ID, [{"type": "ProductionAction", "unit_id": other_producer.getId(), "producible_unit_id": castle.type_id}])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [{"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}])
+	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [{"type": "ProductionAction", "unit_id": other_producer.getId(), "producible_unit_id": castle.type_id}])
 	assert_true(server_state.game_over)
 	# Which one is first depends on the units' initiative
 	var winner: Player = server_state.data_manager.get_players()[server_state.winner_player_id]
@@ -170,8 +170,8 @@ func test_multiplayer_production_lifecycle() -> void:
 	var order: Dictionary = {"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}
 
 	# Turn 1: the order is sent and paid
-	server_node._on_player_turn_end(PEER_ID, [order])
-	server_node._on_player_turn_end(OTHER_PEER_ID, [])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [order])
+	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [])
 	assert_false(server_state.game_over)
 	assert_eq(get_gold(player_id), 2)
 	var own_unit: Dictionary = server_node.sent[PEER_ID]["units"][0]
@@ -190,8 +190,8 @@ func test_multiplayer_production_lifecycle() -> void:
 		assert_eq(count_sent_messages(OTHER_PEER_ID, message), 0)
 
 	# Turn 2: the client doesn't send the running production again, it isn't paid again and finishes
-	server_node._on_player_turn_end(PEER_ID, [])
-	server_node._on_player_turn_end(OTHER_PEER_ID, [])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [])
+	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [])
 	assert_eq(get_gold(player_id), 2)
 	assert_null(producer.current_action)
 	assert_eq(server_state.data_manager.get_units().size(), 3)
@@ -240,9 +240,9 @@ func test_invalid_paths_and_valid_replacement() -> void:
 	var invalid_orders: Array = [{"type": "MoveAction", "unit_id": unit.getId()}]
 	for path in invalid:
 		invalid_orders.append(move_order(unit, path))
-	server_node._on_player_turn_end(PEER_ID, invalid_orders)
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), invalid_orders)
 	assert_null(unit.current_action)
-	server_node._on_player_turn_end(OTHER_PEER_ID, [])
+	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [])
 	assert_eq(get_gold(player_id), 5)
 	assert_eq(unit.grid_position, Vector2i(0, 0))
 	unit.type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED] = 0
@@ -250,7 +250,7 @@ func test_invalid_paths_and_valid_replacement() -> void:
 	assert_null(unit.current_action)
 	unit.type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED] = 3
 	var valid := [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 0), Vector2i(0, 1)]
-	server_node._on_player_turn_end(PEER_ID, [move_order(unit, valid), move_order(unit, [Vector2i(0, 0), Vector2i(2, 0)])])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [move_order(unit, valid), move_order(unit, [Vector2i(0, 0), Vector2i(2, 0)])])
 	var original: GameAction = unit.current_action
 	assert_true(original is MoveAction)
 	assert_eq(original.player_id, player_id)
@@ -265,9 +265,9 @@ func test_malformed_orders_do_not_block_valid_order_or_payment() -> void:
 	difficult.attributes[TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT] = 2
 	server_state.data_manager.get_grid().setTileType(1, 0, difficult)
 	var order := move_order(unit, [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0)])
-	server_node._on_player_turn_end(PEER_ID, [null, 1, {}, {"unit_id": "0"}, {"unit_id": 9999, "type": "MoveAction"}, {"unit_id": unit.getId(), "type": "unknown"}, {"unit_id": unit.getId(), "type": "MoveAction"}, order])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [null, 1, {}, {"unit_id": "0"}, {"unit_id": 9999, "type": "MoveAction"}, {"unit_id": unit.getId(), "type": "unknown"}, {"unit_id": unit.getId(), "type": "MoveAction"}, order])
 	assert_eq(unit.current_action.player_id, player_id)
-	server_node._on_player_turn_end(OTHER_PEER_ID, [])
+	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [])
 	assert_eq(unit.grid_position, Vector2i(2, 0))
 	assert_eq(get_gold(player_id), 3)
 	assert_true(server_node.sent.has(PEER_ID))
@@ -284,7 +284,7 @@ func test_owner_only_even_for_allies_and_spoofed_player_id() -> void:
 	server_state.data_manager.set_resource_amount(player_id, "Gold", 5)
 	server_state.data_manager.set_resource_amount(allied_id, "Gold", 5)
 	var orders := [move_order(ally, [Vector2i(0, 0), Vector2i(1, 0)]), {"type": "ProductionAction", "unit_id": ally.getId(), "producible_unit_id": castle.type_id, "player_id": allied_id}, move_order(enemy, [Vector2i(2, 2), Vector2i(2, 1)]), move_order(neutral, [Vector2i(1, 2), Vector2i(1, 1)])]
-	server_node._on_player_turn_end(PEER_ID, orders)
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), orders)
 	assert_null(ally.current_action)
 	assert_null(enemy.current_action)
 	assert_null(neutral.current_action)
@@ -306,17 +306,17 @@ func test_production_cannot_be_interrupted() -> void:
 	add_test_unit(other_player_id, Vector2i(2, 2))
 	server_state.data_manager.set_resource_amount(player_id, "Gold", 10)
 	var production := {"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}
-	server_node._on_player_turn_end(PEER_ID, [production])
-	server_node._on_player_turn_end(OTHER_PEER_ID, [])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [production])
+	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [])
 	var original: ProductionAction = producer.current_action
-	server_node._on_player_turn_end(PEER_ID, [move_order(producer, [Vector2i(0, 0), Vector2i(1, 0)]), production])
-	server_node._on_player_turn_end(OTHER_PEER_ID, [])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [move_order(producer, [Vector2i(0, 0), Vector2i(1, 0)]), production])
+	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [])
 	assert_eq(producer.current_action, original)
 	assert_eq(original.remaining_turns, 1)
 	assert_eq(producer.grid_position, Vector2i(0, 0))
 	assert_eq(get_gold(player_id), 7)
-	server_node._on_player_turn_end(PEER_ID, [])
-	server_node._on_player_turn_end(OTHER_PEER_ID, [])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [])
+	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [])
 	assert_null(producer.current_action)
 	assert_eq(get_gold(player_id), 7)
 	assert_eq(server_state.data_manager.get_units().size(), 3)
@@ -328,8 +328,8 @@ func test_production_failure_message_is_private() -> void:
 	add_test_unit(player_id, Vector2i(1, 0))
 	add_test_unit(player_id, Vector2i(0, 1))
 	add_test_unit(other_player_id, Vector2i(2, 2))
-	server_node._on_player_turn_end(PEER_ID, [{"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}])
-	server_node._on_player_turn_end(OTHER_PEER_ID, [])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [{"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}])
+	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [])
 	var message := "[Unit %s] failed to produce [Castle]" % producer.unit_id
 	assert_eq(count_sent_messages(PEER_ID, message), 1)
 	assert_eq(count_sent_messages(OTHER_PEER_ID, message), 0)
@@ -383,34 +383,63 @@ func test_unassigned_peer_cannot_request_state_or_submit() -> void:
 	var unit := add_test_unit(player_id, Vector2i.ZERO, 2)
 	add_test_unit(other_player_id, Vector2i(2, 2))
 	server_node._on_game_state_requested(999)
-	server_node._on_player_turn_end(999, [move_order(unit, [Vector2i.ZERO, Vector2i.RIGHT])])
+	server_node._on_player_turn_end(999, server_state.data_manager.get_turn_number(), [move_order(unit, [Vector2i.ZERO, Vector2i.RIGHT])])
 	assert_null(unit.current_action)
 	assert_true(server_state.players_ended_turn.is_empty())
+
+func test_turn_numbers_reject_stale_future_and_duplicate_orders() -> void:
+	GameArgs.initialize(server_state.data_manager, {})
+	var manager := server_state.data_manager
+	var unit := add_test_unit(player_id, Vector2i.ZERO, 2)
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	var order := move_order(unit, [Vector2i.ZERO, Vector2i.RIGHT])
+	var resources := manager.get_player_resources(player_id)
+	for turn in [-1, 1]:
+		server_node._on_player_turn_end(PEER_ID, turn, [order])
+		assert_null(unit.current_action)
+		assert_true(server_state.players_ended_turn.is_empty())
+		assert_eq(manager.get_turn_number(), 0)
+		assert_eq(manager.get_player_resources(player_id), resources)
+	server_node._on_player_turn_end(PEER_ID, 0, [])
+	server_node._on_player_turn_end(PEER_ID, 0, [order])
+	assert_null(unit.current_action)
+	assert_eq(server_state.players_ended_turn.size(), 1)
+	server_node._on_player_turn_end(OTHER_PEER_ID, 0, [])
+	assert_eq(manager.get_turn_number(), 1)
+	resources = manager.get_player_resources(player_id)
+	server_node._on_player_turn_end(PEER_ID, 0, [order])
+	assert_null(unit.current_action)
+	assert_true(server_state.players_ended_turn.is_empty())
+	assert_eq(manager.get_turn_number(), 1)
+	assert_eq(manager.get_player_resources(player_id), resources)
+	server_node._on_player_turn_end(PEER_ID, 1, [order])
+	assert_true(unit.current_action is MoveAction)
+	assert_true(server_state.players_ended_turn.has(player_id))
 
 func test_disconnect_rejoin_preserves_submitted_turn_until_round_completes() -> void:
 	GameArgs.initialize(server_state.data_manager, {})
 	var unit := add_test_unit(player_id, Vector2i.ZERO, 2)
 	add_test_unit(other_player_id, Vector2i(2, 2))
-	server_node._on_player_turn_end(PEER_ID, [])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [])
 	server_node._peer_disconnected(PEER_ID)
 	assert_eq(server_state.get_peer_player_id(PEER_ID), -1)
 	assert_true(server_state.assign_peer_to_player(30, player_id))
 	assert_true(server_node._create_state_update_dict(30)["turn_submitted"])
-	server_node._on_player_turn_end(30, [move_order(unit, [Vector2i.ZERO, Vector2i.RIGHT])])
+	server_node._on_player_turn_end(30, server_state.data_manager.get_turn_number(), [move_order(unit, [Vector2i.ZERO, Vector2i.RIGHT])])
 	assert_null(unit.current_action)
-	server_node._on_player_turn_end(OTHER_PEER_ID, [])
+	server_node._on_player_turn_end(OTHER_PEER_ID, server_state.data_manager.get_turn_number(), [])
 	assert_eq(server_state.data_manager.get_turn_number(), 1)
 	assert_false(server_node._create_state_update_dict(30)["turn_submitted"])
 	server_node._peer_disconnected(30)
 	assert_true(server_state.assign_peer_to_player(31, player_id))
-	server_node._on_player_turn_end(31, [move_order(unit, [Vector2i.ZERO, Vector2i.RIGHT])])
+	server_node._on_player_turn_end(31, server_state.data_manager.get_turn_number(), [move_order(unit, [Vector2i.ZERO, Vector2i.RIGHT])])
 	assert_true(unit.current_action is MoveAction)
 
 func test_disconnect_unfinished_player_completes_round_but_no_participants_does_not() -> void:
 	GameArgs.initialize(server_state.data_manager, {})
 	add_test_unit(player_id, Vector2i.ZERO)
 	add_test_unit(other_player_id, Vector2i(2, 2))
-	server_node._on_player_turn_end(PEER_ID, [])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [])
 	server_node._peer_disconnected(OTHER_PEER_ID)
 	assert_eq(server_state.data_manager.get_turn_number(), 1)
 	server_node._peer_disconnected(PEER_ID)
@@ -420,7 +449,7 @@ func test_eliminated_assigned_players_do_not_advance_round() -> void:
 	GameArgs.initialize(server_state.data_manager, {})
 	server_state.mark_player_eliminated(player_id)
 	server_state.mark_player_eliminated(other_player_id)
-	server_node._on_player_turn_end(PEER_ID, [])
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), [])
 	server_node._try_complete_round()
 	assert_eq(server_state.data_manager.get_turn_number(), 0)
 	assert_true(server_state.players_ended_turn.is_empty())

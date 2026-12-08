@@ -263,8 +263,10 @@ func _accept_unit_action(order: Variant, player_id: int) -> void:
 
 
 # End the player turn
-func _on_player_turn_end(peer_id: int, action_queue: Array) -> void:
+func _on_player_turn_end(peer_id: int, turn_number: int, action_queue: Array) -> void:
 	if server_state == null or server_state.game_over:
+		return
+	if turn_number != server_state.data_manager.get_turn_number():
 		return
 	var player_id := server_state.get_peer_player_id(peer_id)
 	if player_id < 0 or server_state.is_player_eliminated(player_id) or server_state.players_ended_turn.has(player_id):

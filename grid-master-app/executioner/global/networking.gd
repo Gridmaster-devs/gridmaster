@@ -22,7 +22,7 @@ signal game_state_requested(peer_id: int)
 signal game_state_received(state_update: Dictionary)
 # Turn
 signal turn_actions_received(peer_id: int, actions: Array)
-signal request_peer_turn_end(peer_id: int, action_queue: Array)
+signal request_peer_turn_end(peer_id: int, turn_number: int, action_queue: Array)
 signal turn_ended(state_update: Dictionary)
 
 var client_peer := WebSocketMultiplayerPeer.new()
@@ -143,9 +143,9 @@ func receive_game_state(state_update: Dictionary) -> void:
 	game_state_received.emit(state_update)
 
 @rpc("any_peer", "call_remote", "reliable")
-func end_peer_turn(action_queue: Array) -> void:
+func end_peer_turn(turn_number: int, action_queue: Array) -> void:
 	if multiplayer.is_server():
-		request_peer_turn_end.emit(multiplayer.get_remote_sender_id(), action_queue)
+		request_peer_turn_end.emit(multiplayer.get_remote_sender_id(), turn_number, action_queue)
 
 @rpc("authority", "call_remote", "reliable")
 func end_turn(state_update: Dictionary) -> void:
