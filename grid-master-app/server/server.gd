@@ -23,31 +23,6 @@ var server = WebSocketMultiplayerPeer.new()
 ## Server state object
 var server_state: ServerState = null
 
-## Dictionary that maps network peer IDs (int) to ClientInfo instances
-var clients : Dictionary = {}
-
-## Helpers
-func exit(code: int) -> void:
-	# TODO: Implement
-	return
-
-## Cached game definition for team info
-#var game_definition : GameDefinitionResource = null
-## Game state
-# TODO: Implement the game state saving + loading functionality
-# 		For game state saving functionality, refer to:
-#		https://docs.godotengine.org/en/stable/tutorials/io/saving_games.html
-#var game_state: GameState = null
-
-## Turn tracking (TODO: This needs to be saved somewhere with the gamestate)
-#var current_turn : int = 1
-#var teams_ended_turn : Dictionary = {}  # team_index -> bool
-#var turn_actions_by_team : Dictionary = {}  # team_index -> Array of actions
-
-## Tracker for peers that have submitted their turn commands
-# TODO: Remove this and use the team turns instead
-var players_ended_turn: Array[int] = []
-
 ## Create and initialize the server object
 func start_server():
 	GML.log("Starting server..", GML.LogLevel.INFO)
@@ -103,10 +78,10 @@ func _ready():
 	multiplayer.peer_connected.connect(_peer_connected)
 	multiplayer.peer_disconnected.connect(_peer_disconnected)
 	# TODO: Handle this correctly with the new changes
-	Networking.teams_requested.connect(_on_teams_requested)
+	Networking.players_requested.connect(_on_players_requested)
 	Networking.game_file_requested.connect(_on_game_file_requested)
 	Networking.game_state_requested.connect(_on_game_state_requested)
-	Networking.request_peer_turn_end.connect(_on_team_turn_end)
+	Networking.request_peer_turn_end.connect(_on_player_turn_end)
 
 	Networking.game_upload_requested.connect(_on_game_upload_requested)
 
@@ -118,6 +93,10 @@ func _ready():
 
 func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void:
 	GML.log("[Upload] Signal received from peer %d, %d bytes" % [peer_id, file_data.size()], GML.LogLevel.INFO)
+	if server_state != null and not server_state.peer_player_ids.is_empty():
+		GML.log("[Upload] Cannot replace a game while players are assigned.", GML.LogLevel.WARN)
+		Networking.receive_upload_result.rpc_id(peer_id, false)
+		return
 	if file_data.is_empty():
 		GML.log("[Upload] Received empty file data from peer %d. Rejecting." % peer_id, GML.LogLevel.ERROR)
 		Networking.receive_upload_result.rpc_id(peer_id, false)
@@ -175,55 +154,49 @@ func _on_player_message_broadcast(player_id: int, message: String) -> void:
 # TODO: In order to continue an existing game, we can just set the clients
 #		to load the game file and then send the saved game state, which
 #		will be most likely the easiest way to implement this feature.
-func _on_game_file_requested(peer_id: int, team_id: int):
-	GML.log("Peer %d requested game file. Sending..." % peer_id, GML.LogLevel.INFO)
+func _on_game_file_requested(peer_id: int, player_id: int) -> void:
 	if server_state == null:
-		GML.log("Peer %d requested game file but no game is loaded yet." % peer_id, GML.LogLevel.WARN)
+		Networking.receive_join_rejection.rpc_id(peer_id, "No game is loaded.")
 		return
-	if server_state.clients.keys().has(peer_id) and server_state.clients[peer_id] == server_state.TEAM_ID_NOT_SELECTED:
-		# TODO: Check that the given team_id exists.
-		server_state.assign_peer_to_team(peer_id, team_id)
-		GML.log("Assigned peer %d to team %d" % [peer_id, team_id])
-	else:
-		GML.error(
-			"Failed to assign the peer %d a team (%d). " + 
-			"Client either not connected or is already part of a team." % [peer_id, team_id]
-		)
+	var player: Player = server_state.data_manager.get_players().get(player_id)
+	if server_state.peer_player_ids.has(peer_id):
+		Networking.receive_join_rejection.rpc_id(peer_id, "This connection already has a player.")
 		return
-
+	if player == null or player_id < 0 or player.computer:
+		Networking.receive_join_rejection.rpc_id(peer_id, "This player cannot be selected.")
+		return
+	if server_state.peer_player_ids.values().has(player_id):
+		Networking.receive_join_rejection.rpc_id(peer_id, "This player is already occupied.")
+		return
 	var file_data := FileAccess.get_file_as_bytes(GAME_FILE_PATH)
 	if file_data.is_empty():
-		GML.log("Failed to read game file bytes from: %s" % GAME_FILE_PATH, GML.LogLevel.ERROR)
+		Networking.receive_join_rejection.rpc_id(peer_id, "Server could not read the game file.")
 		return
-	GML.log("Sending game file to peer %d (%d bytes)" % [peer_id, file_data.size()], GML.LogLevel.INFO)
-	Networking.receive_game_file.rpc_id(peer_id, file_data, team_id)
+	if not server_state.assign_peer_to_player(peer_id, player_id):
+		Networking.receive_join_rejection.rpc_id(peer_id, "Player assignment failed.")
+		return
+	Networking.receive_game_file.rpc_id(peer_id, file_data, server_state.get_peer_player_id(peer_id))
 	Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict(peer_id))
 
-func _on_teams_requested(peer_id: int):
-	GML.log("Peer %d requested teams list" % peer_id, GML.LogLevel.INFO)
+func _on_players_requested(peer_id: int) -> void:
 	if server_state == null:
-		GML.log("Peer %d requested teams but no game is loaded yet." % peer_id, GML.LogLevel.WARN)
+		Networking.receive_players.rpc_id(peer_id, [])
 		return
-
-	var teams_data: Array[Dictionary] = []
-	for team_id in server_state.data_manager.get_teams().keys():
-		var team: Team = server_state.data_manager.get_teams()[team_id]
-		teams_data.append({
-			"id": team_id,
-			"name": team.team_name,
-			"color": team.color.to_html()
-		})
-
-	GML.log("Sending %d teams: %s" % [teams_data.size(), teams_data], GML.LogLevel.INFO)
-	Networking.receive_teams.rpc_id(peer_id, teams_data)
+	var players_data: Array[Dictionary] = []
+	for player: Player in server_state.data_manager.get_players().values():
+		if player.player_id < 0 or player.computer or player.team == null:
+			continue
+		players_data.append({"id": player.player_id, "name": player.player_name,
+			"team_name": player.team.team_name, "color": player.team.color.to_html(),
+			"occupied": server_state.peer_player_ids.values().has(player.player_id)})
+	players_data.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
+	Networking.receive_players.rpc_id(peer_id, players_data)
 
 func _on_game_state_requested(peer_id: int) -> void:
-	GML.log("Peer %d requested the game state." % peer_id, GML.LogLevel.INFO)
-	if !server_state.game_state:
-		GML.log("Player requested game state which doesn't exist on server. Check whether initialization of the server failed.", GML.LogLevel.FATAL)
-		exit(EXIT_FAILURE)
-	else:
-		Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict(peer_id))
+	if server_state == null or server_state.get_peer_player_id(peer_id) < 0:
+		GML.log("Unassigned peer %d requested game state." % peer_id, GML.LogLevel.WARN)
+		return
+	Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict(peer_id))
 
 # Returns the dictionary that is used to update
 # the game state within the client side.
@@ -251,6 +224,7 @@ func _create_state_update_dict(peer_id: int) -> Dictionary:
 		resources_state[player_id] = server_state.data_manager.get_player_resources(player_id)
 	return {
 		"turn_number": server_state.data_manager.get_turn_number(),
+		"turn_submitted": server_state.players_ended_turn.has(player_id),
 		"message_queue": server_state.get_message_queue(player_id),
 		"eliminated_players": server_state.eliminated_players.duplicate(),
 		"game_over": server_state.game_over,
@@ -289,42 +263,27 @@ func _accept_unit_action(order: Variant, player_id: int) -> void:
 
 
 # End the player turn
-func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
-	if server_state.game_over:
+func _on_player_turn_end(peer_id: int, action_queue: Array) -> void:
+	if server_state == null or server_state.game_over:
 		return
-	if !server_state.clients.keys().has(peer_id):
-		GML.log("Unknown client tried to end turn. Rejecting.", GML.LogLevel.ERROR)
+	var player_id := server_state.get_peer_player_id(peer_id)
+	if player_id < 0 or server_state.is_player_eliminated(player_id) or server_state.players_ended_turn.has(player_id):
+		GML.log("Peer %d cannot submit this turn." % peer_id, GML.LogLevel.WARN)
 		return
+	var player: Player = server_state.data_manager.get_players().get(player_id)
+	if player == null or not GameElimination.player_has_key_units(player, server_state.data_manager.get_units()):
+		return
+	server_state.players_ended_turn.append(player_id)
+	for dict_action in action_queue:
+		_accept_unit_action(dict_action, player_id)
+	_try_complete_round()
 
-	if not server_state.players_ended_turn.has(peer_id):
-		if not server_state.is_peer_alive(peer_id):
-			server_state.mark_player_end_turn(peer_id)
-			GML.log("Peer %d auto-passed (player eliminated)." % peer_id, GML.LogLevel.INFO)
-		else:
-			var player_team: Team = server_state.get_player_team_nullable(peer_id)
-			if !player_team:
-				GML.log("Player %d tried to end turn but isn't part of any team." % peer_id, GML.LogLevel.ERROR)
-				return
-
-			GML.log("Peer %d requested team '%s' turn end with %d actions." % [peer_id, player_team.team_name, action_queue.size()], GML.LogLevel.INFO)
-			server_state.mark_player_end_turn(peer_id)
-			GML.log("Validated turn end for peer team %s." % [player_team.team_name], GML.LogLevel.INFO)
-
-			var player_id: int = server_state.get_peer_player_id(peer_id)
-			if player_id >= 0 and server_state.data_manager.get_players().has(player_id):
-				for dict_action in action_queue:
-					_accept_unit_action(dict_action, player_id)
-
-	# Process the turn only when all connected peers have finished.
-	if not server_state.are_all_peers_finished():
-		GML.log("%d/%d connected peers have ended their turn. Waiting for the rest." % [server_state.players_ended(), server_state.active_clients()], GML.LogLevel.INFO)
+func _try_complete_round() -> void:
+	if server_state == null or server_state.game_over or not server_state.are_all_players_finished():
 		return
 
 	GML.log("All players have ended their turn. Processing actions..", GML.LogLevel.INFO)
 	
-	# Clear the array of all the teams that have ended their turn
-	server_state.clear_player_turns()
-
 	# Moves are paid for before anything moves. See GameDataManager.charge_move_costs for the rules.
 	for refused_unit in server_state.data_manager.charge_move_costs():
 		GML.log("Refused move of unit %d (player %d): %s" % [refused_unit.getId(), refused_unit.get_player_id(), GameDataManager.move_refused_message(refused_unit)], GML.LogLevel.INFO)
@@ -371,11 +330,12 @@ func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 			unit.current_action = null
 	
 	server_state.data_manager.increment_turn_number()
+	server_state.clear_player_turns()
 
 	GML.log("Turn completed. Server state has %d units." % server_state.data_manager.get_units().values().size(), GML.LogLevel.INFO)
 
 	# Send the state update dict to all the clients, each gets its own player's resources and messages.
-	for client_peer_id in server_state.clients.keys():
+	for client_peer_id in server_state.peer_player_ids.keys():
 		_send_turn_end(client_peer_id, _create_state_update_dict(client_peer_id))
 
 	# Clear the action message queue
@@ -385,26 +345,13 @@ func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 func _send_turn_end(peer_id: int, state_update: Dictionary) -> void:
 	Networking.end_turn.rpc_id(peer_id, state_update)
 
-## Called when a peer connects to the server
-func _peer_connected(peer_id):
+## Network connections are tracked by Godot; only assignments are stored here.
+func _peer_connected(peer_id: int) -> void:
 	GML.log("Connected %d" % peer_id, GML.LogLevel.INFO)
-	if server_state == null:
-		GML.log("Peer %d connected but no game is loaded yet." % peer_id, GML.LogLevel.WARN)
-		return
-	server_state.join(peer_id)
-	GML.log("Active clients: %d" % server_state.active_clients())
 
-## Called when a peer disconnects from the server
-# TODO: When re-joining, give the players option to choose the player / team
-#		(e.g. show team color and player name, so that they can recognize
-#		who they were in the previous session. Other option is to use
-#		persistent storage to save the player ID. E.g. something like:
-#		https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Client-side_APIs/Client-side_storage
-# 		but via Godot.
-func _peer_disconnected(id):
-	GML.log("Disconnected %d" % id, GML.LogLevel.INFO)
+func _peer_disconnected(peer_id: int) -> void:
+	GML.log("Disconnected %d" % peer_id, GML.LogLevel.INFO)
 	if server_state == null:
 		return
-	server_state.clients.erase(id)
-	server_state.peer_player_ids.erase(id)
-	GML.log("Active clients: %d" % server_state.active_clients())
+	if server_state.peer_player_ids.erase(peer_id):
+		_try_complete_round()

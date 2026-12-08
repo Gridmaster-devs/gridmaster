@@ -69,6 +69,8 @@ func _state_update(completed_turns: int) -> Dictionary:
 		})
 	return {
 		"turn_number": completed_turns,
+		"player_resources": {},
+		"turn_submitted": false,
 		"units": units,
 		"message_queue": [] as Array[String],
 		"eliminated_players": [],
@@ -221,3 +223,12 @@ func test_multiplayer_finished_initial_state_does_not_announce_round():
 	game_master._on_game_state_received(state)
 	assert_eq(_log_text(), [])
 	assert_eq(messages, [])
+
+
+func test_rejoined_player_with_submitted_turn_waits():
+	_start_multiplayer(0)
+	var state := _state_update(0)
+	state["turn_submitted"] = true
+	game_master._on_game_state_received(state)
+	assert_true((game_master.gui_scene as InGameDefaultGUI)._end_turn_button.disabled)
+	assert_eq((game_master.gui_scene as InGameDefaultGUI)._end_turn_button.text, "Waiting for others...")

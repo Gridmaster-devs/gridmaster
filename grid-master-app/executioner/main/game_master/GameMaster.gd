@@ -9,11 +9,11 @@ signal units_changed
 # where each subclass has a reference to the gamestate and handles the given input differently.
 # This might end up being a lot cleaner as the amount of possible UI states expands, and might
 # be needed to prevent the game master file being enormous.
-enum UIState {LOAD_GAME, SERVER_BROWSER, TEAM_SELECT, IN_GAME_DEFAULT, UNIT_MOVE}
+enum UIState {LOAD_GAME, SERVER_BROWSER, PLAYER_SELECT, IN_GAME_DEFAULT, UNIT_MOVE}
 
 const LOAD_GAME_GUI : PackedScene = preload("res://executioner/main/game_master/gui_scenes/load_game_gui.tscn")
 const SERVER_BROWSER_GUI : PackedScene = preload("res://executioner/main/game_master/gui_scenes/server_browser_gui.tscn")
-const TEAM_SELECT_GUI : PackedScene = preload("res://executioner/main/game_master/gui_scenes/team_select_gui.tscn")
+const PLAYER_SELECT_GUI : PackedScene = preload("res://executioner/main/game_master/gui_scenes/player_select_gui.tscn")
 const IN_GAME_DEFAULT_GUI : PackedScene = preload("res://executioner/main/game_master/gui_scenes/in_game_default_gui.tscn")
 
 static var GROUP_NAME : String = "GameMaster"
@@ -63,7 +63,8 @@ func _ready() -> void:
 	## Network functionality
 	# TODO: If this causes issues, separate network vs. local signals
 	Networking.connected_to_server_signal.connect(_on_connected_to_server)
-	Networking.teams_received.connect(_on_teams_received)
+	Networking.players_received.connect(_on_players_received)
+	Networking.join_rejected.connect(_on_join_rejected)
 	Networking.game_file_received.connect(_on_game_file_received)
 	Networking.turn_ended.connect(_on_turn_ended)
 	Networking.game_state_received.connect(_on_game_state_received)
@@ -83,6 +84,8 @@ func initGameDataFromGameDefinition(game_definition_resource : GameDefinitionRes
 	
 	#Initialize state
 	data_manager = GameDataManager.initFromGameDefinition(game_definition_resource)
+	if data_manager == null:
+		return
 	
 	#Initialize pathfinder
 	_pathfinder = DijkstraPathfinder.new(data_manager)
@@ -247,8 +250,8 @@ func _set_load_game_status(text: String):
 func _on_connected_to_server():
 	_set_load_game_status("Successfully connected to the server!")
 	_set_load_game_status("Loading game..")
-	switch_gui_scene(TEAM_SELECT_GUI, null)
-	ui_state = UIState.TEAM_SELECT
+	switch_gui_scene(PLAYER_SELECT_GUI, null)
+	ui_state = UIState.PLAYER_SELECT
 
 func _on_connection_failed():
 	_set_load_game_status("Connection to the server failed.")
@@ -257,47 +260,65 @@ func _on_server_disconnected():
 	_set_load_game_status("Disconnected from the server.")
 
 
-func _on_game_file_received(file_data: PackedByteArray, team_id: int):
-	GML.log("Received game file from server: %d bytes, team_id: %d" % [file_data.size(), team_id], GML.LogLevel.DEBUG)
+func _fail_multiplayer_load(reason: String) -> void:
+	GML.log(reason, GML.LogLevel.ERROR)
+	Networking.client_peer.close()
+	multiplayer.multiplayer_peer = null
+	switch_gui_scene(LOAD_GAME_GUI, null)
+	ui_state = UIState.LOAD_GAME
+	_set_load_game_status(reason)
+
+func _on_game_file_received(file_data: PackedByteArray, player_id: int) -> void:
 	const LOCAL_PATH := "user://server_game.tres"
 	var file := FileAccess.open(LOCAL_PATH, FileAccess.WRITE)
-	if file == null:
-		GML.log("Failed to write received game file locally.", GML.LogLevel.ERROR)
-		if gui_scene is TeamSelectGUI:
-			gui_scene.set_status("Failed to load game file!")
+	if file == null or file_data.is_empty():
+		_fail_multiplayer_load("Failed to write the server game file.")
 		return
 	file.store_buffer(file_data)
+	var write_error := file.get_error()
 	file.close()
+	if write_error != OK:
+		_fail_multiplayer_load("Failed to save the server game file: %s" % error_string(write_error))
+		return
 	var game_definition_resource := ResourceLoader.load(LOCAL_PATH, "", ResourceLoader.CACHE_MODE_IGNORE) as GameDefinitionResource
-	if game_definition_resource != null:
-		initGameDataFromGameDefinition(game_definition_resource)
-		for player in data_manager.get_players().values():
-			if player.team != null and player.team.team_id == team_id:
-				data_manager.get_client_attributes().client_player_id = player.player_id
-				GML.log("Set client_player_id to %d (team %d)" % [player.player_id, team_id], GML.LogLevel.DEBUG)
-				break
-		switch_gui_scene(IN_GAME_DEFAULT_GUI, data_manager.get_game_name())
-		ui_state = UIState.IN_GAME_DEFAULT
-		initGraphics()
-		MessageDispatcher.broadcast_message("Game \"%s\" loaded." % data_manager.get_game_name())
-		# The server will follow immediately with a game_state_received to sync the current turn.
-	else:
-		GML.log("Failed to parse received game file as GameDefinitionResource.", GML.LogLevel.ERROR)
-		if gui_scene is TeamSelectGUI:
-			gui_scene.set_status("Failed to load game file!")
+	if game_definition_resource == null:
+		_fail_multiplayer_load("Failed to load the server game definition.")
+		return
+	initGameDataFromGameDefinition(game_definition_resource)
+	if data_manager == null or not data_manager.get_players().has(player_id):
+		_fail_multiplayer_load("Assigned player does not exist in the game definition.")
+		return
+	data_manager.get_client_attributes().client_player_id = player_id
+	# Stay on selection screen until the initial state arrives.
 
-func _on_teams_received(teams: Array):
-	print("Received teams from server: ", teams)
-	if gui_scene is TeamSelectGUI:
-		gui_scene.populate_teams(teams)
+func _on_players_received(players: Array) -> void:
+	if gui_scene is PlayerSelectGUI:
+		gui_scene.populate_players(players)
 
-func _on_game_state_received(state_update: Dictionary):
+func _on_join_rejected(reason: String) -> void:
+	if gui_scene is PlayerSelectGUI:
+		gui_scene.show_rejection(reason)
+		Networking.request_players.rpc_id(Networking.SERVER_PEER_ID)
+
+func _on_game_state_received(state_update: Dictionary) -> void:
+	if data_manager == null or not state_update.has("units") or not state_update.has("turn_number") or not state_update.has("player_resources") or not state_update.has("turn_submitted"):
+		_fail_multiplayer_load("Invalid initial game state from server.")
+		return
 	_resource_deltas.clear()
 	_apply_state_update(state_update)
 	switch_gui_scene(IN_GAME_DEFAULT_GUI, data_manager.get_game_name())
-	if not state_update.get("game_over", false):
+	ui_state = UIState.IN_GAME_DEFAULT
+	initGraphics()
+	_apply_eliminated_players_from_state(state_update)
+	if state_update.get("game_over", false):
+		_finish_game_from_state(state_update)
+	elif state_update.get("eliminated_players", []).has(data_manager.get_client_player_id()):
+		gui_scene.set_eliminated()
+	elif state_update.get("turn_submitted", false):
+		gui_scene.set_waiting()
+	else:
 		_log_round_started(int(state_update["turn_number"]))
-	
+
 func end_network_game_turn() -> void:
 	if _game_over:
 		return
@@ -477,7 +498,7 @@ func _apply_state_update(state_update: Dictionary, completed_round: bool = false
 	# Create units from the dictionary
 	if data_manager != null:
 		var previous_resources := data_manager.get_player_resources(data_manager.get_client_player_id())
-		data_manager.increment_turn_number()
+		data_manager.get_game_state()._turn_number = int(state_update.get("turn_number", data_manager.get_turn_number() + 1))
 
 		var alive_unit_ids = []
 		for u_state in state_update["units"]:
@@ -558,8 +579,8 @@ func receive_ui_event(event : StateMachineEvent):
 		UIState.SERVER_BROWSER:
 			_handle_event_server_browser(event)
 		
-		UIState.TEAM_SELECT:
-			_handle_event_team_select(event)
+		UIState.PLAYER_SELECT:
+			_handle_event_player_select(event)
 		
 		UIState.IN_GAME_DEFAULT:
 			_handle_event_default_in_game(event)
@@ -659,13 +680,13 @@ func _on_game_upload_result(success: bool) -> void:
 		ui_state = UIState.SERVER_BROWSER
 
 
-## Handles input when in the team selection screen
-func _handle_event_team_select(event : StateMachineEvent):
+## Handles input when in the player selection screen
+func _handle_event_player_select(event : StateMachineEvent):
 	if event is ButtonPressedEvent:
 		var button_press := event as ButtonPressedEvent
-		if button_press.button_type == ButtonPressedEvent.ButtonType.SELECT_TEAM:
-			var team_index = button_press.additional_args as int
-			Networking.select_team(team_index)
+		if button_press.button_type == ButtonPressedEvent.ButtonType.SELECT_PLAYER:
+			var player_id = button_press.additional_args as int
+			Networking.select_player(player_id)
 
 
 ## Default handler for in-game

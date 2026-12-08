@@ -1,35 +1,39 @@
-class_name TeamSelectGUI
+class_name PlayerSelectGUI
 extends GUIScene
 
-@onready var _teams_container : VBoxContainer = $Menu/TeamsContainer
+@onready var _players_container : VBoxContainer = $Menu/PlayersContainer
 @onready var _status_label : Label = $Menu/StatusLabel
 
-var _teams_data: Array = []
+var _players_data: Array = []
+var _pending := false
+var _rejection := ""
 
 func set_status(status_text: String):
 	if _status_label:
 		_status_label.text = status_text
 
 
-func populate_teams(teams: Array):
-	_teams_data = teams
+func populate_players(players: Array):
+	_players_data = players
+	_pending = false
 	
 	# Clear existing buttons
-	for child in _teams_container.get_children():
+	for child in _players_container.get_children():
 		child.queue_free()
 	
-	# Create a button for each team
+	# Create a button for each player
 	# TODO: Don't use iterator
-	for i in range(teams.size()):
-		var team = teams[i]
-		if team.id != -1:
-			# Each team is a row with the team's color as a swatch and its name
+	for i in range(players.size()):
+		var player = players[i]
+		if player.id != -1:
+			# Show the player's team color and name in each row.
 			var button = Button.new()
+			button.disabled = player.get("occupied", false)
 			button.theme_type_variation = &"ListRowButton"
 			button.custom_minimum_size = Vector2(420, 64)
 			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			
-			var color_str = team.get("color", "#FFFFFF")
+			var color_str = player.get("color", "#FFFFFF")
 			var color = Color.from_string(color_str, Color.WHITE)
 			var row := HBoxContainer.new()
 			row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 18)
@@ -50,23 +54,29 @@ func populate_teams(teams: Array):
 			row.add_child(swatch)
 			
 			var name_label := Label.new()
-			name_label.text = team.get("name", "Team %d" % i)
+			name_label.text = "%s — %s%s" % [player.get("name", "Player %d" % i), player.get("team_name", ""), " (occupied)" if player.get("occupied", false) else ""]
 			name_label.add_theme_font_override("font", preload("res://executioner/media/fonts/rajdhani/Rajdhani-Bold.ttf"))
 			name_label.add_theme_font_size_override("font_size", 26)
 			name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(name_label)
 			
 			# Connect button press
-			button.pressed.connect(_on_team_button_pressed.bind(team.get("id")))
+			button.pressed.connect(_on_player_button_pressed.bind(player.get("id")))
 			
-			_teams_container.add_child(button)
+			_players_container.add_child(button)
 	
-	set_status("Select your team")
+	set_status(_rejection if not _rejection.is_empty() else "Select your player")
 
 
-func _on_team_button_pressed(team_id: int):
-	set_status("Joining team %d..." % team_id)
-	send_gm_signal(ButtonPressedEvent.new(ButtonPressedEvent.ButtonType.SELECT_TEAM, team_id))
+func _on_player_button_pressed(player_id: int):
+	if _pending:
+		return
+	_pending = true
+	_rejection = ""
+	for button in _players_container.get_children():
+		button.disabled = true
+	set_status("Joining player %d..." % player_id)
+	send_gm_signal(ButtonPressedEvent.new(ButtonPressedEvent.ButtonType.SELECT_PLAYER, player_id))
 
 
 func _ready() -> void:
@@ -75,4 +85,8 @@ func _ready() -> void:
 
 func initialize(args : Variant) -> void:
 	if args is Array:
-		populate_teams(args)
+		populate_players(args)
+
+func show_rejection(reason: String) -> void:
+	_rejection = reason
+	set_status(reason)

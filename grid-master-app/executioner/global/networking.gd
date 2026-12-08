@@ -7,12 +7,13 @@ const SERVER_PEER_ID = 1
 # Connection
 signal connected_to_server_signal
 signal connected_for_upload_signal
-# Teams
-signal teams_requested(peer_id: int)
-signal teams_received(teams: Array)
+# Players
+signal players_requested(peer_id: int)
+signal players_received(players: Array)
 # Game file
-signal game_file_requested(peer_id: int, team_index: int)
-signal game_file_received(file_data: PackedByteArray, team_index: int)
+signal game_file_requested(peer_id: int, player_id: int)
+signal game_file_received(file_data: PackedByteArray, player_id: int)
+signal join_rejected(reason: String)
 # Game upload
 signal game_upload_requested(peer_id: int, file_data: PackedByteArray)
 signal game_upload_result_received(success: bool)
@@ -48,12 +49,12 @@ func _on_connected_to_server() -> void:
 	if _uploading:
 		GML.log("Connected to server (upload mode), skipping game flow.", GML.LogLevel.DEBUG)
 		return
-	GML.log("Connected to server, requesting teams.", GML.LogLevel.DEBUG)
+	GML.log("Connected to server, requesting players.", GML.LogLevel.DEBUG)
 	connected_to_server_signal.emit()
-	request_teams.rpc_id(SERVER_PEER_ID)
+	request_players.rpc_id(SERVER_PEER_ID)
 
 
-## Connects to a server solely to upload a game file, without entering team selection.
+## Connects to a server solely to upload a game file, without entering player selection.
 ## Uses the same explicit-polling approach as query_server_info so the signal fires reliably.
 func connect_for_upload(ip: String) -> void:
 	_uploading = true
@@ -87,8 +88,8 @@ func connect_for_upload(ip: String) -> void:
 	client_peer = WebSocketMultiplayerPeer.new()
 
 
-func select_team(team_index: int) -> void:
-	request_game_file.rpc_id(SERVER_PEER_ID, team_index)
+func select_player(player_id: int) -> void:
+	request_game_file.rpc_id(SERVER_PEER_ID, player_id)
 
 
 func send_turn_actions(actions: Array) -> void:
@@ -101,22 +102,26 @@ func send_turn_actions(actions: Array) -> void:
 # ---
 
 @rpc("any_peer", "call_remote", "reliable")
-func request_teams() -> void:
+func request_players() -> void:
 	if multiplayer.is_server():
-		teams_requested.emit(multiplayer.get_remote_sender_id())
+		players_requested.emit(multiplayer.get_remote_sender_id())
 
 @rpc("authority", "call_remote", "reliable")
-func receive_teams(teams: Array) -> void:
-	teams_received.emit(teams)
+func receive_players(players: Array) -> void:
+	players_received.emit(players)
 
 @rpc("any_peer", "call_remote", "reliable")
-func request_game_file(team_index: int = 0) -> void:
+func request_game_file(player_id: int = 0) -> void:
 	if multiplayer.is_server():
-		game_file_requested.emit(multiplayer.get_remote_sender_id(), team_index)
+		game_file_requested.emit(multiplayer.get_remote_sender_id(), player_id)
 
 @rpc("authority", "call_remote", "reliable")
-func receive_game_file(file_data: PackedByteArray, team_index: int) -> void:
-	game_file_received.emit(file_data, team_index)
+func receive_game_file(file_data: PackedByteArray, player_id: int) -> void:
+	game_file_received.emit(file_data, player_id)
+
+@rpc("authority", "call_remote", "reliable")
+func receive_join_rejection(reason: String) -> void:
+	join_rejected.emit(reason)
 
 @rpc("any_peer", "call_remote", "reliable")
 func upload_game_file(file_data: PackedByteArray) -> void:

@@ -6,7 +6,7 @@
 ##   Upload a game:  godot --headless --path . -s res://tools/multiplayer_smoke_client.gd -- --url=ws://127.0.0.1:8082 "--upload=/abs/path/game.tres"
 ##   Join and play:  godot --headless --path . -s res://tools/multiplayer_smoke_client.gd -- --url=ws://127.0.0.1:8082 --player=0
 ##
-## A player joins the Nth non-neutral team, waits --end-turn-delay seconds so
+## A player joins the Nth selectable player, waits --end-turn-delay seconds so
 ## other players can join, ends its turn and exits 0 once the server finishes
 ## the turn. It prints "[smoke] turns: start=N end=M" so the launcher can check
 ## that all players shared the same turn. Any failure or a 30 s timeout exits 1.
@@ -51,7 +51,7 @@ func _start_upload() -> void:
 		_done(false, "game file not found: %s" % upload_path)
 		return
 	net.connected_for_upload_signal.connect(_send_upload)
-	net.game_upload_result_received.connect(func(ok: bool): _done(ok, "server %s the upload" % ("accepted" if ok else "rejected")))
+	net.game_upload_result_received.connect(func(ok: bool): _done(ok != OS.get_cmdline_user_args().has("--expect-rejection"), "server %s the upload" % ("accepted" if ok else "rejected")))
 	net.connect_for_upload(url)
 
 
@@ -63,7 +63,8 @@ func _send_upload() -> void:
 
 func _start_player() -> void:
 	net.connected_to_server_signal.connect(func(): _log("connected to %s" % url))
-	net.teams_received.connect(_on_teams_received)
+	net.players_received.connect(_on_players_received)
+	net.join_rejected.connect(_on_join_rejected)
 	net.game_file_received.connect(_on_game_file_received)
 	net.game_state_received.connect(func(state: Dictionary): _start_turn = int(state.get("turn_number", -1)))
 	net.turn_ended.connect(_on_turn_ended)
@@ -72,18 +73,22 @@ func _start_player() -> void:
 	net.connect_to_server(url)
 
 
-func _on_teams_received(teams: Array) -> void:
-	var playable := teams.filter(func(t: Dictionary): return t.get("id") != -1)
-	if player_index >= playable.size():
-		_done(false, "player %d needs a team but the game only has %d playable teams" % [player_index, playable.size()])
+func _on_players_received(players: Array) -> void:
+	if player_index < 0 or player_index >= players.size():
+		_done(false, "player index %d outside list of %d players" % [player_index, players.size()])
 		return
-	var team: Dictionary = playable[player_index]
-	_log("joining team '%s' (id %d)" % [team.get("name"), team.get("id")])
-	net.select_team(team.get("id"))
+	var player: Dictionary = players[player_index]
+	_log("joining player '%s' (id %d)" % [player.get("name"), player.get("id")])
+	net.select_player(player.get("id"))
 
+func _on_join_rejected(reason: String) -> void:
+	_done(OS.get_cmdline_user_args().has("--expect-rejection"), "join rejected: %s" % reason)
 
-func _on_game_file_received(data: PackedByteArray, team_id: int) -> void:
-	_log("received game file (%d bytes) for team %d; ending turn in %.1f s" % [data.size(), team_id, end_turn_delay])
+func _on_game_file_received(data: PackedByteArray, player_id: int) -> void:
+	if OS.get_cmdline_user_args().has("--expect-rejection"):
+		_done(false, "duplicate player selection was accepted")
+		return
+	_log("received game file (%d bytes) for player %d; ending turn in %.1f s" % [data.size(), player_id, end_turn_delay])
 	await create_timer(end_turn_delay).timeout
 	net.end_peer_turn.rpc_id(net.SERVER_PEER_ID, [])
 

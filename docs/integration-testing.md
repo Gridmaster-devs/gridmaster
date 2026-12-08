@@ -19,7 +19,7 @@ There are two ways to run the whole application locally:
 This starts the server on `ws://127.0.0.1:8082` and opens two game client windows. Then:
 
 1. In one client, click **Multiplayer**, select the `ws://127.0.0.1:8082` server, click **Upload New Game** and pick a game file.
-2. In each client, click **Multiplayer**, select the same server, click **Play** and pick a different team.
+2. In each client, click **Multiplayer**, select the same server, click **Play** and pick a different player.
 3. End the turn in every client. The server advances the turn once every connected player has ended theirs.
 
 Ctrl-C stops the server and all clients. Use `--clients N` for a different number of windows, or `--server-only` to run just the server, for example when you start the clients from the Godot editor. The client's server list is fixed, so the client windows only work with the default port 8082.
@@ -28,7 +28,7 @@ Ctrl-C stops the server and all clients. Use `--clients N` for a different numbe
 
 > ./local-multiplayer.sh --smoke [path/to/game.tres]
 
-This runs headless: it uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players to different teams, plays one turn, and exits 0 on success. Run it after changing networking or server code.
+This runs headless: it uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players, verifies duplicate player selection and game replacement are rejected, plays one turn, and exits 0 on success. Run it after changing networking or server code.
 
 ### Notes
 

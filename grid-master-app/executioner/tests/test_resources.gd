@@ -251,7 +251,7 @@ func test_initial_network_sync_clears_previous_delta():
 	master.data_manager = GameDataManager.initFromGameDefinition(definition)
 	master._resource_deltas = {"Gold": 8} as Dictionary[String, int]
 	var client_id := master.data_manager.get_client_player_id()
-	master._on_game_state_received({"units": [], "player_resources": {client_id: {"Gold": 4, "Wood": 0}}, "game_over": true})
+	master._on_game_state_received({"units": [], "player_resources": {client_id: {"Gold": 4, "Wood": 0}}, "game_over": false, "turn_number": 0, "turn_submitted": false})
 	assert_eq(master._resource_deltas, {})
 	assert_eq(master.data_manager.get_player_resources(client_id)["Gold"], 4)
 	master._update_resources_gui()
