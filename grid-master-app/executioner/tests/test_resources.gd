@@ -159,7 +159,7 @@ func test_starting_resources_initialize_by_assigned_player_id():
 	moving_type.move_cost = move_cost
 	var moving_unit := initialized.get_game_state().addUnit(moving_type, Vector2i(1, 0), runtime_definition.get_player_by_id(first_id))
 	moving_unit.current_action = MoveAction.new([Vector2i(1, 0), Vector2i(2, 0)], first_id, moving_unit, initialized)
-	assert_eq(initialized.charge_move_costs(), [])
+	assert_eq(initialized.settle_order_costs(), [])
 	assert_eq(initialized.get_player_resources(first_id)["Gold"], 1)
 	moving_unit.current_action = null
 	var copied: GameState = initialized.get_game_state().deep_copy()

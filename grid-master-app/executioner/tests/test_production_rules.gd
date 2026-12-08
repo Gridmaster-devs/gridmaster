@@ -95,7 +95,7 @@ func test_production_cost_is_paid_when_production_starts():
 	game_manager.set_resource_amount(player_id, "Gold", 5)
 	var producer: Unit = add_producer(create_produced_type("Knight", "Gold", 3, 2))
 	watch_signals(MessageDispatcher)
-	assert_eq(game_manager.charge_production_costs(), [] as Array[Unit])
+	assert_eq(game_manager.settle_order_costs(), [] as Array[Unit])
 	assert_eq(game_manager.get_player_resources(player_id)["Gold"], 2)
 	assert_true(producer.current_action is ProductionAction)
 	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [player_id, "Barracks started producing Knight for 3 Gold."])
@@ -104,9 +104,9 @@ func test_production_cost_is_paid_when_production_starts():
 func test_production_cost_is_paid_only_once():
 	game_manager.set_resource_amount(player_id, "Gold", 5)
 	var producer: Unit = add_producer(create_produced_type("Knight", "Gold", 3, 2))
-	game_manager.charge_production_costs()
+	game_manager.settle_order_costs()
 	(producer.current_action as ProductionAction).handle_turn()
-	game_manager.charge_production_costs()
+	game_manager.settle_order_costs()
 	assert_eq(game_manager.get_player_resources(player_id)["Gold"], 2)
 
 #Test that a production the player can't pay for is dropped and the player is told
@@ -114,7 +114,7 @@ func test_production_refused_without_resources():
 	game_manager.set_resource_amount(player_id, "Gold", 2)
 	var producer: Unit = add_producer(create_produced_type("Knight", "Gold", 3))
 	watch_signals(MessageDispatcher)
-	assert_eq(game_manager.charge_production_costs(), [producer] as Array[Unit])
+	assert_eq(game_manager.settle_order_costs(), [producer] as Array[Unit])
 	assert_null(producer.current_action)
 	assert_eq(game_manager.get_player_resources(player_id)["Gold"], 2)
 	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [player_id, "Barracks can't produce Knight: needs 3 Gold."])
@@ -123,7 +123,7 @@ func test_production_refused_without_resources():
 func test_production_without_cost_is_free():
 	var produced: UnitType = UnitType.debugType()
 	var producer: Unit = add_producer(produced)
-	assert_eq(game_manager.charge_production_costs(), [] as Array[Unit])
+	assert_eq(game_manager.settle_order_costs(), [] as Array[Unit])
 	assert_true(producer.current_action is ProductionAction)
 
 #Test that the client hint counts the productions already ordered this turn
@@ -283,12 +283,12 @@ func test_ending_turn_clears_unit_selection():
 func test_missing_and_free_resource_costs() -> void:
 	var producer: Unit = add_producer(create_produced_type("Missing", "Deleted", 3))
 	assert_false(game_manager.can_afford_production(producer, (producer.current_action as ProductionAction).producible_unit))
-	assert_eq(game_manager.charge_production_costs(), [producer] as Array[Unit])
+	assert_eq(game_manager.settle_order_costs(), [producer] as Array[Unit])
 	for resource_name in ["", ConsumeProduce.NO_RESOURCE, "Deleted"]:
 		var amount: int = 0 if resource_name == "Deleted" else 3
 		producer.current_action = ProductionAction.new(player_id, producer, game_manager, create_produced_type("Free", resource_name, amount))
 		assert_true(game_manager.can_afford_production(producer, (producer.current_action as ProductionAction).producible_unit))
-		assert_eq(game_manager.charge_production_costs(), [] as Array[Unit])
+		assert_eq(game_manager.settle_order_costs(), [] as Array[Unit])
 
 func test_ai_race_costs_and_durations_load() -> void:
 	var game: GameDefinitionResource = ResourceLoader.load("res://test_games/The-AI-Race.tres", "", ResourceLoader.CACHE_MODE_IGNORE)

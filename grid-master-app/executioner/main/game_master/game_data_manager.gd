@@ -252,8 +252,7 @@ func remove_dead_units(unit_array: Array[Unit]) -> void:
 
 ## Processes one round on the mounted state.
 func process_turn() -> void:
-	charge_move_costs()
-	charge_production_costs()
+	settle_order_costs()
 	var units: Array[Unit] = _game_state.getUnits()
 	var sort_func: Callable = GameArgs.args.get(GameArgs.ArgType.UNIT_INITIATIVE_FUNC)
 	sort_func.call(units)
@@ -384,76 +383,90 @@ func can_afford(player_id: int, resource_name: String, amount: int) -> bool:
 ## Subtracts the amount from the player. Does nothing where can_afford counts the cost as free
 ## ("None", an empty name, an amount of 0 or less) or for resources the game doesn't define.
 func pay(player_id: int, resource_name: String, amount: int) -> void:
-	if amount <= 0 or resource_name == ConsumeProduce.NO_RESOURCE or not _game_definition.resources.has(resource_name):
+	if amount <= 0 or resource_name == "" or resource_name == ConsumeProduce.NO_RESOURCE or not _game_definition.resources.has(resource_name):
 		return
 	_game_state.set_resource_amount(player_id, resource_name, _game_state.get_resource_amount(player_id, resource_name) - amount)
 
-## Charges the move costs of all units that have a move queued and refuses the moves that can't be paid.
-## Returns the units whose moves were refused.
-##
-## Engine rules, the same for the server and single-player (both call this):
-## - Charged once per move order, however far the unit moves (MoveCost.Charge.PER_ORDER).
-## - Called at the start of turn processing, after all players have ended their turn and
-##   before movement and process_resources(). Moves are paid from what the player had at the
-##   end of last turn, so this turn's income can't pay for this turn's moves.
-## - Units are charged in unit order, earlier moves are paid first. Later moves are still checked.
-## - Consume subtracts the amount, Require only checks it without subtracting.
-## - A refused move is dropped and the unit stays put. There's no refund if the unit is stopped early.
-## - Sends each player one message per unit type with the amounts paid and the moves refused.
-func charge_move_costs() -> Array[Unit]:
-	var refused: Array[Unit] = _settle_move_costs(true)
-	var summary: Dictionary[String, Dictionary] = {}
-	for unit in refused:
-		var entry: Dictionary = _summary_entry(summary, unit)
-		entry["units"] += 1
-		entry["refused_moves"] += 1
-	for unit in _game_state.getUnits():
-		var cost: MoveCost = unit.type.move_cost
-		if cost == null or cost.mode != MoveCost.Mode.CONSUME or cost.amount <= 0 or not unit.current_action is MoveAction \
-				or not _game_definition.resources.has(cost.cost_resource):
-			continue
-		var entry: Dictionary = _summary_entry(summary, unit)
-		entry["units"] += 1
-		entry["paid_to_move"][cost.cost_resource] = entry["paid_to_move"].get(cost.cost_resource, 0) + cost.amount
-	_send_resource_summary(summary)
-	return refused
+## Settle movement first, then new production, in state unit order.
+## Preview uses the same checks with temporary spending and never mutates state.
+func settle_order_costs() -> Array[Unit]:
+	return _evaluate_order_costs(true)
 
-## Whether giving the unit a move order now is fine: the unit can pay for its move, and the
-## owner's moves that are already ordered and paid for still are. Only a hint for the client UI,
-## charge_move_costs() decides. It replays the same rules without changing anything.
 func can_afford_move(unit: Unit) -> bool:
-	if unit.type.move_cost == null:
-		return true
-	var refused_now: Array[Unit] = _settle_move_costs(false)
-	for refused_unit in _settle_move_costs(false, unit):
-		if refused_unit == unit or not refused_now.has(refused_unit):
+	return _can_afford_candidate(unit, true, null)
+
+func can_afford_production(unit: Unit, produced: UnitType) -> bool:
+	return _can_afford_candidate(unit, false, produced)
+
+func _can_afford_candidate(unit: Unit, move: bool, produced: UnitType) -> bool:
+	var before: Array[Unit] = _evaluate_order_costs(false)
+	for refused_unit in _evaluate_order_costs(false, unit, move, produced):
+		if refused_unit == unit or not before.has(refused_unit):
 			return false
 	return true
 
-## Goes through the queued moves in unit order and returns the units whose moves can't be paid.
-## With apply, it pays the costs and drops the refused moves (charge_move_costs).
-## Without it, nothing is changed and the amounts already spent are only counted (can_afford_move).
-## also_queued is treated as if it had a move queued, whatever its current action is.
-func _settle_move_costs(apply: bool, also_queued: Unit = null) -> Array[Unit]:
+func _evaluate_order_costs(apply: bool, candidate: Unit = null, candidate_move: bool = false, candidate_produced: UnitType = null) -> Array[Unit]:
 	var refused: Array[Unit] = []
-	var spent: Dictionary[String, int] = {} ## "player_id:resource" -> amount spent so far (only without apply)
-	for unit in _game_state.getUnits():
-		var cost: MoveCost = unit.type.move_cost
-		if cost == null or cost.amount <= 0 or not (unit == also_queued or unit.current_action is MoveAction):
+	var spent: Dictionary = {} # player ID -> resource name -> amount, preview only
+	var summary: Dictionary[String, Dictionary] = {}
+	var units: Array[Unit] = _game_state.getUnits()
+	for unit in units:
+		var is_move: bool = candidate_move if unit == candidate else unit.current_action is MoveAction
+		if not is_move or unit.type.move_cost == null:
 			continue
-		var player_id: int = unit.get_player_id()
-		var key: String = "%d:%s" % [player_id, cost.cost_resource]
-		if not can_afford(player_id, cost.cost_resource, cost.amount + spent.get(key, 0)):
+		var cost: MoveCost = unit.type.move_cost
+		if cost.amount <= 0 or cost.cost_resource == "" or cost.cost_resource == ConsumeProduce.NO_RESOURCE:
+			continue
+		if not _evaluate_order_cost(unit, cost.cost_resource, cost.amount, cost.mode == MoveCost.Mode.CONSUME, apply, spent):
 			refused.append(unit)
 			if apply:
 				unit.current_action = null
+				var entry: Dictionary = _summary_entry(summary, unit)
+				entry["units"] += 1
+				entry["refused_moves"] += 1
+		elif apply and cost.mode == MoveCost.Mode.CONSUME:
+			var entry: Dictionary = _summary_entry(summary, unit)
+			entry["units"] += 1
+			entry["paid_to_move"][cost.cost_resource] = entry["paid_to_move"].get(cost.cost_resource, 0) + cost.amount
+	if apply:
+		_send_resource_summary(summary)
+	for unit in units:
+		var produced: UnitType = null
+		if unit == candidate:
+			produced = candidate_produced
+		elif _is_starting_production(unit):
+			produced = (unit.current_action as ProductionAction).producible_unit
+		if produced == null or produced.production_cost_amount <= 0 or produced.production_cost_resource == "" or produced.production_cost_resource == ConsumeProduce.NO_RESOURCE:
 			continue
-		if cost.mode == MoveCost.Mode.CONSUME:
+		if not _evaluate_order_cost(unit, produced.production_cost_resource, produced.production_cost_amount, true, apply, spent):
+			refused.append(unit)
 			if apply:
-				pay(player_id, cost.cost_resource, cost.amount)
-			else:
-				spent[key] = spent.get(key, 0) + cost.amount
+				unit.current_action = null
+				MessageDispatcher.send_player_message(unit.get_player_id(), production_refused_message(unit.type, produced))
+		elif apply:
+			MessageDispatcher.send_player_message(unit.get_player_id(), "%s started producing %s for %d %s." % [unit.type.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource])
 	return refused
+
+func _evaluate_order_cost(unit: Unit, resource_name: String, amount: int, consume: bool, apply: bool, spent: Dictionary) -> bool:
+	var player_id: int = unit.get_player_id()
+	var player_spent: Dictionary = spent.get(player_id, {})
+	var previous: int = 0 if apply else player_spent.get(resource_name, 0)
+	if not can_afford(player_id, resource_name, amount + previous):
+		return false
+	if consume:
+		if apply:
+			pay(player_id, resource_name, amount)
+		else:
+			player_spent[resource_name] = previous + amount
+			spent[player_id] = player_spent
+	return true
+
+## Whether production starts this turn, and has not yet been paid for.
+func _is_starting_production(unit: Unit) -> bool:
+	if not unit.current_action is ProductionAction:
+		return false
+	var action: ProductionAction = unit.current_action as ProductionAction
+	return action.remaining_turns == action.producible_unit.production_cost
 
 ## The message shown when a unit can't afford to move
 static func move_refused_message(unit: Unit) -> String:
@@ -463,52 +476,7 @@ static func move_refused_message(unit: Unit) -> String:
 ## The message shown when the client hint stops a move order
 static func move_hint_message(unit: Unit) -> String:
 	var cost: MoveCost = unit.type.move_cost
-	return "%s can't move: needs %d %s, counting the moves already ordered this turn." % [unit.type.unit_name, cost.amount, cost.cost_resource]
-
-## Charges the production costs of the productions that start this turn and refuses the ones that can't be paid.
-## Returns the units whose productions were refused.
-##
-## Called at the start of turn processing right after charge_move_costs(), the same for the server and
-## single-player. Productions are paid in unit order. A refused production is dropped, the unit can be
-## given a new order next turn. The owner gets a message for each production that is paid or refused.
-func charge_production_costs() -> Array[Unit]:
-	var refused: Array[Unit] = []
-	for unit in _game_state.getUnits():
-		if not _is_starting_production(unit):
-			continue
-		var produced: UnitType = (unit.current_action as ProductionAction).producible_unit
-		if produced.production_cost_amount <= 0 or produced.production_cost_resource == ConsumeProduce.NO_RESOURCE or produced.production_cost_resource == "":
-			continue
-		var player_id: int = unit.get_player_id()
-		if not can_afford(player_id, produced.production_cost_resource, produced.production_cost_amount):
-			refused.append(unit)
-			unit.current_action = null
-			MessageDispatcher.send_player_message(player_id, production_refused_message(unit.type, produced))
-			continue
-		pay(player_id, produced.production_cost_resource, produced.production_cost_amount)
-		MessageDispatcher.send_player_message(player_id, "%s started producing %s for %d %s." % [unit.type.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource])
-	return refused
-
-## Whether the unit can be ordered to produce the unit type now: its owner can pay for it, counting the
-## productions already ordered this turn. Only a hint for the client UI, charge_production_costs() decides.
-func can_afford_production(unit: Unit, produced: UnitType) -> bool:
-	if produced.production_cost_amount <= 0 or produced.production_cost_resource == ConsumeProduce.NO_RESOURCE or produced.production_cost_resource == "":
-		return true
-	var spent: int = 0
-	for other in _game_state.getUnits():
-		if other == unit or other.get_player_id() != unit.get_player_id() or not _is_starting_production(other):
-			continue
-		var other_produced: UnitType = (other.current_action as ProductionAction).producible_unit
-		if other_produced.production_cost_resource == produced.production_cost_resource:
-			spent += other_produced.production_cost_amount
-	return can_afford(unit.get_player_id(), produced.production_cost_resource, produced.production_cost_amount + spent)
-
-## Whether the unit was ordered to produce a unit this turn, so the production hasn't been paid for yet
-func _is_starting_production(unit: Unit) -> bool:
-	if not unit.current_action is ProductionAction:
-		return false
-	var action: ProductionAction = unit.current_action as ProductionAction
-	return action.remaining_turns == action.producible_unit.production_cost
+	return "%s can't move: needs %d %s, counting all orders queued this turn." % [unit.type.unit_name, cost.amount, cost.cost_resource]
 
 ## The message shown when a unit can't afford to produce a unit
 static func production_refused_message(producer: UnitType, produced: UnitType) -> String:
@@ -516,7 +484,7 @@ static func production_refused_message(producer: UnitType, produced: UnitType) -
 
 ## The message shown when the client hint stops a production order
 static func production_hint_message(producer: UnitType, produced: UnitType) -> String:
-	return "%s can't produce %s: needs %d %s, counting the productions already ordered this turn." % [producer.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource]
+	return "%s can't produce %s: needs %d %s, counting all orders queued this turn." % [producer.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource]
 
 ## Makes the player the winner for producing a unit that wins the game. If several players do it
 ## in the same turn, the first one in unit order wins.
