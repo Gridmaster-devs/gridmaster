@@ -34,10 +34,8 @@ func create_produced_type(unit_name: String, resource_name: String, amount: int,
 	var unit_type: UnitType = UnitType.debugType()
 	unit_type.unit_name = unit_name
 	unit_type.production_cost = turns
-	var cost: ProductionCost = ProductionCost.new()
-	cost.cost_resource = resource_name
-	cost.amount = amount
-	unit_type.production_resource_cost = cost
+	unit_type.production_cost_resource = resource_name
+	unit_type.production_cost_amount = amount
 	return unit_type
 
 #Helper function to add a unit that has been ordered to produce the unit type this turn
@@ -145,14 +143,13 @@ func test_unit_type_reads_production_cost_and_win_setting():
 	for a : String in UnitType.attribute_conversion_table.keys():
 		unit_resource.set_attribute(a, 1)
 	unit_resource.set_attribute("wins_when_produced", true)
-	var cost: ProductionCost = ProductionCost.new()
-	cost.cost_resource = "Gold"
-	cost.amount = 10
-	unit_resource.save_actions([cost] as Array[Action])
+	unit_resource.set_attribute("production_cost_resource", "Gold")
+	unit_resource.set_attribute("production_cost_amount", 10)
 
 	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
 	assert_true(unit_type.wins_when_produced)
-	assert_eq(unit_type.production_resource_cost.amount, 10)
+	assert_eq(unit_type.production_cost_amount, 10)
+	assert_eq(unit_type.production_cost_resource, "Gold")
 
 #Test that games made before these settings existed have free productions that don't win
 func test_old_unit_type_has_no_production_cost_and_does_not_win():
@@ -162,7 +159,8 @@ func test_old_unit_type_has_no_production_cost_and_does_not_win():
 		unit_resource.set_attribute(a, 1)
 	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
 	assert_false(unit_type.wins_when_produced)
-	assert_null(unit_type.production_resource_cost)
+	assert_eq(unit_type.production_cost_resource, ConsumeProduce.NO_RESOURCE)
+	assert_eq(unit_type.production_cost_amount, 0)
 
 
 #Test that a production set to take 0 turns (possible in older editors) takes one turn instead of never finishing
@@ -281,3 +279,30 @@ func test_ending_turn_clears_unit_selection():
 	game_master._clear_unit_selection()
 	assert_null(game_master.moved_unit)
 	assert_null(game_master._unit_information_popup)
+
+func test_missing_and_free_resource_costs() -> void:
+	var producer: Unit = add_producer(create_produced_type("Missing", "Deleted", 3))
+	assert_false(game_manager.can_afford_production(producer, (producer.current_action as ProductionAction).producible_unit))
+	assert_eq(game_manager.charge_production_costs(), [producer] as Array[Unit])
+	for resource_name in ["", ConsumeProduce.NO_RESOURCE, "Deleted"]:
+		var amount: int = 0 if resource_name == "Deleted" else 3
+		producer.current_action = ProductionAction.new(player_id, producer, game_manager, create_produced_type("Free", resource_name, amount))
+		assert_true(game_manager.can_afford_production(producer, (producer.current_action as ProductionAction).producible_unit))
+		assert_eq(game_manager.charge_production_costs(), [] as Array[Unit])
+
+func test_ai_race_costs_and_durations_load() -> void:
+	var game: GameDefinitionResource = ResourceLoader.load("res://test_games/The-AI-Race.tres", "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_not_null(game)
+	if game == null:
+		return
+	var costs: Array[int] = []
+	for unit in game.units:
+		var amount: Variant = unit.get_attribute_value("production_cost_amount")
+		if amount != null:
+			costs.append(int(amount))
+			assert_eq(unit.get_attribute_value("production_cost_resource"), "Agent")
+			var type: UnitType = UnitType.initFromUnitResource(unit)
+			assert_eq(type.production_cost, maxi(1, int(unit.get_attribute_value("production_cost"))))
+			assert_eq(type.production_cost_amount, int(amount))
+	costs.sort()
+	assert_eq(costs, [10, 20, 40, 70, 100, 500] as Array[int])

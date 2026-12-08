@@ -438,33 +438,31 @@ func charge_production_costs() -> Array[Unit]:
 		if not _is_starting_production(unit):
 			continue
 		var produced: UnitType = (unit.current_action as ProductionAction).producible_unit
-		var cost: ProductionCost = produced.production_resource_cost
-		if cost == null or cost.amount <= 0 or cost.cost_resource == ConsumeProduce.NO_RESOURCE:
+		if produced.production_cost_amount <= 0 or produced.production_cost_resource == ConsumeProduce.NO_RESOURCE or produced.production_cost_resource == "":
 			continue
 		var player_id: int = unit.get_player_id()
-		if not can_afford(player_id, cost.cost_resource, cost.amount):
+		if not can_afford(player_id, produced.production_cost_resource, produced.production_cost_amount):
 			refused.append(unit)
 			unit.current_action = null
 			MessageDispatcher.send_player_message(player_id, production_refused_message(unit.type, produced))
 			continue
-		pay(player_id, cost.cost_resource, cost.amount)
-		MessageDispatcher.send_player_message(player_id, "%s started producing %s for %d %s." % [unit.type.unit_name, produced.unit_name, cost.amount, cost.cost_resource])
+		pay(player_id, produced.production_cost_resource, produced.production_cost_amount)
+		MessageDispatcher.send_player_message(player_id, "%s started producing %s for %d %s." % [unit.type.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource])
 	return refused
 
 ## Whether the unit can be ordered to produce the unit type now: its owner can pay for it, counting the
 ## productions already ordered this turn. Only a hint for the client UI, charge_production_costs() decides.
 func can_afford_production(unit: Unit, produced: UnitType) -> bool:
-	var cost: ProductionCost = produced.production_resource_cost
-	if cost == null:
+	if produced.production_cost_amount <= 0 or produced.production_cost_resource == ConsumeProduce.NO_RESOURCE or produced.production_cost_resource == "":
 		return true
 	var spent: int = 0
 	for other in _game_state.getUnits():
 		if other == unit or other.get_player_id() != unit.get_player_id() or not _is_starting_production(other):
 			continue
-		var other_cost: ProductionCost = (other.current_action as ProductionAction).producible_unit.production_resource_cost
-		if other_cost != null and other_cost.cost_resource == cost.cost_resource:
-			spent += other_cost.amount
-	return can_afford(unit.get_player_id(), cost.cost_resource, cost.amount + spent)
+		var other_produced: UnitType = (other.current_action as ProductionAction).producible_unit
+		if other_produced.production_cost_resource == produced.production_cost_resource:
+			spent += other_produced.production_cost_amount
+	return can_afford(unit.get_player_id(), produced.production_cost_resource, produced.production_cost_amount + spent)
 
 ## Whether the unit was ordered to produce a unit this turn, so the production hasn't been paid for yet
 func _is_starting_production(unit: Unit) -> bool:
@@ -475,13 +473,11 @@ func _is_starting_production(unit: Unit) -> bool:
 
 ## The message shown when a unit can't afford to produce a unit
 static func production_refused_message(producer: UnitType, produced: UnitType) -> String:
-	var cost: ProductionCost = produced.production_resource_cost
-	return "%s can't produce %s: needs %d %s." % [producer.unit_name, produced.unit_name, cost.amount, cost.cost_resource]
+	return "%s can't produce %s: needs %d %s." % [producer.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource]
 
 ## The message shown when the client hint stops a production order
 static func production_hint_message(producer: UnitType, produced: UnitType) -> String:
-	var cost: ProductionCost = produced.production_resource_cost
-	return "%s can't produce %s: needs %d %s, counting the productions already ordered this turn." % [producer.unit_name, produced.unit_name, cost.amount, cost.cost_resource]
+	return "%s can't produce %s: needs %d %s, counting the productions already ordered this turn." % [producer.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource]
 
 ## Makes the player the winner for producing a unit that wins the game. If several players do it
 ## in the same turn, the first one in unit order wins.

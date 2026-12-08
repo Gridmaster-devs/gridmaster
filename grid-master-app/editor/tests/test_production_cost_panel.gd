@@ -1,36 +1,78 @@
 extends GutTest
 
-const ACTION_PANEL_ITEM_SCENE := preload("res://editor/editors/unit_editor/Action panels/ActionPanelItem.tscn")
+const UNIT_EDITOR_SCENE := preload("res://editor/editors/unit_editor/UnitEditor.tscn")
 
-signal save_actions(actions: Array[Action])
+func test_cost_controls_save_load_and_reset() -> void:
+	var editor: UnitEditor = UNIT_EDITOR_SCENE.instantiate()
+	add_child_autofree(editor)
+	editor.set_resources(["Gold", "Wood"] as Array[String])
+	var row: UnitPanelItem = editor.production_item.get_parent().get_node("Production resource cost")
+	var duration: UnitPanelItem = editor.production_item.get_parent().get_node("Production cost (self)")
+	var unit := UnitResource.new()
+	editor.new_unit_resource(unit)
+	editor.cost_resource.select(2)
+	duration.get_content().value = 3
+	var input: LineEdit = row.get_content().get_line_edit()
+	input.edit()
+	input.text = "100"
+	editor.save_to_resource.emit(unit)
+	assert_eq(unit.get_attribute_value("production_cost_resource"), "Wood")
+	assert_eq(unit.get_attribute_value("production_cost_amount"), 100.0)
+	assert_eq(unit.get_attribute_value("production_cost"), 3.0)
+	var other := UnitResource.new()
+	editor.new_unit_resource(other)
+	assert_eq(row.get_content().value, 0.0)
+	assert_eq(editor.cost_resource.get_item_metadata(editor.cost_resource.selected), "None")
+	editor.new_unit_resource(unit)
+	assert_eq(row.get_content().value, 100.0)
+	assert_eq(editor.cost_resource.get_item_metadata(editor.cost_resource.selected), "Wood")
+	editor.set_resources(["Wood", "Gold"] as Array[String])
+	assert_eq(editor.cost_resource.get_item_metadata(editor.cost_resource.selected), "Wood")
+	editor.set_resources(["Gold"] as Array[String])
+	assert_eq(editor.cost_resource.get_item_text(editor.cost_resource.selected), "Wood (missing resource)")
+	editor.save_to_resource.emit(unit)
+	assert_eq(unit.get_attribute_value("production_cost_resource"), "Wood")
+	editor.unit_resource_removed()
+	assert_eq(row.get_content().value, 0.0)
+	assert_eq(editor.cost_resource.get_item_metadata(editor.cost_resource.selected), "None")
 
-
-#Helper function to add an action panel item to the tree with the given resources
-func add_action_panel_item(resources: Array[String]) -> ActionPanelItem:
-	var item: ActionPanelItem = ACTION_PANEL_ITEM_SCENE.instantiate()
-	item.initiate(resources, save_actions)
+func test_actions_do_not_offer_production_cost() -> void:
+	var item: ActionPanelItem = load("res://editor/editors/unit_editor/Action panels/ActionPanelItem.tscn").instantiate()
 	add_child_autofree(item)
-	return item
+	assert_eq(item.panel_type_box.item_count, 2)
+	for index in item.panel_type_box.item_count:
+		assert_ne(item.panel_type_box.get_item_text(index), "Production cost")
 
-#Test that a production cost set in the editor is saved and loaded back
-func test_production_cost_saves_and_loads():
-	var item: ActionPanelItem = add_action_panel_item(["Gold", "Wood"] as Array[String])
-	item.update_panel_type(Action.Type.PRODUCTIONCOST as int)
-	var panel: ProductionCostPanel = item.child_panel
-	HelperFuncs.select_with_text(panel.resource_box, "Wood")
-	# Typed like the designer would, saving applies what is typed in the spin box
-	panel.resource_amount.get_line_edit().text = "4"
-
-	var actions: Array[Action] = []
-	save_actions.emit(actions)
-	assert_eq(actions.size(), 1)
-	var cost: ProductionCost = actions[0] as ProductionCost
-	assert_not_null(cost)
-	assert_eq(cost.cost_resource, "Wood")
-	assert_eq(cost.amount, 4)
-
-	var loaded_item: ActionPanelItem = add_action_panel_item(["Gold", "Wood"] as Array[String])
-	loaded_item.load_from_action(cost)
-	var loaded_panel: ProductionCostPanel = loaded_item.child_panel
-	assert_eq(HelperFuncs.get_text_selected(loaded_panel.resource_box), "Wood")
-	assert_eq(int(loaded_panel.resource_amount.value), 4)
+func test_standalone_unit_round_trip() -> void:
+	var editor: UnitEditor = UNIT_EDITOR_SCENE.instantiate()
+	add_child_autofree(editor)
+	editor.set_resources(["Gold"] as Array[String])
+	var unit := UnitResource.new()
+	unit.set_attribute("name", "Knight")
+	unit.set_attribute("production_cost", 3)
+	unit.set_attribute("production_cost_resource", "Gold")
+	unit.set_attribute("production_cost_amount", 100)
+	unit.set_attribute("health", 17)
+	var move := MoveCost.new()
+	move.cost_resource = "Gold"
+	move.amount = 2
+	unit.save_actions([move] as Array[Action])
+	var path := "user://production_cost_unit.tres"
+	assert_eq(ResourceSaver.save(unit, path), OK)
+	var loaded: UnitResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_not_null(loaded)
+	if loaded == null:
+		return
+	editor.load_resource(loaded)
+	assert_eq(editor.tree_panel.get_units().size(), 1)
+	editor.tree_panel.tree_root.get_child(0).select(0)
+	editor.save_to_resource.emit(editor.unit_resource)
+	assert_eq(ResourceSaver.save(editor.unit_resource, path), OK)
+	var saved: UnitResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_eq(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)), OK)
+	assert_eq(saved.get_attribute_value("production_cost"), 3.0)
+	assert_eq(saved.get_attribute_value("production_cost_resource"), "Gold")
+	assert_eq(saved.get_attribute_value("production_cost_amount"), 100.0)
+	assert_eq(saved.get_attribute_value("health"), 17.0)
+	assert_eq(saved.load_actions().size(), 1)
+	assert_true(saved.load_actions()[0] is MoveCost)

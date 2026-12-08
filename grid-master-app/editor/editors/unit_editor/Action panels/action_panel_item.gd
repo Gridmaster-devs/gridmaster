@@ -31,8 +31,6 @@ func update_panel_type(selected : int):
 			create_consumeproduce_panel()
 		Action.Type.MOVECOST:
 			create_move_cost_panel()
-		Action.Type.PRODUCTIONCOST:
-			create_production_cost_panel()
 
 
 func create_consumeproduce_panel():
@@ -43,12 +41,6 @@ func create_consumeproduce_panel():
 
 func create_move_cost_panel():
 	var scene : MoveCostPanel = preload("res://editor/editors/unit_editor/Action panels/MoveCostPanel.tscn").instantiate()
-	child_panel_parent.add_child(scene)
-	scene.initiate(resources)
-	child_panel = scene
-
-func create_production_cost_panel():
-	var scene : ProductionCostPanel = preload("res://editor/editors/unit_editor/Action panels/ProductionCostPanel.tscn").instantiate()
 	child_panel_parent.add_child(scene)
 	scene.initiate(resources)
 	child_panel = scene
@@ -82,10 +74,6 @@ func load_from_action(action : Action):
 			panel_type_box.select(Action.Type.MOVECOST as int)
 			child_panel.load_from_action(action)
 
-		if action is ProductionCost:
-			update_panel_type(Action.Type.PRODUCTIONCOST as int)
-			panel_type_box.select(Action.Type.PRODUCTIONCOST as int)
-			child_panel.load_from_action(action)
 
 		if action is NoneAction:
 			update_panel_type(Action.Type.NONE as int)

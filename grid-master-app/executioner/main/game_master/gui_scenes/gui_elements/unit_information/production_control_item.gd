@@ -18,9 +18,8 @@ func setup(unit_id: int, game_data_manager: GameDataManager) -> void:
 	_game_data_manager = game_data_manager
 	
 	for u in _unit.type.producible_units:
-		var cost: ProductionCost = u.production_resource_cost
-		if cost != null and cost.amount > 0 and cost.cost_resource != ConsumeProduce.NO_RESOURCE:
-			_selector.add_item("%s (%d %s)" % [u.unit_name, cost.amount, cost.cost_resource])
+		if u.production_cost_amount > 0 and u.production_cost_resource != ConsumeProduce.NO_RESOURCE and u.production_cost_resource != "":
+			_selector.add_item("%s (%d %s)" % [u.unit_name, u.production_cost_amount, u.production_cost_resource])
 		else:
 			_selector.add_item(u.unit_name)
 

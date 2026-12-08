@@ -11,6 +11,8 @@ const TEXT := {
     "capturable": "Whether this unit can be captured by another player.",
     "is_producible_unit": "Whether this unit can be produced by other units.",
     "production_cost": "How many turns it takes to produce this unit. Enter at least 1.",
+    "production_cost_resource": "Global resource paid once when production starts.",
+    "production_cost_amount": "Amount paid once when production starts. Zero means no resource cost.",
     "is_production_unit": "Whether this unit can produce other units.",
     "producible_units": "Which unit types this unit can produce.",
     "wins_when_produced": "The player who produces this unit wins the game.",

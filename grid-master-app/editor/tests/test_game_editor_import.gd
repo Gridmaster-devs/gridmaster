@@ -476,6 +476,8 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	incoming.save_resource_abbreviations({"Wood": "Wd", "Gold": "Au"})
 	var producer: UnitResource = incoming.units[0]
 	producer.set_attribute("producible_units", [1, 2])
+	producer.set_attribute("production_cost_resource", "Gold")
+	producer.set_attribute("production_cost_amount", 37)
 	var trade := ConsumeProduce.new()
 	trade.action_name = "Trade"
 	trade.action_type = Action.Type.CONSUMEPRODUCE
@@ -545,6 +547,8 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	if not saved.player_uis.is_empty():
 		assert_eq(saved.player_uis[0].get_starting_resources(), {"Wood": 11, "Gold": 23})
 	assert_eq(saved.units[0].get_attribute_value("producible_units"), [1, 2])
+	assert_eq(saved.units[0].get_attribute_value("production_cost_resource"), "Gold")
+	assert_eq(saved.units[0].get_attribute_value("production_cost_amount"), 37.0)
 	assert_eq(saved.units[1].load_actions().size(), 0)
 	assert_eq(saved.units[1].get_attribute_value("production_cost"), 2.0)
 	assert_eq(saved.units[2].id, units[2].id)

@@ -168,14 +168,14 @@ size_flags_horizontal = 3
 [node name="Production cost (self)" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production" instance=ExtResource("3_ad1yx")]
 layout_mode = 2
 attribute_name = "production_cost"
-text = "Production cost (self)"
+text = "Production duration"
 type = 3
 default_number = 1.0
 
 [node name="Label" type="Label" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production cost (self)"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Production cost (self)"
+text = "Production duration"
 
 [node name="SpinBox" type="SpinBox" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production cost (self)"]
 layout_mode = 2
@@ -185,6 +185,26 @@ size_flags_horizontal = 3
 min_value = 1.0
 step = 1.0
 value = 1.0
+
+[node name="Production resource cost" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production" instance=ExtResource("3_ad1yx")]
+layout_mode = 2
+attribute_name = "production_cost_amount"
+text = "Production cost"
+type = 3
+
+[node name="Label" type="Label" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production resource cost"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Production cost"
+
+[node name="SpinBox" type="SpinBox" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production resource cost"]
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 9999.0
+
+[node name="CostResource" type="OptionButton" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production resource cost"]
+layout_mode = 2
+size_flags_horizontal = 3
 
 [node name="Production unit" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production" instance=ExtResource("3_ad1yx")]
 layout_mode = 2

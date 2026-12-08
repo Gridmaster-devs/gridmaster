@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=228 format=3]
+[gd_resource type="Resource" script_class="GameDefinitionResource" load_steps=233 format=3]
 
 [ext_resource type="Script" path="res://common/Array2D.gd" id="1_klh5n"]
 [ext_resource type="Script" path="res://common/resources/map_editor/classes/map_painter_res.gd" id="2_tewkg"]
@@ -9,7 +9,6 @@
 [ext_resource type="Script" path="res://common/resources/unit_editor/units/unit_resource.gd" id="7_6vv17"]
 [ext_resource type="Script" path="res://common/resources/unit_editor/units/Actions/Action.gd" id="8_fs4fv"]
 [ext_resource type="Script" path="res://common/resources/unit_editor/units/attribute.gd" id="9_151lp"]
-[ext_resource type="Script" path="res://common/resources/unit_editor/units/Actions/ProductionCost.gd" id="9_tewkg"]
 [ext_resource type="Script" path="res://common/resources/unit_editor/units/Actions/ConsumeProduce.gd" id="10_hyv7w"]
 
 [sub_resource type="Image" id="Image_fs3qo"]
@@ -1067,12 +1066,16 @@ internal_array = [Dictionary[String, Variant]({}), Dictionary[String, Variant]({
 width = 12
 height = 12
 
-[sub_resource type="Resource" id="Resource_jg1nc"]
-script = ExtResource("9_tewkg")
-cost_resource = "Agent"
-amount = 500
-action_name = "Invent"
-action_type = 2
+[sub_resource type="Resource" id="Resource_jg1nc_name"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_resource"
+attribute_value = "Agent"
+
+[sub_resource type="Resource" id="Resource_jg1nc_amount"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_amount"
+type = 1
+attribute_value = 500
 
 [sub_resource type="Resource" id="Resource_0nqqx"]
 script = ExtResource("9_151lp")
@@ -1219,6 +1222,8 @@ attribute_value = true
 [sub_resource type="Resource" id="Resource_b1hap"]
 script = ExtResource("7_6vv17")
 attributes = {
+"production_cost_resource": SubResource("Resource_jg1nc_name"),
+"production_cost_amount": SubResource("Resource_jg1nc_amount"),
 "accuracy": SubResource("Resource_0nqqx"),
 "armor": SubResource("Resource_0fqsx"),
 "armor_piercing": SubResource("Resource_j4wag"),
@@ -1243,7 +1248,7 @@ attributes = {
 "vision_range": SubResource("Resource_v0wlm"),
 "wins_when_produced": SubResource("Resource_utng5")
 }
-actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_jg1nc")])
+actions = Array[ExtResource("8_fs4fv")]([])
 
 [sub_resource type="Resource" id="Resource_1fcb8"]
 script = ExtResource("10_hyv7w")
@@ -1252,12 +1257,16 @@ produced_resource = "Agent"
 produced_amount = 50
 action_name = "Produce"
 
-[sub_resource type="Resource" id="Resource_hfc32"]
-script = ExtResource("9_tewkg")
-cost_resource = "Agent"
-amount = 100
-action_name = "Train"
-action_type = 2
+[sub_resource type="Resource" id="Resource_hfc32_name"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_resource"
+attribute_value = "Agent"
+
+[sub_resource type="Resource" id="Resource_hfc32_amount"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_amount"
+type = 1
+attribute_value = 100
 
 [sub_resource type="Resource" id="Resource_tg2w6"]
 script = ExtResource("9_151lp")
@@ -1404,6 +1413,8 @@ attribute_value = false
 [sub_resource type="Resource" id="Resource_nbe2g"]
 script = ExtResource("7_6vv17")
 attributes = {
+"production_cost_resource": SubResource("Resource_hfc32_name"),
+"production_cost_amount": SubResource("Resource_hfc32_amount"),
 "accuracy": SubResource("Resource_tg2w6"),
 "armor": SubResource("Resource_he0t8"),
 "armor_piercing": SubResource("Resource_x2eqq"),
@@ -1428,7 +1439,7 @@ attributes = {
 "vision_range": SubResource("Resource_5mvtt"),
 "wins_when_produced": SubResource("Resource_2876k")
 }
-actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_1fcb8"), SubResource("Resource_hfc32")])
+actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_1fcb8")])
 
 [sub_resource type="Resource" id="Resource_4mffc"]
 script = ExtResource("10_hyv7w")
@@ -1437,12 +1448,16 @@ produced_resource = "Agent"
 produced_amount = 30
 action_name = "Produce"
 
-[sub_resource type="Resource" id="Resource_ngfa1"]
-script = ExtResource("9_tewkg")
-cost_resource = "Agent"
-amount = 70
-action_name = "Train"
-action_type = 2
+[sub_resource type="Resource" id="Resource_ngfa1_name"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_resource"
+attribute_value = "Agent"
+
+[sub_resource type="Resource" id="Resource_ngfa1_amount"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_amount"
+type = 1
+attribute_value = 70
 
 [sub_resource type="Resource" id="Resource_nfi4k"]
 script = ExtResource("9_151lp")
@@ -1589,6 +1604,8 @@ attribute_value = false
 [sub_resource type="Resource" id="Resource_mnpiq"]
 script = ExtResource("7_6vv17")
 attributes = {
+"production_cost_resource": SubResource("Resource_ngfa1_name"),
+"production_cost_amount": SubResource("Resource_ngfa1_amount"),
 "accuracy": SubResource("Resource_nfi4k"),
 "armor": SubResource("Resource_82bap"),
 "armor_piercing": SubResource("Resource_4kpo4"),
@@ -1613,7 +1630,7 @@ attributes = {
 "vision_range": SubResource("Resource_pjiy8"),
 "wins_when_produced": SubResource("Resource_pccl7")
 }
-actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_4mffc"), SubResource("Resource_ngfa1")])
+actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_4mffc")])
 
 [sub_resource type="Resource" id="Resource_3c482"]
 script = ExtResource("10_hyv7w")
@@ -1622,12 +1639,16 @@ produced_resource = "Agent"
 produced_amount = 20
 action_name = "Produce"
 
-[sub_resource type="Resource" id="Resource_c0dnb"]
-script = ExtResource("9_tewkg")
-cost_resource = "Agent"
-amount = 40
-action_name = "Train"
-action_type = 2
+[sub_resource type="Resource" id="Resource_c0dnb_name"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_resource"
+attribute_value = "Agent"
+
+[sub_resource type="Resource" id="Resource_c0dnb_amount"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_amount"
+type = 1
+attribute_value = 40
 
 [sub_resource type="Resource" id="Resource_qpetk"]
 script = ExtResource("9_151lp")
@@ -1774,6 +1795,8 @@ attribute_value = false
 [sub_resource type="Resource" id="Resource_4pklf"]
 script = ExtResource("7_6vv17")
 attributes = {
+"production_cost_resource": SubResource("Resource_c0dnb_name"),
+"production_cost_amount": SubResource("Resource_c0dnb_amount"),
 "accuracy": SubResource("Resource_qpetk"),
 "armor": SubResource("Resource_hd3cr"),
 "armor_piercing": SubResource("Resource_6bqdw"),
@@ -1798,7 +1821,7 @@ attributes = {
 "vision_range": SubResource("Resource_5rewu"),
 "wins_when_produced": SubResource("Resource_1od7g")
 }
-actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_3c482"), SubResource("Resource_c0dnb")])
+actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_3c482")])
 
 [sub_resource type="Resource" id="Resource_gb67y"]
 script = ExtResource("10_hyv7w")
@@ -1807,12 +1830,16 @@ produced_resource = "Agent"
 produced_amount = 10
 action_name = "Produce"
 
-[sub_resource type="Resource" id="Resource_rgmw5"]
-script = ExtResource("9_tewkg")
-cost_resource = "Agent"
-amount = 20
-action_name = "Train"
-action_type = 2
+[sub_resource type="Resource" id="Resource_rgmw5_name"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_resource"
+attribute_value = "Agent"
+
+[sub_resource type="Resource" id="Resource_rgmw5_amount"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_amount"
+type = 1
+attribute_value = 20
 
 [sub_resource type="Resource" id="Resource_bpgy0"]
 script = ExtResource("9_151lp")
@@ -1959,6 +1986,8 @@ attribute_value = false
 [sub_resource type="Resource" id="Resource_hlin7"]
 script = ExtResource("7_6vv17")
 attributes = {
+"production_cost_resource": SubResource("Resource_rgmw5_name"),
+"production_cost_amount": SubResource("Resource_rgmw5_amount"),
 "accuracy": SubResource("Resource_bpgy0"),
 "armor": SubResource("Resource_epuv8"),
 "armor_piercing": SubResource("Resource_fxrdk"),
@@ -1983,7 +2012,7 @@ attributes = {
 "vision_range": SubResource("Resource_j7rfk"),
 "wins_when_produced": SubResource("Resource_oulvq")
 }
-actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_gb67y"), SubResource("Resource_rgmw5")])
+actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_gb67y")])
 
 [sub_resource type="Resource" id="Resource_xvrkk"]
 script = ExtResource("10_hyv7w")
@@ -2170,12 +2199,16 @@ produced_resource = "Agent"
 produced_amount = 1
 action_name = "Produce"
 
-[sub_resource type="Resource" id="Resource_5falk"]
-script = ExtResource("9_tewkg")
-cost_resource = "Agent"
-amount = 10
-action_name = "Create"
-action_type = 2
+[sub_resource type="Resource" id="Resource_5falk_name"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_resource"
+attribute_value = "Agent"
+
+[sub_resource type="Resource" id="Resource_5falk_amount"]
+script = ExtResource("9_151lp")
+attribute_name = "production_cost_amount"
+type = 1
+attribute_value = 10
 
 [sub_resource type="Resource" id="Resource_recit"]
 script = ExtResource("9_151lp")
@@ -2322,6 +2355,8 @@ attribute_value = false
 [sub_resource type="Resource" id="Resource_mpp12"]
 script = ExtResource("7_6vv17")
 attributes = {
+"production_cost_resource": SubResource("Resource_5falk_name"),
+"production_cost_amount": SubResource("Resource_5falk_amount"),
 "accuracy": SubResource("Resource_recit"),
 "armor": SubResource("Resource_glugv"),
 "armor_piercing": SubResource("Resource_vb75y"),
@@ -2346,7 +2381,7 @@ attributes = {
 "vision_range": SubResource("Resource_2goc2"),
 "wins_when_produced": SubResource("Resource_2vj3m")
 }
-actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_s2ayv"), SubResource("Resource_5falk")])
+actions = Array[ExtResource("8_fs4fv")]([SubResource("Resource_s2ayv")])
 
 [resource]
 script = ExtResource("5_d2c7m")

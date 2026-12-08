@@ -25,6 +25,35 @@ var editor_main : EditorMain
 @onready var production_item: UnitPanelItem = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production unit"
 
 
+@onready var cost_resource: OptionButton = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production resource cost/CostResource"
+
+func _rebuild_cost_resources(selected_value: String) -> void:
+	cost_resource.clear()
+	cost_resource.add_item("None")
+	cost_resource.set_item_metadata(0, ConsumeProduce.NO_RESOURCE)
+	var selected_index := 0
+	for resource_name in resources:
+		if resource_name == "" or resource_name == ConsumeProduce.NO_RESOURCE:
+			continue
+		cost_resource.add_item(resource_name)
+		var index := cost_resource.item_count - 1
+		cost_resource.set_item_metadata(index, resource_name)
+		if resource_name == selected_value:
+			selected_index = index
+	if selected_value != "" and selected_value != ConsumeProduce.NO_RESOURCE and selected_index == 0:
+		cost_resource.add_item("%s (missing resource)" % selected_value)
+		selected_index = cost_resource.item_count - 1
+		cost_resource.set_item_metadata(selected_index, selected_value)
+	cost_resource.select(selected_index)
+
+func _save_cost_resource(resource: UnitResource) -> void:
+	if resource != null:
+		resource.set_attribute("production_cost_resource", cost_resource.get_item_metadata(cost_resource.selected))
+
+func _load_cost_resource(resource: UnitResource) -> void:
+	var value: Variant = resource.get_attribute_value("production_cost_resource") if resource != null else null
+	_rebuild_cost_resources(str(value) if value != null else ConsumeProduce.NO_RESOURCE)
+
 # called when the user changes the name of the unit in the editor
 
 
@@ -82,8 +111,12 @@ func install_units(planned_ids: Dictionary[UnitResource, int]) -> void:
 ## Called by the editor main when the game's resources change.
 ## The array is updated in place because the action panels hold a reference to it.
 func set_resources(resources_p : Array[String]) -> void:
+	var selected_value: String = cost_resource.get_item_metadata(cost_resource.selected) if cost_resource != null and cost_resource.selected >= 0 else ConsumeProduce.NO_RESOURCE
+	var new_resources: Array[String] = resources_p.duplicate()
 	resources.clear()
-	resources.append_array(resources_p)
+	resources.append_array(new_resources)
+	if cost_resource != null:
+		_rebuild_cost_resources(selected_value)
 
 
 func get_units() -> Array[UnitResource]:
@@ -98,6 +131,7 @@ func get_units() -> Array[UnitResource]:
 
 func unit_resource_removed() -> void:
 	unit_resource = null
+	_rebuild_cost_resources(ConsumeProduce.NO_RESOURCE)
 	production_options.hide()
 	production_options.clear_chosen()
 	get_tree().call_group("panel_items", "reset")
@@ -139,6 +173,11 @@ func _on_visibility_changed():
 
 
 func _ready() -> void:
+	_rebuild_cost_resources(ConsumeProduce.NO_RESOURCE)
+	TooltipHelper.apply(cost_resource, "unit", "production_cost_resource", false)
+	TooltipHelper.apply(cost_resource.get_parent().get_node("SpinBox"), "unit", "production_cost_amount", false)
+	save_to_resource.connect(_save_cost_resource)
+	load_from_resource.connect(_load_cost_resource)
 	
 	action_panel.update_resource_array(resources)
 	
