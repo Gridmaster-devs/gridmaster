@@ -49,3 +49,26 @@ layout_mode = 2
 size_flags_horizontal = 4
 mouse_filter = 2
 theme_override_constants/separation = 12
+
+[node name="RefreshGap" type="Control" parent="Menu"]
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="RefreshButton" type="Button" parent="Menu"]
+custom_minimum_size = Vector2(420, 64)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_default_cursor_shape = 2
+disabled = true
+text = "Refresh"
+
+[node name="BackButton" type="Button" parent="."]
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 154.0
+offset_bottom = 72.0
+mouse_default_cursor_shape = 2
+theme = ExtResource("2_theme")
+theme_override_font_sizes/font_size = 22
+text = "‹  Back"

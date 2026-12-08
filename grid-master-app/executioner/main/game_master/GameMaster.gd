@@ -581,6 +581,16 @@ func _handle_event_player_select(event : StateMachineEvent):
 		if button_press.button_type == ButtonPressedEvent.ButtonType.SELECT_PLAYER:
 			var player_id = button_press.additional_args as int
 			Networking.select_player(player_id)
+		elif button_press.button_type == ButtonPressedEvent.ButtonType.REFRESH_PLAYERS:
+			Networking.request_players.rpc_id(Networking.SERVER_PEER_ID)
+		elif button_press.button_type == ButtonPressedEvent.ButtonType.BACK:
+			multiplayer.multiplayer_peer = null
+			Networking.client_peer.close()
+			Networking.client_peer = WebSocketMultiplayerPeer.new()
+			if multiplayer.connected_to_server.is_connected(Networking._on_connected_to_server):
+				multiplayer.connected_to_server.disconnect(Networking._on_connected_to_server)
+			switch_gui_scene(SERVER_BROWSER_GUI, null)
+			ui_state = UIState.SERVER_BROWSER
 
 
 ## Default handler for in-game

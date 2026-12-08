@@ -3,6 +3,8 @@ extends GUIScene
 
 @onready var _players_container : VBoxContainer = $Menu/PlayersContainer
 @onready var _status_label : Label = $Menu/StatusLabel
+@onready var _refresh_button : Button = $Menu/RefreshButton
+@onready var _back_button : Button = $BackButton
 
 var _players_data: Array = []
 var _pending := false
@@ -16,6 +18,7 @@ func set_status(status_text: String):
 func populate_players(players: Array):
 	_players_data = players
 	_pending = false
+	_refresh_button.disabled = false
 	
 	# Clear existing buttons
 	for child in _players_container.get_children():
@@ -72,6 +75,7 @@ func _on_player_button_pressed(player_id: int):
 	if _pending:
 		return
 	_pending = true
+	_refresh_button.disabled = true
 	_rejection = ""
 	for button in _players_container.get_children():
 		button.disabled = true
@@ -80,7 +84,21 @@ func _on_player_button_pressed(player_id: int):
 
 
 func _ready() -> void:
-	pass
+	_back_button.pressed.connect(_on_back_pressed)
+	_refresh_button.pressed.connect(_on_refresh_pressed)
+
+
+func _on_back_pressed() -> void:
+	send_gm_signal(ButtonPressedEvent.new(ButtonPressedEvent.ButtonType.BACK))
+
+
+func _on_refresh_pressed() -> void:
+	_refresh_button.disabled = true
+	_rejection = ""
+	for button in _players_container.get_children():
+		button.disabled = true
+	set_status("Refreshing players...")
+	send_gm_signal(ButtonPressedEvent.new(ButtonPressedEvent.ButtonType.REFRESH_PLAYERS))
 
 
 func initialize(args : Variant) -> void:
