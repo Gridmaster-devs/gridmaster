@@ -14,6 +14,7 @@ var _rule_uis: Dictionary[String, LineEdit] = {}
 var _resource_name_uis: Array[LineEdit] = []
 var _resource_abbreviation_uis: Array[LineEdit] = []
 var _resource_icon_uis: Array[TextureRect] = []
+var _resource_visibility_uis: Array[CheckBox] = []
 var _resource_abbreviation_is_default: Array[bool] = []
 var _setting_abbreviation: bool = false
 var _abbreviation_regex := RegEx.new()
@@ -56,16 +57,22 @@ func _init_resource_uis() -> void:
 		var clear_icon_button := Button.new()
 		clear_icon_button.text = "Clear"
 		clear_icon_button.pressed.connect(_on_resource_icon_saved.bind(null, i))
+		var visibility_checkbox := CheckBox.new()
+		visibility_checkbox.text = "Visible"
+		visibility_checkbox.button_pressed = true
 		row.add_child(label)
 		row.add_child(name_line)
 		row.add_child(abbreviation_line)
 		row.add_child(icon_rect)
 		row.add_child(choose_icon_button)
 		row.add_child(clear_icon_button)
+		row.add_child(visibility_checkbox)
 		_resources_box.add_child(row)
 		_resource_name_uis.append(name_line)
 		_resource_abbreviation_uis.append(abbreviation_line)
 		_resource_icon_uis.append(icon_rect)
+		_resource_visibility_uis.append(visibility_checkbox)
+		TooltipHelper.apply(visibility_checkbox, "game", "resource_visibility", false)
 		_resource_abbreviation_is_default.append(true)
 		TooltipHelper.apply(abbreviation_line, "game", "resource_abbreviation", false)
 
@@ -81,6 +88,8 @@ func _integer_rule_changed(raw_rule_value: String, rule_id: String) -> void:
 	rules_changed.emit(_rules)
 
 func _on_resource_name_changed(new_name: String, slot: int) -> void:
+	if new_name.strip_edges() in ["", ConsumeProduce.NO_RESOURCE]:
+		_resource_visibility_uis[slot].button_pressed = true
 	if _resource_abbreviation_is_default[slot]:
 		_set_abbreviation(slot, _default_abbreviation(new_name), true)
 	resources_changed.emit(get_resources())
@@ -159,6 +168,15 @@ func get_resource_abbreviations() -> Dictionary[String, String]:
 			out[resource_name] = _resource_abbreviation_uis[i].text.to_upper()
 	return out
 
+func get_resource_visibility() -> Dictionary[String, bool]:
+	var out: Dictionary[String, bool] = {}
+	var resources := get_resources()
+	for i in range(_resource_name_uis.size()):
+		var resource_name := _resource_name_uis[i].text.strip_edges()
+		if resources.has(resource_name) and not out.has(resource_name):
+			out[resource_name] = _resource_visibility_uis[i].button_pressed
+	return out
+
 func validate_resource_abbreviations() -> String:
 	var seen: Dictionary[String, bool] = {}
 	for i in range(_resource_name_uis.size()):
@@ -173,11 +191,13 @@ func validate_resource_abbreviations() -> String:
 
 ## Fills the resource slots in order. Slots without a resource are left as None.
 ## Games made before resource icons existed have no icons.
-func import_resources(new_resources: Array[String], new_icons: Dictionary[String, Texture2D] = {}, new_abbreviations: Dictionary[String, String] = {}) -> void:
+func import_resources(new_resources: Array[String], new_icons: Dictionary[String, Texture2D] = {}, new_abbreviations: Dictionary[String, String] = {}, new_visibility: Dictionary[String, bool] = {}) -> void:
 	for i in range(_resource_name_uis.size()):
 		if i < new_resources.size():
 			_resource_name_uis[i].text = new_resources[i]
 			_resource_icon_uis[i].texture = new_icons.get(new_resources[i], null)
+			var resource_name := new_resources[i].strip_edges()
+			_resource_visibility_uis[i].button_pressed = new_visibility.get(resource_name, true) if resource_name != "" and resource_name != ConsumeProduce.NO_RESOURCE else true
 			if not new_abbreviations.has(new_resources[i]):
 				_set_abbreviation(i, _default_abbreviation(new_resources[i]), true)
 			else:
@@ -188,6 +208,7 @@ func import_resources(new_resources: Array[String], new_icons: Dictionary[String
 		else:
 			_resource_name_uis[i].text = ""
 			_resource_icon_uis[i].texture = null
+			_resource_visibility_uis[i].button_pressed = true
 			_set_abbreviation(i, "", true)
 	resources_changed.emit(get_resources())
 

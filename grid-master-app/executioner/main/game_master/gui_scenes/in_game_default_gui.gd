@@ -32,15 +32,17 @@ func set_game_over() -> void:
 
 ## Shows the amount of each global resource the player has in the top bar, with the
 ## resource's icon and name. Hidden if the game has no resources.
-func set_resources(resources : Dictionary[String, int], icons : Dictionary[String, Texture2D], abbreviations: Dictionary[String, String] = {}, deltas: Dictionary[String, int] = {}) -> void:
+func set_resources(resources : Dictionary[String, int], icons : Dictionary[String, Texture2D], abbreviations: Dictionary[String, String] = {}, deltas: Dictionary[String, int] = {}, visibility: Dictionary[String, bool] = {}) -> void:
 	for entry in _resources_container.get_children():
 		_resources_container.remove_child(entry)
 		entry.queue_free()
 	for resource_name in resources.keys():
+		if not visibility.get(resource_name, true):
+			continue
 		var entry : ResourceEntry = RESOURCE_ENTRY_SCENE.instantiate()
 		entry.init_params(resource_name, resources[resource_name], icons.get(resource_name, null), abbreviations.get(resource_name, ""), deltas.get(resource_name))
 		_resources_container.add_child(entry)
-	_resources_container.visible = not resources.is_empty()
+	_resources_container.visible = _resources_container.get_child_count() > 0
 
 # Normal _init() does not work when you are instantiating
 # a scene from a file

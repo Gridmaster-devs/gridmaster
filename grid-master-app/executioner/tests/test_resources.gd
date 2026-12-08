@@ -4,10 +4,12 @@ var game_state : GameState
 var game_def: GameDefinition
 var game_manager: GameDataManager
 var player_id: int
+var previous_popup_manager: PopupManager
 const ProductionGame = preload("res://test_games/Production test.tres")
 
 
 func before_each():
+	previous_popup_manager = Global.popup_manager if is_instance_valid(Global.popup_manager) else null
 	game_state = GameState.new({}, 0, 0)
 	game_def = GameDefinition.new()
 	game_manager = GameDataManager.new(game_state, game_def, ClientAttributes.new())
@@ -15,6 +17,10 @@ func before_each():
 
 	var team_id: int = game_def.add_team("Team 1", Color(0, 0, 0), [])
 	player_id = game_def.add_player("Player 1", team_id, false)
+
+
+func after_each():
+	Global.popup_manager = previous_popup_manager if is_instance_valid(previous_popup_manager) else null
 
 
 #Helper function to add a unit that consumes and produces resources
@@ -77,6 +83,13 @@ func test_resource_icons_survive_save_and_load():
 	game_resource.save_resources(["Gold", "Wood"] as Array[String])
 	game_resource.save_resource_icons({"Gold": create_icon(Color.YELLOW)} as Dictionary[String, Texture2D])
 	game_resource.save_resource_abbreviations({"Gold": "AU"} as Dictionary[String, String])
+	var visibility := {"Gold": false} as Dictionary[String, bool]
+	game_resource.save_resource_visibility(visibility)
+	visibility["Gold"] = true
+	assert_false(game_resource.load_resource_visibility()["Gold"])
+	var loaded_visibility := game_resource.load_resource_visibility()
+	loaded_visibility["Gold"] = true
+	assert_false(game_resource.load_resource_visibility()["Gold"])
 	var player_resource := PlayerUiRes.new()
 	player_resource.init({} as Dictionary[String, bool], "Player", "", {"Gold": 9} as Dictionary[String, int])
 	game_resource.player_uis = [player_resource] as Array[PlayerUiRes]
@@ -88,6 +101,7 @@ func test_resource_icons_survive_save_and_load():
 	assert_eq(icons.keys(), ["Gold"])
 	assert_eq(icons["Gold"].get_image().get_pixel(0, 0), Color.YELLOW)
 	assert_eq(loaded.load_resource_abbreviations(), {"Gold": "AU"})
+	assert_eq(loaded.load_resource_visibility(), {"Gold": false})
 	assert_eq(loaded.load_player_uis()[0].get_starting_resources(), {"Gold": 9})
 	DirAccess.remove_absolute(path)
 
@@ -102,6 +116,7 @@ func test_old_game_has_no_resource_icons():
 func test_starting_resources_initialize_by_assigned_player_id():
 	var definition: GameDefinitionResource = ProductionGame.duplicate_deep()
 	definition.save_resources(["Gold", "Wood", "Stone"] as Array[String])
+	definition.save_resource_visibility({"Gold": false})
 	var team_name: String = definition.team_uis[0].get_team_name()
 	var players: Array[PlayerUiRes] = []
 	var first := PlayerUiRes.new()
@@ -118,6 +133,8 @@ func test_starting_resources_initialize_by_assigned_player_id():
 
 	var initialized: GameDataManager = GameDataManager.initFromGameDefinition(definition)
 	var runtime_definition: GameDefinition = initialized.get_game_defintion()
+	assert_eq(runtime_definition.resource_visibility, {"Gold": false})
+	assert_eq(initialized.get_resource_visibility(), {"Gold": false})
 	var first_id: int = runtime_definition.players.values().filter(func(player: Player) -> bool: return player.player_name == "First")[0].player_id
 	var second_id: int = runtime_definition.players.values().filter(func(player: Player) -> bool: return player.player_name == "Second")[0].player_id
 	assert_eq(initialized.get_player_resources(first_id), {"Gold": 5, "Wood": 0, "Stone": 0})
@@ -201,6 +218,7 @@ func test_local_round_delta_refresh_and_new_game_reset():
 	master.grid_graphics.tile_grid.tile_set = master.grid_graphics.tile_grid.tile_set.duplicate(true)
 	var definition: GameDefinitionResource = ProductionGame.duplicate_deep()
 	definition.save_resources(["Gold", "Wood"] as Array[String])
+	definition.save_resource_visibility({"Gold": false})
 	master.local_init_game(definition)
 	var client_id := master.data_manager.get_client_player_id()
 	master.data_manager.set_resource_amount(client_id, "Gold", 5)
@@ -215,6 +233,10 @@ func test_local_round_delta_refresh_and_new_game_reset():
 	assert_eq(master._resource_deltas, {"Gold": -2, "Wood": 3})
 	master._update_resources_gui()
 	master._update_resources_gui()
+	var entries: Array[Node] = master.gui_scene._resources_container.get_children()
+	assert_eq(entries.size(), 1)
+	if entries.size() == 1:
+		assert_eq(entries[0].tooltip_text, "Wood: 3\nChange from previous round: +3")
 	assert_eq(master._resource_deltas, {"Gold": -2, "Wood": 3})
 	master.initGameDataFromGameDefinition(definition)
 	assert_eq(master._resource_deltas, {})
@@ -223,12 +245,20 @@ func test_local_round_delta_refresh_and_new_game_reset():
 func test_initial_network_sync_clears_previous_delta():
 	var master: GameMaster = preload("res://executioner/main/game_master/GameMaster.tscn").instantiate()
 	add_child_autofree(master)
-	master.data_manager = game_manager
+	var definition: GameDefinitionResource = ProductionGame.duplicate_deep()
+	definition.save_resources(["Gold", "Wood"] as Array[String])
+	definition.save_resource_visibility({"Gold": false})
+	master.data_manager = GameDataManager.initFromGameDefinition(definition)
 	master._resource_deltas = {"Gold": 8} as Dictionary[String, int]
-	var client_id := game_manager.get_client_player_id()
+	var client_id := master.data_manager.get_client_player_id()
 	master._on_game_state_received({"units": [], "player_resources": {client_id: {"Gold": 4, "Wood": 0}}, "game_over": true})
 	assert_eq(master._resource_deltas, {})
-	assert_eq(game_manager.get_player_resources(client_id)["Gold"], 4)
+	assert_eq(master.data_manager.get_player_resources(client_id)["Gold"], 4)
+	master._update_resources_gui()
+	var entries: Array[Node] = master.gui_scene._resources_container.get_children()
+	assert_eq(entries.size(), 1)
+	if entries.size() == 1:
+		assert_string_contains(entries[0].tooltip_text, "Wood:")
 
 
 #Test that the resource bar hides the resources if the game has none
@@ -254,3 +284,30 @@ func test_no_resource_message_without_resource_actions():
 	watch_signals(MessageDispatcher)
 	game_manager.process_resources()
 	assert_signal_not_emitted(MessageDispatcher, "player_message_broadcast")
+
+
+func test_resource_bar_visibility_and_metadata():
+	var gui: InGameDefaultGUI = preload("res://executioner/main/game_master/gui_scenes/in_game_default_gui.tscn").instantiate()
+	add_child_autofree(gui)
+	var amounts := {"Gold": 7, "Wood": 4, "Stone": 2} as Dictionary[String, int]
+	var icon := create_icon(Color.YELLOW)
+	var icons := {"Gold": icon} as Dictionary[String, Texture2D]
+	var abbreviations := {"Gold": "AU", "Stone": "ST"} as Dictionary[String, String]
+	var deltas := {"Gold": -2, "Stone": 3} as Dictionary[String, int]
+	var visibility := {"Wood": false, "Gold": true} as Dictionary[String, bool]
+	for i in 2:
+		gui.set_resources(amounts, icons, abbreviations, deltas, visibility)
+		var entries := gui._resources_container.get_children()
+		assert_eq(entries.size(), 2)
+		if entries.size() == 2:
+			assert_eq(entries[0]._amount_label.text, "7")
+			assert_eq(entries[0]._name_label.text, "AU")
+			assert_eq(entries[0]._delta_label.text, "-2")
+			assert_same(entries[0]._icon_rect.texture, icon)
+			assert_eq(entries[1]._name_label.text, "ST")
+			assert_eq(entries[1]._delta_label.text, "+3")
+	gui.set_resources(amounts, icons, abbreviations, deltas, {"Gold": false, "Wood": false, "Stone": false} as Dictionary[String, bool])
+	assert_false(gui._resources_container.visible)
+	assert_eq(gui._resources_container.get_child_count(), 0)
+	gui.set_resources(amounts, icons, abbreviations, deltas, visibility)
+	assert_true(gui._resources_container.visible)

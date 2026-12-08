@@ -85,6 +85,7 @@ const TEXT := {
     "player_name": "The name of this player.",
     "player_team": "Choose which team this player belongs to.",
     "player_key_unit": "The unit type this player must keep alive to avoid elimination. Leave blank to count any surviving unit.",
+    "resource_visibility": "Show this resource in the in-game resource bar. Hidden resources still work in game rules.",
     "resource_abbreviation": "A 1–4 letter label shown in the in-game resource bar.",
     "combat_rounds": "How many rounds of attacks can occur in one fight.",
     "save_game": "Save this game setup to a file.",

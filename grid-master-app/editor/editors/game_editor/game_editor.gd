@@ -387,6 +387,7 @@ func save_to_file():
 	game_resource.save_resources(_game_rules.get_resources())
 	game_resource.save_resource_icons(_game_rules.get_resource_icons())
 	game_resource.save_resource_abbreviations(_game_rules.get_resource_abbreviations())
+	game_resource.save_resource_visibility(_game_rules.get_resource_visibility())
 	ftm.download_data(game_resource, game_name + ".tres", "*.tres", true)
 
 func load_from_file() -> void:
@@ -399,7 +400,7 @@ func load_from_resource(resource : GameDefinitionResource) -> void:
 		return
 
 	# Action panels need the incoming resource names when units are installed.
-	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons(), resource.load_resource_abbreviations())
+	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons(), resource.load_resource_abbreviations(), resource.load_resource_visibility())
 	editor_main.install_units(planned_ids)
 
 	set_game_name(resource.game_name)

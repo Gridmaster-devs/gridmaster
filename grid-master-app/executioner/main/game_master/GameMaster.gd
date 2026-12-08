@@ -896,7 +896,7 @@ func _on_player_message(player_id: int, message: String) -> void:
 ## Shows the client player's global resources in the in-game toolbar
 func _update_resources_gui() -> void:
 	if gui_scene is InGameDefaultGUI and data_manager != null:
-		gui_scene.set_resources(data_manager.get_player_resources(data_manager.get_client_player_id()), data_manager.get_resource_icons(), data_manager.get_resource_abbreviations(), _resource_deltas)
+		gui_scene.set_resources(data_manager.get_player_resources(data_manager.get_client_player_id()), data_manager.get_resource_icons(), data_manager.get_resource_abbreviations(), _resource_deltas, data_manager.get_resource_visibility())
 
 func _update_resource_deltas(previous_resources: Dictionary[String, int]) -> void:
 	_resource_deltas.clear()

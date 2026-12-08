@@ -305,6 +305,7 @@ func test_importing_another_game_replaces_resource_metadata_and_amounts() -> voi
 	var first_game: GameDefinitionResource = ProductionGame.duplicate_deep()
 	first_game.save_resources(["Gold"] as Array[String])
 	first_game.save_resource_abbreviations({"Gold": "AU"} as Dictionary[String, String])
+	first_game.save_resource_visibility({"Gold": false})
 	var first_players: Array[PlayerUiRes] = []
 	for i in range(first_game.player_uis.size()):
 		var source: PlayerUiRes = first_game.player_uis[i]
@@ -327,6 +328,8 @@ func test_importing_another_game_replaces_resource_metadata_and_amounts() -> voi
 	game_editor.load_from_resource(second_game)
 	assert_eq(game_editor._game_rules.get_resources(), ["Wood"])
 	assert_eq(game_editor._game_rules.get_resource_abbreviations(), {"Wood": "WD"})
+	assert_eq(game_editor._game_rules.get_resource_visibility(), {"Wood": true})
+	assert_true(game_editor._game_rules._resource_visibility_uis[1].button_pressed)
 	for player_ui in game_editor._player_uis:
 		assert_false(player_ui._resource_amount_uis.has("Gold"))
 		assert_eq(int(player_ui._resource_amount_uis["Wood"].value), 0)
@@ -366,6 +369,7 @@ func _assert_game_import_preserves_state(incoming: GameDefinitionResource, dialo
 	current_game.save_resources(["Gold"])
 	current_game.save_resource_icons({"Gold": ResourceIcon})
 	current_game.save_resource_abbreviations({"Gold": "Au"})
+	current_game.save_resource_visibility({"Gold": false})
 	current_game.save_rules({"combat_rounds": 3})
 	game_editor.ftm.resource_uploaded.emit(current_game)
 	assert_gt(game_editor._player_uis.size(), 0)
@@ -385,6 +389,7 @@ func _assert_game_import_preserves_state(incoming: GameDefinitionResource, dialo
 	var players: Array[GamePlayer] = game_editor._players.duplicate()
 
 	incoming.save_resources(["Wood"])
+	incoming.save_resource_visibility({"Wood": false})
 	incoming.save_rules({"combat_rounds": 7})
 	watch_signals(tree_panel)
 	watch_signals(unit_editor)
@@ -402,6 +407,7 @@ func _assert_game_import_preserves_state(incoming: GameDefinitionResource, dialo
 	assert_eq(units[0].get_attribute_value("producible_units"), [1])
 	assert_eq(game_editor._game_rules.get_resources(), ["Gold"])
 	assert_eq(game_editor._game_rules.get_resource_abbreviations(), {"Gold": "AU"})
+	assert_eq(game_editor._game_rules.get_resource_visibility(), {"Gold": false})
 	assert_eq(unit_editor.resources, ["Gold"])
 	assert_eq(game_editor._game_rules.get_resource_icons(), {"Gold": ResourceIcon})
 	if game_editor._player_uis.size() > 0:
@@ -474,6 +480,7 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	incoming.save_resources(["Wood", "Gold"])
 	incoming.save_resource_icons({"Gold": ResourceIcon})
 	incoming.save_resource_abbreviations({"Wood": "Wd", "Gold": "Au"})
+	incoming.save_resource_visibility({"Wood": false, "Gold": true})
 	var producer: UnitResource = incoming.units[0]
 	producer.set_attribute("producible_units", [1, 2])
 	producer.set_attribute("production_cost_resource", "Gold")
@@ -544,6 +551,7 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	assert_eq(saved.load_resources(), ["Wood", "Gold"])
 	assert_eq(saved.load_resource_icons(), {"Gold": ResourceIcon})
 	assert_eq(saved.load_resource_abbreviations(), {"Wood": "WD", "Gold": "AU"})
+	assert_eq(saved.load_resource_visibility(), {"Wood": false, "Gold": true})
 	if not saved.player_uis.is_empty():
 		assert_eq(saved.player_uis[0].get_starting_resources(), {"Wood": 11, "Gold": 23})
 	assert_eq(saved.units[0].get_attribute_value("producible_units"), [1, 2])
@@ -572,6 +580,7 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	assert_eq(saved_move_cost.amount, 2)
 	assert_eq(saved_move_cost.mode, MoveCost.Mode.REQUIRE)
 	game_editor.ftm.resource_uploaded.emit(saved)
+	assert_eq(game_editor._game_rules.get_resource_visibility(), {"Wood": false, "Gold": true})
 	assert_gt(game_editor._player_uis.size(), 0)
 	if game_editor._player_uis.size() > 0:
 		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Wood"].value), 11)
@@ -817,3 +826,31 @@ func _press_enter(viewport: Viewport) -> void:
 	# The containing viewport forwards input to the embedded popup when it is open.
 	viewport.push_input(GutInputFactory.key_down(KEY_ENTER))
 	viewport.push_input(GutInputFactory.key_up(KEY_ENTER))
+
+
+func test_resource_visibility_slots_and_signals() -> void:
+	var rules: GameRules = game_editor._game_rules
+	for checkbox in rules._resource_visibility_uis:
+		assert_true(checkbox.button_pressed)
+	rules.import_resources(["Gold", " Gold ", "None", "", "Wood"] as Array[String])
+	var player: PlayerUi = game_editor._add_new_player()
+	watch_signals(rules)
+	rules._resource_visibility_uis[0].button_pressed = false
+	assert_signal_not_emitted(rules, "resources_changed")
+	assert_signal_not_emitted(rules, "rules_changed")
+	assert_eq(rules.get_resource_visibility(), {"Gold": false, "Wood": true})
+	assert_true(player._resource_amount_uis.has("Gold"))
+	assert_true(unit_editor.resources.has("Gold"))
+	rules._resource_name_uis[0].text = "Silver"
+	rules._on_resource_name_changed("Silver", 0)
+	assert_false(rules.get_resource_visibility()["Silver"])
+	rules._resource_name_uis[0].text = "None"
+	rules._on_resource_name_changed("None", 0)
+	assert_true(rules._resource_visibility_uis[0].button_pressed)
+	rules._resource_name_uis[0].text = "Copper"
+	rules._on_resource_name_changed("Copper", 0)
+	assert_true(rules.get_resource_visibility()["Copper"])
+	rules._resource_visibility_uis[0].button_pressed = false
+	rules._resource_name_uis[0].text = " "
+	rules._on_resource_name_changed(" ", 0)
+	assert_true(rules._resource_visibility_uis[0].button_pressed)

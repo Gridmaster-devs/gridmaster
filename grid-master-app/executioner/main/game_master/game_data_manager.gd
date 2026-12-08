@@ -30,6 +30,7 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 	new_game_definition.resources = game_definition_resource.load_resources()
 	new_game_definition.resource_icons = game_definition_resource.load_resource_icons()
 	new_game_definition.resource_abbreviations = game_definition_resource.load_resource_abbreviations()
+	new_game_definition.resource_visibility = game_definition_resource.load_resource_visibility()
 	new_game_definition._grid = GameGrid.initFromMapResource(game_definition_resource.loadMap())
 	
 	var game_def_teams: Array[TeamUiRes] = game_definition_resource.team_uis
@@ -176,6 +177,9 @@ func get_player_resources(player_id: int) -> Dictionary[String, int]:
 ## Returns the icons of the global resources by name. Resources without an icon aren't in it.
 func get_resource_icons() -> Dictionary[String, Texture2D]:
 	return _game_definition.resource_icons
+
+func get_resource_visibility() -> Dictionary[String, bool]:
+	return _game_definition.resource_visibility
 
 func get_resource_abbreviations() -> Dictionary[String, String]:
 	return _game_definition.resource_abbreviations
