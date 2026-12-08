@@ -7,6 +7,32 @@ extends UnitAction
 ## and the last item is always the final position of the unit.
 var path : Array[Vector2i]
 
+## Validates the submitted path against the authoritative unit and terrain.
+static func is_valid_path(raw_path: Variant, unit: Unit, grid: GameGrid) -> bool:
+	if not raw_path is Array or raw_path.size() < 2:
+		return false
+	var remaining: int = unit.get_move_speed()
+	var previous: Vector2i
+	for index in raw_path.size():
+		var position: Variant = raw_path[index]
+		if not position is Vector2i or not grid.is_in_bounds(position):
+			return false
+		if index == 0:
+			if position != unit.grid_position:
+				return false
+		else:
+			var delta: Vector2i = position - previous
+			if absi(delta.x) + absi(delta.y) != 1:
+				return false
+			var tile_type: TileType = grid.get_tile_vec(position).getTileType()
+			var cost: int = tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT)
+			if tile_type.is_impassable() or cost <= 0 or cost > remaining:
+				return false
+			remaining -= cost
+		previous = position
+	return true
+
+
 # Whether we are currently searching for a next tile to travel to with the
 # next movement tile function. This variable exists to prevent infinite loops
 # in gridlocks.

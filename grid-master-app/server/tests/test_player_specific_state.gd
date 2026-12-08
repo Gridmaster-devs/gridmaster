@@ -22,6 +22,8 @@ func before_each() -> void:
 	# Keep the server outside the tree: no _ready(), sockets, or RPCs.
 	server_node = RecordingServer.new()
 	server_node.server_state = server_state
+	MessageDispatcher.message_broadcast.connect(server_node._on_message_broadcast)
+	MessageDispatcher.player_message_broadcast.connect(server_node._on_player_message_broadcast)
 
 	var game_def: GameDefinition = server_state.data_manager.get_game_defintion()
 	game_def.resources = ["Gold"]
@@ -36,6 +38,9 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	clear_actions()
+	MessageDispatcher.message_broadcast.disconnect(server_node._on_message_broadcast)
+	MessageDispatcher.player_message_broadcast.disconnect(server_node._on_player_message_broadcast)
 	server_node.free()
 
 
@@ -179,6 +184,12 @@ func test_multiplayer_production_lifecycle() -> void:
 	var other_unit: Dictionary = server_node.sent[OTHER_PEER_ID]["units"][0]
 	assert_true(other_unit["producing"])
 	assert_false(other_unit.has("production_type_id"))
+	assert_false(other_unit.has("production_remaining_turns"))
+	var cost_message := "Barracks %d started producing Castle for 3 Gold." % player_id
+	var progress_message := "[Unit %s] producing [Castle] (1 turns remaining)" % producer.unit_id
+	for message in [cost_message, progress_message]:
+		assert_eq(count_sent_messages(PEER_ID, message), 1)
+		assert_eq(count_sent_messages(OTHER_PEER_ID, message), 0)
 
 	# Turn 2: the client doesn't send the running production again, it isn't paid again and finishes
 	server_node._on_team_turn_end(PEER_ID, [])
@@ -195,7 +206,135 @@ func test_multiplayer_production_lifecycle() -> void:
 		assert_eq(final_state["units"].size(), 3)
 		assert_false(final_state["units"][0]["producing"])
 		assert_eq(count_sent_messages(peer_id, "Player 1 wins!"), 1)
+		var spawned: Unit = server_state.data_manager.get_game_state().getUnits().back()
+		assert_eq(count_sent_messages(peer_id, "[Unit %s] produced [Unit %s]" % [producer.unit_id, spawned.unit_id]), 1)
 	clear_actions()
+
+
+# Submit orders through the real acceptance boundary while the other peer is waiting.
+func add_test_unit(owner_id: int, pos: Vector2i, speed: int = 4) -> Unit:
+	var unit_type := UnitType.debugType()
+	unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED] = speed
+	var cost := MoveCost.new()
+	cost.cost_resource = "Gold"
+	cost.amount = 2
+	unit_type.move_cost = cost
+	return server_state.data_manager.get_game_state().addUnit(unit_type, pos, server_state.data_manager.get_players()[owner_id])
+
+func move_order(unit: Unit, path: Variant) -> Dictionary:
+	return {"type": "MoveAction", "unit_id": unit.getId(), "path": path}
+
+func test_invalid_paths_and_valid_replacement() -> void:
+	var unit := add_test_unit(player_id, Vector2i(0, 0), 3)
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	server_state.data_manager.set_resource_amount(player_id, "Gold", 5)
+	var grid := server_state.data_manager.get_grid()
+	var blocked := TileType.debugTile()
+	blocked.attributes[TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT] = -1
+	grid.setTileType(1, 1, blocked)
+	var invalid: Array = [null, "path", [], [Vector2i(0, 0)], [Vector2i(0, 0), "bad"],
+		[Vector2i(1, 0), Vector2i(2, 0)], [Vector2i(0, 0), Vector2i(-1, 0)],
+		[Vector2i(0, 0), Vector2i(3, 0)], [Vector2i(0, 0), Vector2i(2, 0)],
+		[Vector2i(0, 0), Vector2i(1, 1)], [Vector2i(0, 0), Vector2i(0, 0)],
+		[Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(2, 1)],
+		[Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(2, 1), Vector2i(2, 2)]]
+	GameArgs.initialize(server_state.data_manager, {})
+	var invalid_orders: Array = [{"type": "MoveAction", "unit_id": unit.getId()}]
+	for path in invalid:
+		invalid_orders.append(move_order(unit, path))
+	server_node._on_team_turn_end(PEER_ID, invalid_orders)
+	assert_null(unit.current_action)
+	server_node._on_team_turn_end(OTHER_PEER_ID, [])
+	assert_eq(get_gold(player_id), 5)
+	assert_eq(unit.grid_position, Vector2i(0, 0))
+	unit.type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED] = 0
+	server_node._accept_unit_action(move_order(unit, [Vector2i(0, 0), Vector2i(1, 0)]), player_id)
+	assert_null(unit.current_action)
+	unit.type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED] = 3
+	var valid := [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 0), Vector2i(0, 1)]
+	server_node._on_team_turn_end(PEER_ID, [move_order(unit, valid), move_order(unit, [Vector2i(0, 0), Vector2i(2, 0)])])
+	var original: GameAction = unit.current_action
+	assert_true(original is MoveAction)
+	assert_eq(original.player_id, player_id)
+	assert_eq((original as MoveAction).path, valid as Array[Vector2i])
+
+func test_malformed_orders_do_not_block_valid_order_or_payment() -> void:
+	GameArgs.initialize(server_state.data_manager, {})
+	var unit := add_test_unit(player_id, Vector2i(0, 0), 3)
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	server_state.data_manager.set_resource_amount(player_id, "Gold", 5)
+	var difficult := TileType.debugTile()
+	difficult.attributes[TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT] = 2
+	server_state.data_manager.get_grid().setTileType(1, 0, difficult)
+	var order := move_order(unit, [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0)])
+	server_node._on_team_turn_end(PEER_ID, [null, 1, {}, {"unit_id": "0"}, {"unit_id": 9999, "type": "MoveAction"}, {"unit_id": unit.getId(), "type": "unknown"}, {"unit_id": unit.getId(), "type": "MoveAction"}, order])
+	assert_eq(unit.current_action.player_id, player_id)
+	server_node._on_team_turn_end(OTHER_PEER_ID, [])
+	assert_eq(unit.grid_position, Vector2i(2, 0))
+	assert_eq(get_gold(player_id), 3)
+	assert_true(server_node.sent.has(PEER_ID))
+
+func test_owner_only_even_for_allies_and_spoofed_player_id() -> void:
+	var game_def := server_state.data_manager.get_game_defintion()
+	var allied_id: int = game_def.add_player("Ally", game_def.get_player_by_id(player_id).team.team_id, false)
+	var castle := create_castle(2, 3)
+	var ally := add_castle_producer(castle, allied_id, Vector2i(0, 0))
+	ally.type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED] = 2
+	var enemy := add_test_unit(other_player_id, Vector2i(2, 2))
+	var neutral := add_test_unit(-1, Vector2i(1, 2))
+	server_state.data_manager.set_resource_amount(player_id, "Gold", 5)
+	server_state.data_manager.set_resource_amount(allied_id, "Gold", 5)
+	var orders := [move_order(ally, [Vector2i(0, 0), Vector2i(1, 0)]), {"type": "ProductionAction", "unit_id": ally.getId(), "producible_unit_id": castle.type_id, "player_id": allied_id}, move_order(enemy, [Vector2i(2, 2), Vector2i(2, 1)]), move_order(neutral, [Vector2i(1, 2), Vector2i(1, 1)])]
+	server_node._on_team_turn_end(PEER_ID, orders)
+	assert_null(ally.current_action)
+	assert_null(enemy.current_action)
+	assert_null(neutral.current_action)
+	assert_eq(get_gold(player_id), 5)
+	assert_eq(get_gold(allied_id), 5)
+	server_node._accept_unit_action(orders[1], allied_id)
+	assert_true(ally.current_action is ProductionAction)
+	assert_eq(ally.current_action.player_id, allied_id)
+
+func test_production_cannot_be_interrupted() -> void:
+	GameArgs.initialize(server_state.data_manager, {})
+	var castle := create_castle(3, 3)
+	var producer := add_castle_producer(castle, player_id, Vector2i(0, 0))
+	producer.type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED] = 2
+	var cost := MoveCost.new()
+	cost.cost_resource = "Gold"
+	cost.amount = 2
+	producer.type.move_cost = cost
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	server_state.data_manager.set_resource_amount(player_id, "Gold", 10)
+	var production := {"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}
+	server_node._on_team_turn_end(PEER_ID, [production])
+	server_node._on_team_turn_end(OTHER_PEER_ID, [])
+	var original: ProductionAction = producer.current_action
+	server_node._on_team_turn_end(PEER_ID, [move_order(producer, [Vector2i(0, 0), Vector2i(1, 0)]), production])
+	server_node._on_team_turn_end(OTHER_PEER_ID, [])
+	assert_eq(producer.current_action, original)
+	assert_eq(original.remaining_turns, 1)
+	assert_eq(producer.grid_position, Vector2i(0, 0))
+	assert_eq(get_gold(player_id), 7)
+	server_node._on_team_turn_end(PEER_ID, [])
+	server_node._on_team_turn_end(OTHER_PEER_ID, [])
+	assert_null(producer.current_action)
+	assert_eq(get_gold(player_id), 7)
+	assert_eq(server_state.data_manager.get_units().size(), 3)
+
+func test_production_failure_message_is_private() -> void:
+	GameArgs.initialize(server_state.data_manager, {})
+	var castle := create_castle(1, 0)
+	var producer := add_castle_producer(castle, player_id, Vector2i(0, 0))
+	add_test_unit(player_id, Vector2i(1, 0))
+	add_test_unit(player_id, Vector2i(0, 1))
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	server_node._on_team_turn_end(PEER_ID, [{"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": castle.type_id}])
+	server_node._on_team_turn_end(OTHER_PEER_ID, [])
+	var message := "[Unit %s] failed to produce [Castle]" % producer.unit_id
+	assert_eq(count_sent_messages(PEER_ID, message), 1)
+	assert_eq(count_sent_messages(OTHER_PEER_ID, message), 0)
+	assert_eq(server_state.data_manager.get_units().size(), 4)
 
 
 ## TESTING Builds a small map entirely in memory for real ServerState initialization.

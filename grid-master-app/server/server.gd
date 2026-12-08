@@ -259,6 +259,35 @@ func _create_state_update_dict(peer_id: int) -> Dictionary:
 		"player_resources": resources_state
 	}
 
+# Accept only orders for living units owned by the authenticated player.
+func _accept_unit_action(order: Variant, player_id: int) -> void:
+	if not order is Dictionary or not order.get("unit_id") is int:
+		return
+	var unit: Unit = server_state.data_manager.get_unit_by_id(order["unit_id"])
+	if unit == null or unit.is_dead() or unit.get_player_id() != player_id:
+		return
+	match order.get("type"):
+		"MoveAction":
+			if unit.current_action != null and not unit.current_action.is_interruptible():
+				return
+			var raw_path: Variant = order.get("path")
+			if not MoveAction.is_valid_path(raw_path, unit, server_state.data_manager.get_grid()):
+				return
+			var path: Array[Vector2i] = []
+			path.assign(raw_path)
+			unit.current_action = MoveAction.new(path, player_id, unit, server_state.data_manager)
+		"ProductionAction":
+			if not unit.type.is_production_unit or unit.current_action != null:
+				return
+			var target_id: Variant = order.get("producible_unit_id")
+			if not target_id is int:
+				return
+			for target: UnitType in unit.type.producible_units:
+				if target.type_id == target_id:
+					unit.current_action = ProductionAction.new(player_id, unit, server_state.data_manager, target)
+					return
+
+
 # End the player turn
 func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 	if server_state.game_over:
@@ -281,49 +310,10 @@ func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 			server_state.mark_player_end_turn(peer_id)
 			GML.log("Validated turn end for peer team %s." % [player_team.team_name], GML.LogLevel.INFO)
 
-			if typeof(action_queue) == TYPE_ARRAY:
+			var player_id: int = server_state.get_peer_player_id(peer_id)
+			if player_id >= 0 and server_state.data_manager.get_players().has(player_id):
 				for dict_action in action_queue:
-					if typeof(dict_action) == TYPE_DICTIONARY != null and dict_action.get("unit_id") != null:
-						var unit_id = dict_action.get("unit_id")
-						var real_unit = server_state.data_manager.get_unit_by_id(unit_id)
-
-						GML.log("Action queued for unit_id: %d (player %d)" % [unit_id, peer_id], GML.LogLevel.INFO)
-
-						# Use team id instead of player id
-						if real_unit != null and real_unit.get_team_id() == player_team.team_id:
-							if dict_action.get("type") == "MoveAction" and dict_action.get("path") != null:
-								var path_raw = dict_action.get("path")
-								var typed_path: Array[Vector2i] = []
-								for p in path_raw:
-									typed_path.append(p)
-
-								GML.log("Resolving path %s for unit %d" % [typed_path, unit_id], GML.LogLevel.INFO)
-
-								## Create actions for units.
-								# MoveAction
-								real_unit.current_action = MoveAction.new(
-									typed_path,
-									peer_id,  # Seems that this is not used, so shouldn't matter even if we move units as teams and not as players.
-									real_unit,
-									server_state.data_manager
-								)
-							elif dict_action.get("type") == "ProductionAction":
-								if not real_unit.type.is_production_unit or real_unit.current_action != null:
-									continue
-								var target_id: Variant = dict_action.get("producible_unit_id")
-								if not target_id is int:
-									continue
-								for target: UnitType in real_unit.type.producible_units:
-									if target.type_id == target_id:
-										real_unit.current_action = ProductionAction.new(peer_id, real_unit, server_state.data_manager, target)
-										break
-						elif !real_unit:
-							GML.log("Could not find unit with id %d" % unit_id, GML.LogLevel.ERROR)
-						else:
-							GML.log("Unit %d does not match team_id %d" % [unit_id, player_team.team_id], GML.LogLevel.ERROR)
-			else:
-				GML.log("Invalid action queue for peer %d." % peer_id, GML.LogLevel.WARN)
-				return
+					_accept_unit_action(dict_action, player_id)
 
 	# Process the turn only when all connected peers have finished.
 	if not server_state.are_all_peers_finished():
