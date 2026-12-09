@@ -100,7 +100,12 @@ The codec checks shape and size, not game balance. Numbers that drive loops in g
 
 ## How to extend the format
 
-Every recipe ends the same way: add a test to `grid-master-app/executioner/tests/test_game_definition_codec.gd` and run the suite (see [gut-unit-testing.md](gut-unit-testing.md)) and `./local-multiplayer.sh --smoke`. The round-trip test loads every bundled game, encodes it, decodes it and compares the result field by field, including the types. If you add an `@export` field to a resource class and forget the codec, that test fails as soon as a bundled game uses the field. A field that no bundled game uses is not caught, so add your own test.
+Every recipe ends the same way: add a test to `grid-master-app/executioner/tests/test_game_definition_codec.gd` and run the suite (see [gut-unit-testing.md](gut-unit-testing.md)) and `./local-multiplayer.sh --smoke`. Two groups of tests guard the format:
+
+- **Bundled games.** The round-trip test loads every bundled game, encodes it, decodes it and compares the result field by field, including the types.
+- **Class definitions.** The coverage tests at the end of the test file read the data classes themselves: every stored (`@export`) field of every class that can be part of a game, and every `Action` subclass. They fail when a field or class exists that the codec doesn't carry, even when no game uses it yet. Without them, an upload would drop the new data without an error. They work from `_probe_game()`, a game in which every field holds a value other than its default, so each recipe below also ends with "set the new field in `_probe_game()`".
+
+The coverage tests can't know which values need an upper limit. That part stays with you: see [Limits](#limits).
 
 ### Add a field to an existing class
 
@@ -110,6 +115,7 @@ Example: `@export var description: String` on `GameDefinitionResource`.
 2. In `_dec_game()`, add `"description"` to the list of allowed keys and read it with a default: `game.description = _string(data.get("description", ""), "description")`.
 3. Keep it optional when decoding. Files made before your change don't have the field; `data.get(key, default)` is what keeps them readable.
 4. Do **not** change `FORMAT_VERSION` for this.
+5. Set the field to a value other than its default in `_probe_game()`.
 
 ### Allow a new kind of free-form value
 
@@ -124,11 +130,12 @@ Example: storing a `Color` in an attribute.
 1. Add its name to `ACTION_KINDS`.
 2. In `_enc_action()`, add a branch **above** the `Action` branch (every action "is Action") that sets `"kind"` and writes its fields.
 3. In `_dec_action()`, add the fields to the allowed keys and a `match` branch that creates the object with `YourAction.new()` and fills it through the checked readers.
-4. If the action will be saved in `.tres` files, add its script to `TresValidator.ALLOWED_SCRIPTS`.
+4. Add its script to `TresValidator.ALLOWED_SCRIPTS`, so saved games that contain it keep opening.
+5. Add an instance with every field set to `_probe_game()`.
 
 ### Add a new resource class inside a game
 
-Write an `_enc_<thing>()` and `_dec_<thing>()` pair like the existing ones (`_enc_team_ui` / `_dec_team_ui` are the shortest examples), call them from the parent's encode and decode functions, and add the script to `TresValidator.ALLOWED_SCRIPTS`.
+Write an `_enc_<thing>()` and `_dec_<thing>()` pair like the existing ones (`_enc_team_ui` / `_dec_team_ui` are the shortest examples), call them from the parent's encode and decode functions, add the script to `TresValidator.ALLOWED_SCRIPTS`, and add an instance with every field set to `_probe_game()`.
 
 ### Make a change that is not optional
 
@@ -158,8 +165,8 @@ The validator compares text with regular expressions while Godot uses a real par
 
 ## Checklist for a pull request that touches game files
 
-- [ ] No new `ResourceLoader.load()` / `load()` on a path that isn't a fixed `res://` path.
-- [ ] New fields are in both `_enc_*` and `_dec_*`, optional when decoding, and covered by a test.
+- [ ] No new `ResourceLoader.load()` / `load()` on a path that isn't a fixed `res://` path. `test_untrusted_data_loading.gd` scans the game's scripts for this, for the other calls in rule 1, and for code that builds scripts, starts programs or runs JavaScript. It fails on a new one.
+- [ ] New fields are in both `_enc_*` and `_dec_*`, optional when decoding, and set in `_probe_game()` in `test_game_definition_codec.gd`.
 - [ ] New lists and numbers have limits.
 - [ ] `test_game_definition_codec.gd` and `test_tres_validator.gd` pass, and `./local-multiplayer.sh --smoke` passes.
 - [ ] New data scripts are in `TresValidator.ALLOWED_SCRIPTS`.

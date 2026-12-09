@@ -451,3 +451,251 @@ func test_rejects_bad_resources_and_move_costs():
 		changed["game"].merge(bad_game, true)
 		var result := GameDefinitionCodec.decode(JSON.stringify(changed).to_utf8_buffer())
 		assert_false(result["ok"], "Should reject %s" % str(bad_game))
+
+
+# ---
+# Coverage of the data classes
+#
+# The tests above only notice a missing field when a bundled game uses it.
+# These look at the class definitions instead, so adding game data without
+# teaching GameDefinitionCodec about it fails here, before any game uses it.
+# ---
+
+const COVERAGE_HELP := "Follow 'How to extend the format' in docs/game-file-format.md, then add the new data to _probe_game() in this file."
+
+## Classes a game file can hold that aren't found by following typed fields
+## from GameDefinitionResource: UnitResource.attributes is an untyped
+## Dictionary, so nothing names Attribute.
+const UNTYPED_DATA_CLASSES: Array[String] = ["Attribute"]
+
+
+## Global script classes by name: {"class", "base", "path", ...}.
+func _global_classes() -> Dictionary:
+	var classes := {}
+	for entry in ProjectSettings.get_global_class_list():
+		classes[String(entry["class"])] = entry
+	return classes
+
+
+func _inherits(classes: Dictionary, name_p: String, ancestor: String) -> bool:
+	var current := name_p
+	while classes.has(current):
+		if current == ancestor:
+			return true
+		current = String(classes[current]["base"])
+	return false
+
+
+## The properties Godot would save to a .tres file for this object.
+func _stored_properties(object: Object) -> Array[Dictionary]:
+	var stored: Array[Dictionary] = []
+	for property in object.get_property_list():
+		if property["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE and property["usage"] & PROPERTY_USAGE_STORAGE:
+			stored.append(property)
+	return stored
+
+
+## Names of every script class that can be part of a game definition: found by
+## following the typed fields from GameDefinitionResource, plus subclasses
+## (the Action family) and UNTYPED_DATA_CLASSES.
+func _data_classes() -> Array[String]:
+	var classes := _global_classes()
+	var word := RegEx.new()
+	word.compile("[A-Za-z_][A-Za-z0-9_]*")
+	var found: Array[String] = []
+	var queue: Array[String] = ["GameDefinitionResource"]
+	queue.append_array(UNTYPED_DATA_CLASSES)
+	while not queue.is_empty():
+		var name_p: String = queue.pop_back()
+		if found.has(name_p) or not classes.has(name_p):
+			continue
+		found.append(name_p)
+		for other in classes:
+			if other != name_p and _inherits(classes, other, name_p):
+				queue.append(other)
+		var instance: Object = (load(classes[name_p]["path"]) as Script).new()
+		for property in _stored_properties(instance):
+			# class_name holds a field's class, hint_string the element
+			# classes of typed arrays and dictionaries ("24/17:UnitResource").
+			for text in [String(property["class_name"]), String(property["hint_string"])]:
+				for found_word in word.search_all(text):
+					queue.append(found_word.get_string())
+	found.sort()
+	return found
+
+
+## True for an enum field with a single option: it can't hold another value.
+func _has_one_possible_value(property: Dictionary) -> bool:
+	return property["hint"] == PROPERTY_HINT_ENUM and String(property["hint_string"]).split(",").size() == 1
+
+
+## Every script object inside value, grouped by class name.
+func _collect_objects(value: Variant, classes_by_path: Dictionary, into: Dictionary) -> void:
+	match typeof(value):
+		TYPE_ARRAY:
+			for item in value:
+				_collect_objects(item, classes_by_path, into)
+		TYPE_DICTIONARY:
+			for key in value:
+				_collect_objects(value[key], classes_by_path, into)
+		TYPE_OBJECT:
+			if value == null or value.get_script() == null:
+				return
+			var name_p: String = classes_by_path.get(value.get_script().resource_path, "")
+			if not into.has(name_p):
+				into[name_p] = []
+			if into[name_p].has(value):
+				return
+			into[name_p].append(value)
+			for property in _stored_properties(value):
+				_collect_objects(value.get(property["name"]), classes_by_path, into)
+
+
+## A game in which every stored field of every data class holds a value other
+## than its default. When you add a field or a class, set it here.
+## The values only have to differ from the defaults; they don't have to make
+## a playable game.
+func _probe_game() -> GameDefinitionResource:
+	var texture := ImageTexture.create_from_image(Image.create_empty(2, 1, false, Image.FORMAT_RGBA8))
+
+	var attribute := Attribute.new()
+	attribute.attribute_name = "speed"
+	attribute.type = Attribute.Type.FLOAT
+	attribute.attribute_value = 1.5
+
+	var plain := Action.new()
+	plain.action_name = "Plain"
+	plain.action_type = Action.Type.MOVECOST
+	var none := NoneAction.new()
+	none.action_name = "Idle"
+	none.action_type = Action.Type.NONE
+	var consume_produce := ConsumeProduce.new()
+	consume_produce.action_name = "Smelt"
+	consume_produce.action_type = Action.Type.NONE
+	consume_produce.consumed_resource = "Ore"
+	consume_produce.consumed_amount = 2
+	consume_produce.produced_resource = "Iron"
+	consume_produce.produced_amount = 3
+	var move_cost := MoveCost.new()
+	move_cost.action_name = "Fuel"
+	move_cost.action_type = Action.Type.MOVECOST
+	move_cost.cost_resource = "Gold"
+	move_cost.amount = 4
+	move_cost.mode = MoveCost.Mode.REQUIRE
+
+	var unit := UnitResource.new()
+	unit.attributes = {"speed": attribute}
+	unit.actions = [plain, none, consume_produce, move_cost] as Array[Action]
+
+	var grid := Array2D.new()
+	grid.width = 2
+	grid.height = 1
+	grid.internal_array = [1, "tile"]
+	var painter := MapPainterRes.new()
+	painter._attribute_grids = [grid] as Array[Array2D]
+	painter._lib_items_data = {"Tiles": ["Grass", 3]} as Dictionary[String, Array]
+	painter._width = 2
+	painter._height = 1
+	painter._map_name = "Probe map"
+	var map := MapResource.new()
+	map._strategic_map = painter
+	map._tactical_maps = {"Battle": painter} as Dictionary[String, MapPainterRes]
+
+	var team := TeamUiRes.new()
+	team._unit_information = {"Tank": true} as Dictionary[String, bool]
+	team._team_name = "Red"
+	team._team_color = Color(0.25, 0.5, 0.75, 1.0)
+	var player := PlayerUiRes.new()
+	player._team_information = {"Red": true} as Dictionary[String, bool]
+	player._player_name = "Player 1"
+	player._key_unit_type_name = "Tank"
+
+	var game := GameDefinitionResource.new()
+	game.game_name = "Probe"
+	game.units = [unit] as Array[UnitResource]
+	game.map = map
+	game.unit_layer = grid
+	game.team_uis = [team] as Array[TeamUiRes]
+	game.player_uis = [player] as Array[PlayerUiRes]
+	game.game_rules = {"combat_rounds": 2} as Dictionary[String, Variant]
+	game.resources = ["Gold"] as Array[String]
+	game.resource_icons = {"Gold": texture} as Dictionary[String, Texture2D]
+	return game
+
+
+func test_probe_game_uses_every_field_of_every_data_class():
+	var classes := _global_classes()
+	var classes_by_path := {}
+	for name_p in classes:
+		classes_by_path[String(classes[name_p]["path"])] = name_p
+	var in_probe := {}
+	_collect_objects(_probe_game(), classes_by_path, in_probe)
+
+	for name_p in _data_classes():
+		assert_true(in_probe.has(name_p),
+			"Data class %s can be part of a game but GameDefinitionCodec isn't tested with it. %s" % [name_p, COVERAGE_HELP])
+		if not in_probe.has(name_p):
+			continue
+		var default_instance: Object = (load(classes[name_p]["path"]) as Script).new()
+		for property in _stored_properties(default_instance):
+			if _has_one_possible_value(property):
+				continue
+			var field: String = property["name"]
+			var is_set := false
+			for instance in in_probe[name_p]:
+				if _difference(default_instance.get(field), instance.get(field), field) != "":
+					is_set = true
+					break
+			assert_true(is_set,
+				"%s.%s is a stored field that GameDefinitionCodec isn't tested with: an uploaded game may lose it without an error. %s" % [name_p, field, COVERAGE_HELP])
+
+
+func test_every_field_of_every_data_class_survives_a_round_trip():
+	var game := _probe_game()
+	var encoded := GameDefinitionCodec.encode(game)
+	assert_true(encoded["ok"], "The probe game should encode: %s. %s" % [encoded["reason"], COVERAGE_HELP])
+	if not encoded["ok"]:
+		return
+	var decoded := GameDefinitionCodec.decode(encoded["bytes"])
+	assert_true(decoded["ok"], "The probe game should decode: %s. %s" % [decoded["reason"], COVERAGE_HELP])
+	if not decoded["ok"]:
+		return
+	var difference := _difference(game, decoded["game"], "game")
+	assert_eq(difference, "",
+		"GameDefinitionCodec loses or changes data when a game is uploaded (%s). %s" % [difference, COVERAGE_HELP])
+
+
+func test_every_action_class_is_a_known_action_kind():
+	var classes := _global_classes()
+	var action_classes: Array[String] = []
+	for name_p in classes:
+		if _inherits(classes, name_p, "Action"):
+			action_classes.append(name_p)
+	action_classes.sort()
+	var kinds := GameDefinitionCodec.ACTION_KINDS.duplicate()
+	kinds.sort()
+	assert_eq(kinds, action_classes,
+		"GameDefinitionCodec.ACTION_KINDS should list exactly the Action classes of the project. %s" % COVERAGE_HELP)
+
+	for name_p in action_classes:
+		var unit := UnitResource.new()
+		unit.actions = [(load(classes[name_p]["path"]) as Script).new()] as Array[Action]
+		var game := GameDefinitionResource.new()
+		game.units = [unit] as Array[UnitResource]
+		var encoded := GameDefinitionCodec.encode(game)
+		assert_true(encoded["ok"], "A unit with a %s should encode: %s. %s" % [name_p, encoded["reason"], COVERAGE_HELP])
+		if not encoded["ok"]:
+			continue
+		var decoded := GameDefinitionCodec.decode(encoded["bytes"])
+		assert_true(decoded["ok"], "A unit with a %s should decode: %s. %s" % [name_p, decoded["reason"], COVERAGE_HELP])
+		if decoded["ok"]:
+			assert_eq(decoded["game"].units[0].actions[0].get_script().resource_path, String(classes[name_p]["path"]),
+				"%s should still be a %s after a round trip. %s" % [name_p, name_p, COVERAGE_HELP])
+
+
+func test_every_data_class_can_be_opened_from_a_tres_file():
+	var classes := _global_classes()
+	for name_p in _data_classes():
+		var path := String(classes[name_p]["path"])
+		assert_eq(TresValidator.ALLOWED_SCRIPTS.get(path.get_file(), ""), path,
+			"%s is saved inside game files, so its script must be in TresValidator.ALLOWED_SCRIPTS or saved games stop opening. %s" % [name_p, COVERAGE_HELP])
