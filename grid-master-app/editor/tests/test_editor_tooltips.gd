@@ -299,17 +299,12 @@ func test_game_name_and_unit_placement_keep_original_layout() -> void:
 	assert_eq(canvas.mouse_filter, canvas_filter)
 
 
-func test_actions_header_has_one_warning() -> void:
+func test_actions_header_has_no_warning() -> void:
 	var panel = load("res://editor/editors/unit_editor/ActionPanel.tscn").instantiate()
 	add_child_autofree(panel)
 	var label = panel.get_node("VBoxContainer/Label")
 	assert_eq(label.tooltip_text, "Define actions for this unit.")
-	assert_eq(label.get_child_count(), 1)
-	assert_eq(label.get_child(0).name, "UnusedFeatureWarning")
-	assert_eq(label.get_child(0).tooltip_text, EditorTooltips.WARNING_TEXT)
-	var text_width = label.get_theme_font("font").get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
-	var text_left = label.get_theme_stylebox("normal").get_content_margin(SIDE_LEFT)
-	assert_almost_eq(label.get_child(0).position.x, text_left + text_width + 4, 0.01)
+	assert_eq(label.get_child_count(), 0)
 
 
 func test_action_name_keeps_original_layout() -> void:
@@ -747,7 +742,7 @@ func test_cats_and_dogs_legacy_units_import() -> void:
 
 
 func test_warning_keys() -> void:
-	assert_eq(EditorTooltips.WARNINGS, {"unit": ["movement_type", "capturable", "morale", "victory_points", "perception", "actions", "attack_range"], "map": ["tile.hiding", "tactical_map"], "painter": ["crop_image"], "tactical_library": ["tactical_map"], "game_painter": ["settings"]})
+	assert_eq(EditorTooltips.WARNINGS, {"unit": ["movement_type", "capturable", "morale", "victory_points", "perception", "attack_range"], "map": ["tile.hiding", "tactical_map"], "painter": ["crop_image"], "tactical_library": ["tactical_map"], "game_painter": ["settings"]})
 
 
 func test_save_tooltips_follow_map_mode() -> void:
