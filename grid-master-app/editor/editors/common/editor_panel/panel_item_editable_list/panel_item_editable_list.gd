@@ -16,24 +16,31 @@ extends VBoxContainer
 
 ## WARNING: This was supposed to be a more general purpose component but now relies on an interface specific to UnitType. 
 
-signal chosen_item_added(chosen_option_id: int)
-signal chosen_item_removed(chosen_option_id: int)
-
-@onready var add_button = $AddContainer/AddButton
-@onready var drop_down = $AddContainer/DropDown
-
-@export var options_list_provider: Node
-@export var label_text: String : 
+## Supplies the unit list through its state property.
+@export
+var options_list_provider: Node
+## Text displayed above the picker.
+@export
+var label_text: String:
 	set(new_text):
 		self.get_children()[0].text = new_text
-@export var attribute_name: String
+## Unit attribute used to store the chosen IDs.
+@export
+var attribute_name: String
 
 ## The list of options available in the drop-down
 var options_list: Array[Variant]
-## The list of options chosen by clicking the add button
-var chosen_list: Dictionary[int, Variant]
+## Saved selections, including target IDs that may be imported later.
+var chosen_list: Array[int]
+var _chosen_rows: Dictionary[int, HBoxContainer] = {}
+var _has_populated_options: bool = false
 
-# Called when the node enters the scene tree for the first time.
+## Button that adds the selected target.
+@onready var add_button: Button = $AddContainer/AddButton
+## Dropdown of eligible production targets.
+@onready var drop_down: OptionButton = $AddContainer/DropDown
+
+
 func _ready() -> void:
 	TooltipHelper.apply(get_child(0), "unit", "producible_units")
 	TooltipHelper.apply(add_button, "unit", "producible_units_add")
@@ -41,88 +48,101 @@ func _ready() -> void:
 	add_button.pressed.connect(_chosen_item_added)
 	return
 
-func options_changed():
+
+## Rebuilds the production choices. Metadata preserves full unit IDs because
+## [OptionButton] item IDs are signed 32-bit integers.
+func options_changed() -> void:
+	var selected_id: Variant = drop_down.get_selected_metadata()
+	var restored_index: int = -1
 	drop_down.clear()
-	for option in options_list:
-		if option.get_attribute("is_producible_unit"):
-			drop_down.add_item(option.name, option.id)
-	# NOTE sub-optimal but works for now
-	for chosen_option in chosen_list.values():
-		var found = false
-		for option in options_list:
-			if option.id == chosen_option.id:
-				found = true
-		if !found:
-			_remove_chosen(chosen_option.id)
+	for option: Variant in options_list:
+		if option.get_attribute_value("is_producible_unit") == true:
+			drop_down.add_item(option.name)
+			var index: int = drop_down.item_count - 1
+			drop_down.set_item_metadata(index, option.id)
+			if selected_id is int and option.id == selected_id:
+				restored_index = index
 
-func _remove_chosen(id: int):
-	#FIXME this is kind of unsafe
-	for hbox in self.get_children().slice(2):
-		if hbox.get_children()[1].id == id:
-			hbox.queue_free()
-			break
-	chosen_list.erase(id)
-	chosen_item_removed.emit(id)
-	
-func _reset_chosen():
-	#FIXME this is kind of unsafe
-	for hbox in self.get_children().slice(2):
-		hbox.queue_free()
-	chosen_list = {}
+	# Allow the first default selection, then keep an empty selection across refreshes.
+	if _has_populated_options:
+		drop_down.select(restored_index)
+	_has_populated_options = _has_populated_options or drop_down.item_count > 0
 
-func add_chosen(id):
-	var chosen_option = null
-	# find chosen option in options_list
-	for option in options_list:
+	var choices: Array[int] = chosen_list.duplicate()
+	clear_chosen()
+	for id: int in choices:
+		add_chosen(id)
+
+
+## Clears the chosen targets and their rows while retaining the dropdown selection.
+func clear_chosen() -> void:
+	for row: HBoxContainer in _chosen_rows.values():
+		remove_child(row)
+		row.queue_free()
+	_chosen_rows.clear()
+	chosen_list.clear()
+
+
+## Adds a target by ID and keeps a visible row if its unit is missing or ineligible.
+func add_chosen(id: int) -> void:
+	if chosen_list.has(id):
+		return
+	chosen_list.append(id)
+	var hbox := HBoxContainer.new()
+	var unit_name_label := Label.new()
+	unit_name_label.text = "Missing unit (ID: %d)" % id
+	for option: Variant in options_list:
 		if option.id == id:
-			chosen_option = option
-	# check that option isn't already added to chosen list
-	if chosen_option != null and chosen_list.get(chosen_option.id) != null:
-		chosen_option = null
-	# if chosen option in option list but not already in chosen list then add it to chosen
-	if chosen_option != null:
-		chosen_list[chosen_option.id] = chosen_option
-		
-		var hbox = HBoxContainer.new()
-		
-		var unit_name_label = Label.new()
-		unit_name_label.text = chosen_option.name
-		
-		var remove_chosen_item_button = PanelItemEditableListButton.new(chosen_option.id)
-		remove_chosen_item_button.text = "x"
-		TooltipHelper.apply(remove_chosen_item_button, "unit", "producible_units_remove")
-		remove_chosen_item_button.pressed_with_id.connect(_chosen_item_removed)
-		
-		self.add_child(hbox)
-		hbox.add_child(unit_name_label)
-		hbox.add_child(remove_chosen_item_button)
-		
-		chosen_item_added.emit(chosen_option.id)
-	
-func _chosen_item_added():
-	if drop_down.selected != -1:
-		add_chosen(drop_down.selected)
+			unit_name_label.text = option.name
+			if option.get_attribute_value("is_producible_unit") != true:
+				unit_name_label.text += " (not producible)"
+			break
+	var remove_chosen_item_button := PanelItemEditableListButton.new(id)
+	remove_chosen_item_button.text = "x"
+	TooltipHelper.apply(remove_chosen_item_button, "unit", "producible_units_remove")
+	remove_chosen_item_button.pressed_with_id.connect(_remove_chosen)
+	hbox.add_child(unit_name_label)
+	hbox.add_child(remove_chosen_item_button)
+	_chosen_rows[id] = hbox
+	add_child(hbox)
+
+
+func _remove_chosen(id: int) -> void:
+	chosen_list.erase(id)
+	if _chosen_rows.has(id):
+		var row: HBoxContainer = _chosen_rows[id]
+		_chosen_rows.erase(id)
+		remove_child(row)
+		row.queue_free()
+
+
+func _chosen_item_added() -> void:
+	var selected: int = drop_down.selected
+	if selected < 0 or selected >= drop_down.item_count:
+		return
+	var unit_id: Variant = drop_down.get_item_metadata(selected)
+	if unit_id is int:
+		add_chosen(unit_id)
 
 	
-func _chosen_item_removed(id: int):
-	_remove_chosen(id)
-	
-func _on_visibility_changed(is_hidden: bool):
-	self.visible = is_hidden
 
-func _save_to_unit_resource(resource_p : UnitResource):
+
+func _save_to_unit_resource(resource_p : UnitResource) -> void:
 	if (resource_p != null):
-		resource_p.set_attribute(attribute_name, chosen_list.values().map(func(unitType): return unitType.id))
+		resource_p.set_attribute(attribute_name, chosen_list.duplicate())
 		
-func _load_from_unit_resource(resource_p : UnitResource):
+
+
+func _load_from_unit_resource(resource_p : UnitResource) -> void:
 	if (resource_p != null):
-		var value = resource_p.get_attribute_value(attribute_name)
+		var value: Variant = resource_p.get_attribute_value(attribute_name)
 		if (value != null):
 			# this assumes that the type of the attribute is the same in the dictionary and in here
 			# this obviously means that if the value type of an attribute changes between versions their units
 			# won't be compatible with each other
-			_reset_chosen()
-			for unit_type_id in value:
-				add_chosen(unit_type_id)
+			clear_chosen()
+			for unit_type_id: Variant in value:
+				if unit_type_id is int:
+					add_chosen(unit_type_id)
 			return
-	_reset_chosen()
+	clear_chosen()

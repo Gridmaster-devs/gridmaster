@@ -35,19 +35,30 @@ func initUnitTypesFromResource(game_definition : GameDefinitionResource,
 								unit_name_type_dict: Dictionary[String, int]) -> void:
 	var gd_units : Array[UnitResource] = game_definition.load_units()
 
-	# Games made with older editors can have unit types without an ID, or several with the same ID.
-	# These are given unused IDs so they don't overwrite each other.
-	var next_free_id : int = 0
+	# Leave unresolved production references unresolved when assigning legacy IDs.
+	var reserved_ids: Dictionary[int, bool] = {}
 	for unit in gd_units:
 		if unit.get_attribute_value("id") != null:
-			next_free_id = max(next_free_id, int(unit.get_attribute_value("id")) + 1)
+			reserved_ids[unit.id] = true
+		var references: Variant = unit.get_attribute_value("producible_units")
+		if references is Array:
+			for reference in references:
+				if reference is int:
+					reserved_ids[reference] = true
 
+	var next_free_id: int = 0
 	for unit in gd_units:
-		var cur_unit_type = UnitType.initFromUnitResource(unit, next_free_id)
-		if unit.get_attribute_value("id") == null:
-			next_free_id += 1
-		elif unit_types.has(cur_unit_type.type_id):
-			GML.log("Unit type %s has a duplicate ID %d, using ID %d instead." % [cur_unit_type.unit_name, cur_unit_type.type_id, next_free_id], GML.LogLevel.WARN)
+		var cur_unit_type: UnitType = UnitType.initFromUnitResource(unit)
+		var has_explicit_id: bool = unit.get_attribute_value("id") != null
+		if not has_explicit_id or unit_types.has(cur_unit_type.type_id):
+			# Ascending IDs keep the server and clients in agreement.
+			while reserved_ids.has(next_free_id):
+				next_free_id += 1
+			if next_free_id > UnitResource.MAX_ID:
+				push_error("GameDefinition.initUnitTypesFromResource: No available unit type IDs in the signed 32-bit range.")
+				return
+			if has_explicit_id:
+				GML.log("Unit type %s has a duplicate ID %d, using ID %d instead." % [cur_unit_type.unit_name, cur_unit_type.type_id, next_free_id], GML.LogLevel.WARN)
 			cur_unit_type.type_id = next_free_id
 			next_free_id += 1
 		unit_types.set(cur_unit_type.type_id, cur_unit_type)

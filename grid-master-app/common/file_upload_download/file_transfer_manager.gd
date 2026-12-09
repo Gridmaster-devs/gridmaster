@@ -103,7 +103,8 @@ func upload_data(filetypes : String, resource : bool) -> void:
 		dialog.display_mode = FileDialog.DISPLAY_LIST # Files will be shown as a list and not as thumbnails
 		dialog.add_filter(filetypes) # Filter which filetypes can be uploaded
 		
-		dialog.file_selected.connect(_finish_local_upload) # If the user selects a file
+		# FileDialog emits file_selected before hiding. Upload handlers may open another exclusive window.
+		dialog.file_selected.connect(_finish_local_upload, CONNECT_DEFERRED)
 		dialog.close_requested.connect(_local_upload_cancelled) # If the user closes the dialog window
 		dialog.get_cancel_button().pressed.connect(_local_upload_cancelled) # If the user presses "cancel"
 		current_dialog = dialog

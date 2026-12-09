@@ -36,7 +36,7 @@ This runs headless: it uploads a game (default `grid-master-app/Production test.
 - **Network access:** the script makes the server listen on `127.0.0.1` only. Anyone who can reach the server can upload a game and replace the one being played; no password is needed. An uploaded game is plain data and can't run code (see [game-file-format.md](game-file-format.md)). To test from another device, set `GRIDMASTER_BIND=0.0.0.0` (or pass `-- --bind=0.0.0.0` when running the server by hand).
 - **One connection per team:** the server gives a team to the first client that picks it and ignores later requests for the same team until that client disconnects.
 - **Game file format on the network:** the client converts the selected `.tres` to a JSON game file before uploading, and the server and joining clients only read that JSON format. See [game-file-format.md](game-file-format.md).
-- **Old game files:** `game_cats_dogs*.tres` were saved before units had IDs. They upload and play; unit types get IDs in file order.
+- **Old game files:** `game_cats_dogs*.tres` were saved before units had IDs. They upload and play; unit types get IDs in file order. The game editor gives such units IDs when it imports the game.
 - **File size:** an encoded game can be at most 9 MB (the WebSocket buffers are 10 MB). The JSON file is about a third of the size of the `.tres`.
 
 ## Docker compose

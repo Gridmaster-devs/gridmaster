@@ -19,7 +19,7 @@ APP_DIR="$REPO_DIR/grid-master-app"
 GODOT="${GODOT:-godot}"
 PORT="${GRIDMASTER_PORT:-8082}"
 BIND="${GRIDMASTER_BIND:-127.0.0.1}"
-DEFAULT_SMOKE_GAME="$APP_DIR/Production test.tres"
+DEFAULT_SMOKE_GAME="$APP_DIR/test_games/Production test.tres"
 SMOKE_CLIENT="res://tools/multiplayer_smoke_client.gd"
 
 mode="clients"

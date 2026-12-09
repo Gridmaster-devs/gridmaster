@@ -298,19 +298,23 @@ func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
 					var producible_unit_id = dict_action.get("producible_unit_id")
 					if real_unit.current_action != null or producible_unit_id is not int:
 						continue
-					if not server_state.data_manager.get_game_defintion().unit_types.has(producible_unit_id):
-						GML.log("Unknown unit type %d in ProductionAction." % producible_unit_id, GML.LogLevel.WARN)
-						continue
-					# Only what this unit's type is allowed to produce.
-					var wanted_type: UnitType = server_state.data_manager.get_unit_type_by_id(producible_unit_id)
-					if not real_unit.type.is_production_unit or not real_unit.type.producible_units.has(wanted_type):
+					# Only what this unit's type is allowed to produce. The target
+					# is taken from the unit's own list, so the produced type is
+					# exactly the one the game file names for this unit.
+					var wanted_type: UnitType = null
+					if real_unit.type.is_production_unit:
+						for candidate: UnitType in real_unit.type.producible_units:
+							if candidate != null and candidate.type_id == producible_unit_id:
+								wanted_type = candidate
+								break
+					if wanted_type == null:
 						GML.log("Unit %d can't produce unit type %d. Skipping." % [unit_id, producible_unit_id], GML.LogLevel.WARN)
 						continue
 					real_unit.current_action = ProductionAction.new(
 						peer_id,
 						real_unit,
 						server_state.data_manager,
-						server_state.data_manager.get_unit_type_by_id(producible_unit_id)
+						wanted_type
 					)
 
 	# Process the turn only when all connected peers have finished.
