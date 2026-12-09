@@ -95,3 +95,26 @@ func test_uploaded_tile_movement_cost_is_capped():
 	huge.setItem(0, 0, {"id": 0, "name": "Swamp", "movement": 9007199254740992, "hiding": 0, "protection": 0, "texture": null})
 	grid.initTileTypesFromMapResource(huge)
 	assert_eq(grid.strategic_tile_types[0].attributes[TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT], GameGrid.MAX_MOVEMENT_COST)
+
+
+func test_friendly_units_swapping_on_free_tiles_finish_their_move():
+	# Two units of one team ordered onto each other's tile, on tiles that cost
+	# nothing to enter (the default for a new tile in the map editor). This
+	# used to loop forever inside MoveAction.step() and hang the server; if it
+	# ever does again, this test doesn't fail, it never finishes.
+	var manager: GameDataManager = server_node.server_state.data_manager
+	for tile_type: TileType in manager.get_grid().strategic_tile_types.values():
+		tile_type.attributes[TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT] = 0
+	var other: Unit = manager.get_game_state().addUnit(unit.type, Vector2i(2, 1), unit.player)
+	unit.current_action = MoveAction.new([Vector2i(1, 1), Vector2i(2, 1)] as Array[Vector2i], 0, unit, manager)
+	other.current_action = MoveAction.new([Vector2i(2, 1), Vector2i(1, 1)] as Array[Vector2i], 0, other, manager)
+
+	var passes := 0
+	while passes < 10 and not (unit.has_stopped() and other.has_stopped()):
+		passes += 1
+		(unit.current_action as MoveAction).step()
+		(other.current_action as MoveAction).step()
+
+	assert_true(unit.has_stopped() and other.has_stopped(), "Both units should finish moving within a few passes")
+	assert_eq(unit.grid_position, Vector2i(2, 1), "The first unit should be on the second unit's tile")
+	assert_eq(other.grid_position, Vector2i(1, 1), "The second unit should be on the first unit's tile")
