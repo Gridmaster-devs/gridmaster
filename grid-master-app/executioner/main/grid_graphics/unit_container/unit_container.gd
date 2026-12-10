@@ -7,6 +7,7 @@ extends Sprite2D
 # again, use a more sophisticated method according to the normalized data model
 #var unit: Unit
 @onready var unit_id_label : RichTextLabel = $UnitIDLabel
+@onready var _producing_label : Label = $ProducingLabel
 
 func getScreenPosition() -> Vector2i:
 	return position
@@ -15,9 +16,10 @@ func getScreenPosition() -> Vector2i:
 # This is required because _init() does not work when instantiating an instance
 # of a scene in Godot
 ## Initalizes the instance of the class
-func initialize(unit: Unit, screen_pos: Vector2) -> void:
+func initialize(unit: Unit, screen_pos: Vector2, viewer_player_id: int) -> void:
 	position = screen_pos
 	initSprite(unit)
+	_producing_label.visible = viewer_player_id >= 0 and unit.get_player_id() == viewer_player_id and unit.is_producing()
 
 
 ## Initalizes the sprite and the outline shader

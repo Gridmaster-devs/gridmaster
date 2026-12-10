@@ -60,10 +60,13 @@ Loading files that ship inside the project (`res://...`, `preload`) with `load()
     },
     "unit_layer": {"width": 10, "height": 10, "items": ["...100 items..."]},
     "team_uis": [{"unit_information": {"Tank": true}, "team_name": "Red", "team_color": [1, 0, 0, 1]}],
-    "player_uis": [{"team_information": {"Red": true}, "player_name": "P1", "key_unit_type_name": ""}],
+    "player_uis": [{"team_information": {"Red": true}, "player_name": "P1", "key_unit_type_name": "",
+                    "starting_resources": {"ore": 20}}],
     "game_rules": {"combat_rounds": 1},
     "resources": ["ore", "iron"],
-    "resource_icons": {"ore": {"$type": "texture", "index": 0}}
+    "resource_icons": {"ore": {"$type": "texture", "index": 0}},
+    "resource_abbreviations": {"ore": "Ore", "iron": "Fe"},
+    "resource_visibility": {"ore": true, "iron": false}
   }
 }
 ```
@@ -89,6 +92,9 @@ Images are stored as raw pixels (base64) with their size and one of the formats 
 | `MAX_TOTAL_IMAGE_BYTES` | 32 MB | Pixel data of all images together. The file size limit is reached first today. |
 | `MAX_GRID_SIDE` | 256 | Width and height of a map grid |
 | `MAX_UNITS` | 1024 | Unit types |
+| `MAX_RESOURCES` | 64 | Global resources, and the entries of each per-resource table (icons excepted): abbreviations, visibility, a player's starting amounts |
+| `MAX_ABBREVIATION_LENGTH` | 16 | A resource abbreviation. The game editor asks for 1 to 4 letters. |
+| `MAX_STARTING_RESOURCE` | 2 147 483 647 | Amount of one resource a player starts with: the game editor's own limit |
 | `MAX_LIST_LENGTH` | 4096 | Other lists: teams, players, attributes of a unit, actions, libraries |
 | `MAX_VALUES` | 500 000 | Free-form values in the whole file, counted before parsing |
 | `MAX_STRING_LENGTH` | 4096 | Any text |

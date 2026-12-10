@@ -153,7 +153,12 @@ func remove_lib_item(lib_name: String, item_id: String, item_id_value: Variant, 
 			if item is Dictionary:
 				if item.has(item_id) and item[item_id] == item_id_value: 
 					#remove the matching tiles from the map
-					layers[layer_id].remove_attributes(item, item_id, item_id_value)
+					var required_attributes: Dictionary[String, Variant] = {}
+					if item.has(MapAttributes.UNIT_PLAYER_ID):
+						required_attributes[MapAttributes.UNIT_PLAYER_ID] = item[MapAttributes.UNIT_PLAYER_ID]
+					if item.has(MapAttributes.UNIT_TEAM_ID):
+						required_attributes[MapAttributes.UNIT_TEAM_ID] = item[MapAttributes.UNIT_TEAM_ID]
+					layers[layer_id].remove_attributes(item, item_id, item_id_value, required_attributes)
 					#remove the item from library
 					lib_items.erase(item)
 					_paint_libraries[lib_name].initialize_lib_items(lib_items)
@@ -198,15 +203,18 @@ func add_library(lib_name: String, overwrite_data: Dictionary[String, Variant],
 
 #function to remove a library
 func remove_library(lib_name: String) -> void: 
-	var item_id = _paint_libraries[lib_name].get_item_id()
-	var layer_id = _paint_libraries[lib_name].get_layer_id()
+	var library: PaintLibrary = _paint_libraries[lib_name]
+	var item_id = library.get_item_id()
+	var layer_id = library.get_layer_id()
 	#remove every lib_item
-	for lib_item in _lib_items_data[lib_name]:
+	for lib_item in _lib_items_data[lib_name].duplicate():
 		var item_id_value = lib_item[item_id]
 		remove_lib_item(lib_name, item_id, item_id_value, layer_id)
 	#remove the lib
-	_content_vbox.remove_child(_paint_libraries[lib_name])
+	_content_vbox.remove_child(library)
+	library.queue_free()
 	_paint_libraries.erase(lib_name)
+	_lib_items_data.erase(lib_name)
 
 #reloads a library completely from external data
 #item in: 

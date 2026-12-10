@@ -24,6 +24,8 @@ var teams : Dictionary[int, Team] = {-1 : Team.NEUTRAL_TEAM} ## All the teams in
 
 var resources : Array[String] = [] ## The names of the global resources in the game
 var resource_icons : Dictionary[String, Texture2D] = {} ## The icons of the global resources by name
+var resource_visibility: Dictionary[String, bool] = {}
+var resource_abbreviations: Dictionary[String, String] = {} ## Display abbreviations by resource name
 
 # These are used for generating team and player ids
 var teams_index = 0 # Count for how many teams there are

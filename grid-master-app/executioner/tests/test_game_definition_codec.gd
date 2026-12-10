@@ -443,6 +443,13 @@ func test_rejects_bad_resources_and_move_costs():
 		{"resources": "Gold"},
 		{"resources": range(GameDefinitionCodec.MAX_RESOURCES + 1).map(func(i: int) -> String: return "r%d" % i)},
 		{"resource_icons": {"Gold": "res://icon.svg"}},
+		{"resource_abbreviations": {"Gold": 5}},
+		{"resource_abbreviations": {"Gold": "An abbreviation that is far too long"}},
+		{"resource_visibility": {"Gold": "yes"}},
+		{"player_uis": [{"starting_resources": {"Gold": -1}}]},
+		{"player_uis": [{"starting_resources": {"Gold": GameDefinitionCodec.MAX_STARTING_RESOURCE + 1}}]},
+		{"player_uis": [{"starting_resources": {"Gold": 1.5}}]},
+		{"player_uis": [{"starting_resources": {"Gold": "10"}}]},
 		{"units": [{"attributes": {}, "actions": [{"kind": "MoveCost", "mode": 7}]}]},
 		{"units": [{"attributes": {}, "actions": [{"kind": "MoveCost", "charge": 1}]}]},
 		{"units": [{"attributes": {}, "actions": [{"kind": "MoveCost", "amount": "3"}]}]},
@@ -609,6 +616,7 @@ func _probe_game() -> GameDefinitionResource:
 	player._team_information = {"Red": true} as Dictionary[String, bool]
 	player._player_name = "Player 1"
 	player._key_unit_type_name = "Tank"
+	player._starting_resources = {"Gold": 25} as Dictionary[String, int]
 
 	var game := GameDefinitionResource.new()
 	game.game_name = "Probe"
@@ -620,6 +628,8 @@ func _probe_game() -> GameDefinitionResource:
 	game.game_rules = {"combat_rounds": 2} as Dictionary[String, Variant]
 	game.resources = ["Gold"] as Array[String]
 	game.resource_icons = {"Gold": texture} as Dictionary[String, Texture2D]
+	game.resource_abbreviations = {"Gold": "Au"} as Dictionary[String, String]
+	game.resource_visibility = {"Gold": false} as Dictionary[String, bool]
 	return game
 
 

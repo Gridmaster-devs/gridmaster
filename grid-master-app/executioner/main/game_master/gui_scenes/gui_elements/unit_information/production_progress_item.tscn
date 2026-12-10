@@ -1,20 +1,50 @@
-[gd_scene load_steps=2 format=3 uid="uid://djaouu8qyusdl"]
+[gd_scene load_steps=6 format=3 uid="uid://djaouu8qyusdl"]
 
 [ext_resource type="Script" uid="uid://cb6tlwuu66lgg" path="res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/production_progress_item.gd" id="1_gc071"]
+[ext_resource type="FontFile" path="res://executioner/media/fonts/rajdhani/Rajdhani-Bold.ttf" id="2_bold"]
+[ext_resource type="FontFile" path="res://executioner/media/fonts/rajdhani/Rajdhani-SemiBold.ttf" id="3_semibold"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_bar_bg"]
+bg_color = Color(1, 1, 1, 0.1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_bar_fill"]
+bg_color = Color(0.35, 0.6, 0.98, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [node name="ProductionProgressItem" type="VBoxContainer"]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
 script = ExtResource("1_gc071")
 
-[node name="Producing Unit" type="Label" parent="."]
+[node name="Header" type="HBoxContainer" parent="."]
 layout_mode = 2
+mouse_filter = 2
+
+[node name="Producing Unit" type="Label" parent="Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_fonts/font = ExtResource("2_bold")
+theme_override_font_sizes/font_size = 18
 text = "Producing unit"
 
-[node name="ProgressBar" type="ProgressBar" parent="."]
-custom_minimum_size = Vector2(0, 25)
+[node name="TurnsLabel" type="Label" parent="Header"]
 layout_mode = 2
+theme_override_colors/font_color = Color(0.88, 0.85, 0.75, 0.85)
+theme_override_fonts/font = ExtResource("3_semibold")
+theme_override_font_sizes/font_size = 15
+
+[node name="ProgressBar" type="ProgressBar" parent="."]
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/background = SubResource("StyleBoxFlat_bar_bg")
+theme_override_styles/fill = SubResource("StyleBoxFlat_bar_fill")
 show_percentage = false

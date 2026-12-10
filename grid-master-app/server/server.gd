@@ -14,9 +14,8 @@ const DEFAULT_PORT = 443
 const LOCAL_PORT = 8082
 const LOOPBACK_ADDRESS = "127.0.0.1"
 
-## Limits for what one client may send when ending a turn.
+## Most orders one client may send when ending a turn.
 const MAX_ACTIONS_PER_TURN = 4096
-const MAX_PATH_LENGTH = 4096
 
 ## Encoded game file (see GameDefinitionCodec) of the current game, exactly
 ## as it is sent to joining clients. Empty until a game has been uploaded.
@@ -28,31 +27,8 @@ var server = WebSocketMultiplayerPeer.new()
 ## Server state object
 var server_state: ServerState = null
 
-## Dictionary that maps network peer IDs (int) to ClientInfo instances
-var clients : Dictionary = {}
+## Whether developer console commands are accepted (debug build bound to loopback only).
 var _dev_console_enabled: bool = false
-
-## Helpers
-func exit(code: int) -> void:
-	# TODO: Implement
-	return
-
-## Cached game definition for team info
-#var game_definition : GameDefinitionResource = null
-## Game state
-# TODO: Implement the game state saving + loading functionality
-# 		For game state saving functionality, refer to:
-#		https://docs.godotengine.org/en/stable/tutorials/io/saving_games.html
-#var game_state: GameState = null
-
-## Turn tracking (TODO: This needs to be saved somewhere with the gamestate)
-#var current_turn : int = 1
-#var teams_ended_turn : Dictionary = {}  # team_index -> bool
-#var turn_actions_by_team : Dictionary = {}  # team_index -> Array of actions
-
-## Tracker for peers that have submitted their turn commands
-# TODO: Remove this and use the team turns instead
-var players_ended_turn: Array[int] = []
 
 ## Create and initialize the server object
 func start_server():
@@ -118,10 +94,10 @@ func _ready():
 	multiplayer.peer_connected.connect(_peer_connected)
 	multiplayer.peer_disconnected.connect(_peer_disconnected)
 	# TODO: Handle this correctly with the new changes
-	Networking.teams_requested.connect(_on_teams_requested)
+	Networking.players_requested.connect(_on_players_requested)
 	Networking.game_file_requested.connect(_on_game_file_requested)
 	Networking.game_state_requested.connect(_on_game_state_requested)
-	Networking.request_peer_turn_end.connect(_on_team_turn_end)
+	Networking.request_peer_turn_end.connect(_on_player_turn_end)
 	Networking.developer_console_rpc.spawn_requested.connect(_on_spawn_requested)
 	Networking.developer_console_rpc.despawn_requested.connect(_on_despawn_requested)
 	Networking.developer_console_rpc.resource_change_requested.connect(_on_resource_change_requested)
@@ -131,10 +107,15 @@ func _ready():
 	# Connect message dispatcher to local callback that collects all
 	# event messages that are sent to all players when the turn ends.
 	MessageDispatcher.message_broadcast.connect(_on_message_broadcast)
+	MessageDispatcher.player_message_broadcast.connect(_on_player_message_broadcast)
 	start_server()
 
 func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void:
 	GML.log("[Upload] Signal received from peer %d, %d bytes" % [peer_id, file_data.size()], GML.LogLevel.INFO)
+	if server_state != null and not server_state.peer_player_ids.is_empty():
+		GML.log("[Upload] Cannot replace a game while players are assigned.", GML.LogLevel.WARN)
+		_reject_upload(peer_id, "A game is being played. It can't be replaced while players are in it.")
+		return
 	# The file comes from another machine. GameDefinitionCodec builds the game
 	# from plain JSON data with type and size checks; never hand uploaded
 	# bytes to ResourceLoader, which runs scripts embedded in resource files.
@@ -157,6 +138,7 @@ func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void
 	server_state = new_state
 	_game_file_bytes = file_data
 	GameArgs.initialize(server_state.data_manager, game_def.game_rules)
+	server_state.process_eliminations_and_victory()
 	GML.log("[Upload] Game updated to: %s" % game_name, GML.LogLevel.INFO)
 	Networking.receive_upload_result.rpc_id(peer_id, true, "")
 
@@ -173,64 +155,63 @@ func _reject_upload(peer_id: int, reason: String) -> void:
 func _on_message_broadcast(message: String) -> void:
 	server_state.push_message(message)
 
+# Messages that only one player should see, e.g. about their global resources
+func _on_player_message_broadcast(player_id: int, message: String) -> void:
+	server_state.push_message(message, player_id)
+
 # TODO: In order to continue an existing game, we can just set the clients
 #		to load the game file and then send the saved game state, which
 #		will be most likely the easiest way to implement this feature.
-func _on_game_file_requested(peer_id: int, team_id: int):
-	GML.log("Peer %d requested game file. Sending..." % peer_id, GML.LogLevel.INFO)
+func _on_game_file_requested(peer_id: int, player_id: int) -> void:
 	if server_state == null:
-		GML.log("Peer %d requested game file but no game is loaded yet." % peer_id, GML.LogLevel.WARN)
+		Networking.receive_join_rejection.rpc_id(peer_id, "No game is loaded.")
 		return
-	# -1 is the neutral team, which nobody plays.
-	if team_id < 0 or not server_state.data_manager.get_teams().has(team_id):
-		GML.log("Peer %d asked for team %d, which doesn't exist. Ignoring." % [peer_id, team_id], GML.LogLevel.WARN)
+	var player: Player = server_state.data_manager.get_players().get(player_id)
+	if server_state.peer_player_ids.has(peer_id):
+		Networking.receive_join_rejection.rpc_id(peer_id, "This connection already has a player.")
 		return
-	# One connection per team: otherwise anyone who connects could pick a team
-	# that is already being played and give orders to its units.
-	if server_state.clients.values().has(team_id):
-		GML.log("Peer %d asked for team %d, which another player already has. Ignoring." % [peer_id, team_id], GML.LogLevel.WARN)
+	if player == null or player_id < 0 or player.computer:
+		Networking.receive_join_rejection.rpc_id(peer_id, "This player cannot be selected.")
 		return
-	if not server_state.clients.has(peer_id) or server_state.clients[peer_id] != ServerState.TEAM_ID_NOT_SELECTED:
-		GML.log("Could not assign peer %d to team %d: not connected, or already on a team." % [peer_id, team_id], GML.LogLevel.WARN)
+	# One connection per player: otherwise anyone who connects could pick a
+	# player that is already being played and give orders to its units.
+	if server_state.peer_player_ids.values().has(player_id):
+		Networking.receive_join_rejection.rpc_id(peer_id, "This player is already occupied.")
 		return
-
-	# The peer joins the team only once both the game file and the current
-	# state are on their way to it.
+	if not server_state.assign_peer_to_player(peer_id, player_id):
+		Networking.receive_join_rejection.rpc_id(peer_id, "Player assignment failed.")
+		return
+	# The encoded game file is kept in memory, exactly as it was uploaded.
 	GML.log("Sending game file to peer %d (%d bytes)" % [peer_id, _game_file_bytes.size()], GML.LogLevel.INFO)
-	if Networking.rpc_id(peer_id, &"receive_game_file", _game_file_bytes, team_id) == OK \
-			and Networking.rpc_id(peer_id, &"receive_game_state", _create_state_update_dict()) == OK:
-		server_state.assign_peer_to_team(peer_id, team_id)
-		GML.log("Assigned peer %d to team %d" % [peer_id, team_id])
+	Networking.receive_game_file.rpc_id(peer_id, _game_file_bytes, server_state.get_peer_player_id(peer_id))
+	Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict(peer_id))
 
-func _on_teams_requested(peer_id: int):
-	GML.log("Peer %d requested teams list" % peer_id, GML.LogLevel.INFO)
+func _on_players_requested(peer_id: int) -> void:
 	if server_state == null:
-		GML.log("Peer %d requested teams but no game is loaded yet." % peer_id, GML.LogLevel.WARN)
+		Networking.receive_players.rpc_id(peer_id, [])
 		return
-
-	var teams_data: Array[Dictionary] = []
-	for team_id in server_state.data_manager.get_teams().keys():
-		var team: Team = server_state.data_manager.get_teams()[team_id]
-		teams_data.append({
-			"id": team_id,
-			"name": team.team_name,
-			"color": team.color.to_html()
-		})
-
-	GML.log("Sending %d teams: %s" % [teams_data.size(), teams_data], GML.LogLevel.INFO)
-	Networking.receive_teams.rpc_id(peer_id, teams_data)
+	var players_data: Array[Dictionary] = []
+	for player: Player in server_state.data_manager.get_players().values():
+		if player.player_id < 0 or player.computer or player.team == null:
+			continue
+		players_data.append({"id": player.player_id, "name": player.player_name,
+			"team_name": player.team.team_name, "color": player.team.color.to_html(),
+			"occupied": server_state.peer_player_ids.values().has(player.player_id)})
+	players_data.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
+	Networking.receive_players.rpc_id(peer_id, players_data)
 
 func _on_game_state_requested(peer_id: int) -> void:
-	GML.log("Peer %d requested the game state." % peer_id, GML.LogLevel.INFO)
-	if server_state != null and _get_joined_player(peer_id) != null:
-		Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict())
+	if server_state == null or server_state.get_peer_player_id(peer_id) < 0:
+		GML.log("Unassigned peer %d requested game state." % peer_id, GML.LogLevel.WARN)
+		return
+	Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict(peer_id))
 
 
 func _get_joined_player(peer_id: int) -> Player:
 	if server_state == null:
 		return null
 	var player_id: int = server_state.get_peer_player_id(peer_id)
-	if player_id < 0 or not server_state.clients.has(peer_id):
+	if player_id < 0:
 		return null
 	return server_state.data_manager.get_players().get(player_id)
 
@@ -249,10 +230,9 @@ func _on_spawn_requested(peer_id: int, request_id: int, type_name: String, x: in
 	var rpc: DeveloperConsoleRPC = Networking.developer_console_rpc
 	if result["ok"]:
 		var unit: Unit = server_state.data_manager.get_unit_by_id(result["data"]["unit_id"])
-		var snapshot: Dictionary = _unit_snapshot(unit)
 		for joined_peer: int in server_state.peer_player_ids:
 			if _get_joined_player(joined_peer) != null:
-				rpc.receive_spawned_unit.rpc_id(joined_peer, snapshot)
+				rpc.receive_spawned_unit.rpc_id(joined_peer, _unit_snapshot(unit, server_state.get_peer_player_id(joined_peer)))
 	rpc.receive_command_reply.rpc_id(peer_id, request_id, result)
 
 
@@ -287,34 +267,68 @@ func _on_resource_change_requested(peer_id: int, request_id: int, player_id_text
 	var result: Dictionary = _process_change_resource_request(peer_id, player_id_text, resource_name, delta_text)
 	var rpc: DeveloperConsoleRPC = Networking.developer_console_rpc
 	if result["ok"]:
+		# Balances are private: only the owner's connection is told the new amount.
 		var balance: Dictionary = result["data"]
-		for joined_peer: int in server_state.peer_player_ids:
-			if _get_joined_player(joined_peer) != null:
-				rpc.receive_resource_balance.rpc_id(joined_peer, balance["player_id"], balance["resource_name"], balance["amount"])
-	rpc.receive_command_reply.rpc_id(peer_id, request_id, result)
+		for owner_peer: int in _peers_of_player(balance["player_id"]):
+			rpc.receive_resource_balance.rpc_id(owner_peer, balance["player_id"], balance["resource_name"], balance["amount"])
+	rpc.receive_command_reply.rpc_id(peer_id, request_id, _resource_reply_for(peer_id, result))
 
 
-func _unit_snapshot(unit: Unit) -> Dictionary:
-	return {
+## The reply to a resource change, as the requesting connection may see it. A
+## balance is private to its owner, so a change to another player's balance is
+## confirmed without the new amount.
+func _resource_reply_for(peer_id: int, result: Dictionary) -> Dictionary:
+	if not result["ok"] or result["data"]["player_id"] == server_state.get_peer_player_id(peer_id):
+		return result
+	var data: Dictionary = result["data"]
+	return DeveloperCommands.result("ok", 'Changed player %d\'s "%s". Only that player sees the new balance.' % [
+		data["player_id"], data["resource_name"],
+	], {"player_id": data["player_id"], "resource_name": data["resource_name"]})
+
+
+## Connections assigned to the player: the only ones that may see its private state.
+func _peers_of_player(player_id: int) -> Array[int]:
+	var peers: Array[int] = []
+	for peer_id: int in server_state.peer_player_ids:
+		if server_state.peer_player_ids[peer_id] == player_id:
+			peers.append(peer_id)
+	return peers
+
+
+## A unit as the given player sees it in state updates. Production status and
+## details are private to the exact owner.
+func _unit_snapshot(unit: Unit, viewer_player_id: int) -> Dictionary:
+	var show_production: bool = viewer_player_id >= 0 and unit.get_player_id() == viewer_player_id \
+		and unit.current_action is ProductionAction
+	var unit_state := {
 		"id": unit.getId(),
 		"position": unit.grid_position,
 		"hp": unit.hp,
 		"player_id": unit.player.player_id,
 		"type_id": unit.type.type_id,
+		"producing": show_production
 	}
+	if show_production:
+		var action: ProductionAction = unit.current_action as ProductionAction
+		unit_state["production_type_id"] = action.producible_unit.type_id
+		unit_state["production_remaining_turns"] = action.remaining_turns
+	return unit_state
 
 # Returns the dictionary that is used to update
 # the game state within the client side.
-func _create_state_update_dict() -> Dictionary:
+# Global resources and messages are player specific, so the peer only gets its own player's.
+func _create_state_update_dict(peer_id: int) -> Dictionary:
+	var player_id: int = server_state.get_peer_player_id(peer_id)
 	var units_state: Array[Dictionary] = []
 	for unit: Unit in server_state.data_manager.get_units().values():
-		units_state.append(_unit_snapshot(unit))
-	var resources_state: Dictionary = {}
-	for player_id: int in server_state.data_manager.get_players().keys():
+		units_state.append(_unit_snapshot(unit, player_id))
+	var resources_state = {}
+	if player_id >= 0:
 		resources_state[player_id] = server_state.data_manager.get_player_resources(player_id)
 	var update: Dictionary = {
 		"turn_number": server_state.data_manager.get_turn_number(),
-		"message_queue": server_state.get_message_queue(),
+		"turn_submitted": server_state.players_ended_turn.has(player_id),
+		"message_queue": server_state.get_message_queue(player_id),
 		"eliminated_players": server_state.eliminated_players.duplicate(),
 		"game_over": server_state.game_over,
 		"winner_player_id": server_state.winner_player_id,
@@ -326,194 +340,90 @@ func _create_state_update_dict() -> Dictionary:
 		update["turn_processing_ms"] = server_state.turn_processing_ms
 	return update
 
+# Accept only orders for living units owned by the authenticated player.
+func _accept_unit_action(order: Variant, player_id: int) -> void:
+	if not order is Dictionary or not order.get("unit_id") is int:
+		return
+	var unit: Unit = server_state.data_manager.get_unit_by_id(order["unit_id"])
+	if unit == null or unit.is_dead() or unit.get_player_id() != player_id:
+		return
+	match order.get("type"):
+		"MoveAction":
+			if unit.current_action != null and not unit.current_action.is_interruptible():
+				return
+			var raw_path: Variant = order.get("path")
+			if not MoveAction.is_valid_path(raw_path, unit, server_state.data_manager.get_grid()):
+				return
+			var path: Array[Vector2i] = []
+			path.assign(raw_path)
+			unit.current_action = MoveAction.new(path, player_id, unit, server_state.data_manager)
+		"ProductionAction":
+			if not unit.type.is_production_unit or unit.current_action != null:
+				return
+			var target_id: Variant = order.get("producible_unit_id")
+			if not target_id is int:
+				return
+			for target: UnitType in unit.type.producible_units:
+				if target.type_id == target_id:
+					unit.current_action = ProductionAction.new(player_id, unit, server_state.data_manager, target)
+					return
+
+
 # End the player turn
-func _on_team_turn_end(peer_id: int, action_queue: Array) -> void:
+func _on_player_turn_end(peer_id: int, turn_number: int, action_queue: Array) -> void:
 	if server_state == null or server_state.game_over:
 		return
-	if !server_state.clients.keys().has(peer_id):
-		GML.log("Unknown client tried to end turn. Rejecting.", GML.LogLevel.ERROR)
+	if turn_number != server_state.data_manager.get_turn_number():
 		return
+	var player_id := server_state.get_peer_player_id(peer_id)
+	if player_id < 0 or server_state.is_player_eliminated(player_id) or server_state.players_ended_turn.has(player_id):
+		GML.log("Peer %d cannot submit this turn." % peer_id, GML.LogLevel.WARN)
+		return
+	server_state.players_ended_turn.append(player_id)
+	# The action queue comes from the client. A unit takes one order per turn,
+	# so a queue this long is not from the game client: ignore all of it.
+	if action_queue.size() > MAX_ACTIONS_PER_TURN:
+		GML.log("Peer %d sent %d actions; ignoring all of them." % [peer_id, action_queue.size()], GML.LogLevel.WARN)
+		action_queue = []
+	for dict_action in action_queue:
+		_accept_unit_action(dict_action, player_id)
+	_try_complete_round()
 
-	if not server_state.players_ended_turn.has(peer_id):
-		if not server_state.is_peer_alive(peer_id):
-			server_state.mark_player_end_turn(peer_id)
-			GML.log("Peer %d auto-passed (player eliminated)." % peer_id, GML.LogLevel.INFO)
-		else:
-			var player_team: Team = server_state.get_player_team_nullable(peer_id)
-			if !player_team:
-				GML.log("Player %d tried to end turn but isn't part of any team." % peer_id, GML.LogLevel.ERROR)
-				return
-
-			GML.log("Peer %d requested team '%s' turn end with %d actions." % [peer_id, player_team.team_name, action_queue.size()], GML.LogLevel.INFO)
-			server_state.mark_player_end_turn(peer_id)
-			GML.log("Validated turn end for peer team %s." % [player_team.team_name], GML.LogLevel.INFO)
-
-			# The action queue comes from the client: check the type of every
-			# value before using it, and skip actions that don't fit.
-			if action_queue.size() > MAX_ACTIONS_PER_TURN:
-				GML.log("Peer %d sent %d actions; ignoring all of them." % [peer_id, action_queue.size()], GML.LogLevel.WARN)
-				action_queue = []
-			for dict_action in action_queue:
-				if dict_action is not Dictionary or dict_action.get("unit_id") is not int:
-					GML.log("Skipping malformed action from peer %d." % peer_id, GML.LogLevel.WARN)
-					continue
-				var unit_id: int = dict_action["unit_id"]
-				var real_unit = server_state.data_manager.get_unit_by_id(unit_id)
-				if real_unit == null:
-					GML.log("Could not find unit with id %d" % unit_id, GML.LogLevel.ERROR)
-					continue
-				# Use team id instead of player id
-				if real_unit.get_team_id() != player_team.team_id:
-					GML.log("Unit %d does not match team_id %d" % [unit_id, player_team.team_id], GML.LogLevel.ERROR)
-					continue
-				GML.log("Action queued for unit_id: %d (player %d)" % [unit_id, peer_id], GML.LogLevel.INFO)
-
-				if dict_action.get("type") == "MoveAction":
-					var typed_path := _read_path(dict_action.get("path"), real_unit)
-					if typed_path.is_empty():
-						GML.log("Skipping move with an invalid path for unit %d." % unit_id, GML.LogLevel.WARN)
-						continue
-					GML.log("Resolving a path of %d tiles for unit %d" % [typed_path.size(), unit_id], GML.LogLevel.INFO)
-					real_unit.current_action = MoveAction.new(
-						typed_path,
-						peer_id,  # Seems that this is not used, so shouldn't matter even if we move units as teams and not as players.
-						real_unit,
-						server_state.data_manager
-					)
-				elif dict_action.get("type") == "ProductionAction":
-					GML.log("Processing ProductionAction", GML.LogLevel.INFO)
-					var producible_unit_id = dict_action.get("producible_unit_id")
-					if real_unit.current_action != null or producible_unit_id is not int:
-						continue
-					# Only what this unit's type is allowed to produce. The target
-					# is taken from the unit's own list, so the produced type is
-					# exactly the one the game file names for this unit.
-					var wanted_type: UnitType = null
-					if real_unit.type.is_production_unit:
-						for candidate: UnitType in real_unit.type.producible_units:
-							if candidate != null and candidate.type_id == producible_unit_id:
-								wanted_type = candidate
-								break
-					if wanted_type == null:
-						GML.log("Unit %d can't produce unit type %d. Skipping." % [unit_id, producible_unit_id], GML.LogLevel.WARN)
-						continue
-					real_unit.current_action = ProductionAction.new(
-						peer_id,
-						real_unit,
-						server_state.data_manager,
-						wanted_type
-					)
-
-	# Process the turn only when all connected peers have finished.
-	if not server_state.are_all_peers_finished():
-		GML.log("%d/%d connected peers have ended their turn. Waiting for the rest." % [server_state.players_ended(), server_state.active_clients()], GML.LogLevel.INFO)
+func _try_complete_round() -> void:
+	if server_state == null or server_state.game_over or not server_state.are_all_players_finished():
 		return
 
 	GML.log("All players have ended their turn. Processing actions..", GML.LogLevel.INFO)
 	var started_usec: int = Time.get_ticks_usec() if _dev_console_enabled else 0
 	
-	# Clear the array of all the teams that have ended their turn
-	server_state.clear_player_turns()
-
-	# Moves are paid for before anything moves. See GameDataManager.charge_move_costs for the rules.
-	for refused_unit in server_state.data_manager.charge_move_costs():
-		GML.log("Refused move of unit %d (player %d): %s" % [refused_unit.getId(), refused_unit.get_player_id(), GameDataManager.move_refused_message(refused_unit)], GML.LogLevel.INFO)
-
-	## Finally execute all the actions
-	var unit_array = server_state.data_manager.get_units().values()
-	var sort_func : Callable = GameArgs.args.get(GameArgs.ArgType.UNIT_INITIATIVE_FUNC)
-	sort_func.call(unit_array)
-	
-	# Looping through the move actions until every unit has stopped
-	# (reached their destination, or gotten stopped by a fight or something else)
-	var done = false
-	while not done:
-		done = true
-
-		# Advance one step in each MoveAction
-		for unit : Unit in unit_array:
-			if (unit.current_action is MoveAction and unit.has_stopped() == false):
-				done = false
-				(unit.current_action as MoveAction).step()
-
-		server_state.data_manager.remove_dead_units(unit_array)
-		
-	# Check for eliminated players (no key units left) and victory.
+	server_state.data_manager.process_turn()
 	server_state.process_eliminations_and_victory()
 
-	# Units consume and produce global resources
-	server_state.data_manager.process_resources()
-
-	# Go through other actions. Only production actions at this time
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			(unit.current_action as ProductionAction).handle_turn()
-
-	## Clear turn related information and increment the turn number
-	# Clear actions
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			if unit.current_action.finished:
-				unit.current_action = null
-		else:
-			unit.current_action = null
-	
-	server_state.data_manager.increment_turn_number()
 	if _dev_console_enabled:
 		server_state.turn_processing_ms = (Time.get_ticks_usec() - started_usec) / 1000.0
 
+	server_state.clear_player_turns()
+
 	GML.log("Turn completed. Server state has %d units." % server_state.data_manager.get_units().values().size(), GML.LogLevel.INFO)
 
-	# Send the state update dict to all the clients.
-	Networking.end_turn.rpc(_create_state_update_dict())
+	# Send the state update dict to all the clients, each gets its own player's resources and messages.
+	for client_peer_id in server_state.peer_player_ids.keys():
+		_send_turn_end(client_peer_id, _create_state_update_dict(client_peer_id))
 
 	# Clear the action message queue
 	server_state.clear_message_queue()
 
-## Returns the path as grid positions, or an empty array when the value isn't
-## a route on the map: a list of positions inside the map that starts on the
-## unit's own tile and moves one tile up, down, left or right at a time (the
-## same steps the client's pathfinder produces). This stops a modified client
-## from jumping a unit to another tile. It does not limit how long the route
-## is; MoveAction decides how far the unit gets.
-func _read_path(path_raw: Variant, unit: Unit) -> Array[Vector2i]:
-	var typed_path: Array[Vector2i] = []
-	if path_raw is not Array or path_raw.is_empty() or path_raw.size() > MAX_PATH_LENGTH:
-		return typed_path
-	var grid := server_state.data_manager.get_grid()
-	var previous: Vector2i = unit.getPosition()
-	for i in path_raw.size():
-		var point = path_raw[i]
-		if point is not Vector2i or not grid.is_in_bounds(point):
-			return [] as Array[Vector2i]
-		var step: Vector2i = (point - previous).abs()
-		if step.x + step.y != (0 if i == 0 else 1):
-			return [] as Array[Vector2i]
-		typed_path.append(point)
-		previous = point
-	return typed_path
+## Sends the state after the turn to the peer
+func _send_turn_end(peer_id: int, state_update: Dictionary) -> void:
+	Networking.end_turn.rpc_id(peer_id, state_update)
 
-
-## Called when a peer connects to the server
-func _peer_connected(peer_id):
+## Network connections are tracked by Godot; only assignments are stored here.
+func _peer_connected(peer_id: int) -> void:
 	GML.log("Connected %d" % peer_id, GML.LogLevel.INFO)
-	if server_state == null:
-		GML.log("Peer %d connected but no game is loaded yet." % peer_id, GML.LogLevel.WARN)
-		return
-	server_state.join(peer_id)
-	GML.log("Active clients: %d" % server_state.active_clients())
 
-## Called when a peer disconnects from the server
-# TODO: When re-joining, give the players option to choose the player / team
-#		(e.g. show team color and player name, so that they can recognize
-#		who they were in the previous session. Other option is to use
-#		persistent storage to save the player ID. E.g. something like:
-#		https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Client-side_APIs/Client-side_storage
-# 		but via Godot.
-func _peer_disconnected(id):
-	GML.log("Disconnected %d" % id, GML.LogLevel.INFO)
+func _peer_disconnected(peer_id: int) -> void:
+	GML.log("Disconnected %d" % peer_id, GML.LogLevel.INFO)
 	if server_state == null:
 		return
-	server_state.clients.erase(id)
-	server_state.peer_player_ids.erase(id)
-	GML.log("Active clients: %d" % server_state.active_clients())
+	if server_state.peer_player_ids.erase(peer_id):
+		_try_complete_round()

@@ -1,5 +1,6 @@
 extends GutTest
-## Tests for server.gd's check of move paths sent by clients (_read_path).
+## Tests for the check of move paths sent by clients (MoveAction.is_valid_path,
+## which server.gd calls for every move order).
 
 const Server = preload("res://server/server.gd")
 const GRID_SIDE := 5
@@ -37,6 +38,7 @@ func before_each() -> void:
 	unit_type.attributes = {
 		UnitType.UNIT_ATTRIBUTE_TYPE.MAX_HP: 10,
 		UnitType.UNIT_ATTRIBUTE_TYPE.INITIAL_MORALE: 5,
+		UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED: 4,
 	}
 	definition.unit_types[unit_type.type_id] = unit_type
 	unit = manager.get_game_state().addUnit(unit_type, Vector2i(1, 1), player)
@@ -46,16 +48,18 @@ func after_each() -> void:
 	server_node.free()
 
 
+func _is_valid(path: Variant) -> bool:
+	return MoveAction.is_valid_path(path, unit, server_node.server_state.data_manager.get_grid())
+
+
 func test_accepts_a_path_from_the_pathfinder_shape():
 	# Starts on the unit's tile and moves one tile at a time, like the
 	# paths the client's DijkstraPathfinder produces.
-	var path := [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2), Vector2i(2, 3), Vector2i(1, 3)]
-	var expected: Array[Vector2i] = [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2), Vector2i(2, 3), Vector2i(1, 3)]
-	assert_eq(server_node._read_path(path, unit), expected)
+	assert_true(_is_valid([Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2), Vector2i(2, 3), Vector2i(1, 3)]))
 
 
-func test_accepts_a_path_that_stays_on_the_unit_tile():
-	assert_eq(server_node._read_path([Vector2i(1, 1)], unit).size(), 1)
+func test_rejects_a_path_that_stays_on_the_unit_tile():
+	assert_false(_is_valid([Vector2i(1, 1)]), "A path without a step is not a move order")
 
 
 func test_rejects_paths_that_are_not_a_route_for_the_unit():
@@ -71,19 +75,33 @@ func test_rejects_paths_that_are_not_a_route_for_the_unit():
 		"empty": [],
 	}
 	for description in cases:
-		assert_eq(server_node._read_path(cases[description], unit).size(), 0, "Should reject: %s" % description)
+		assert_false(_is_valid(cases[description]), "Should reject: %s" % description)
 
 
 func test_rejects_values_that_are_not_lists():
 	for value in [null, "path", 5, {"0": Vector2i(1, 1)}]:
-		assert_eq(server_node._read_path(value, unit).size(), 0, "Should reject %s" % str(value))
+		assert_false(_is_valid(value), "Should reject %s" % str(value))
 
 
-func test_rejects_overlong_paths():
+func test_rejects_paths_longer_than_the_unit_can_move():
+	# The unit has 4 movement points and every tile costs 1.
+	var path: Array = [Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 1), Vector2i(3, 2), Vector2i(3, 3), Vector2i(2, 3)]
+	assert_false(_is_valid(path), "Five steps with four movement points")
+	var long_path: Array = []
+	for i in 10000:
+		long_path.append(Vector2i(1, 1) if i % 2 == 0 else Vector2i(2, 1))
+	assert_false(_is_valid(long_path), "A very long path that walks back and forth")
+
+
+func test_rejects_overlong_paths_whatever_the_unit_speed():
+	# The speed comes from the game file, so it can't be the only limit.
+	unit.type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED] = 1000000
 	var path: Array = []
-	for i in server_node.MAX_PATH_LENGTH + 1:
+	for i in MoveAction.MAX_PATH_LENGTH:
 		path.append(Vector2i(1, 1) if i % 2 == 0 else Vector2i(2, 1))
-	assert_eq(server_node._read_path(path, unit).size(), 0)
+	assert_true(_is_valid(path), "A path of exactly the longest length")
+	path.append(Vector2i(1, 1))
+	assert_false(_is_valid(path), "One tile more than the longest length")
 
 
 func test_uploaded_tile_movement_cost_is_capped():

@@ -59,9 +59,13 @@ func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 			if strategic_tile_types.has(id):
 				continue
 			var grid_tile : TileType = TileType.new()
+			# Entering a tile costs at least one movement point. Maps made with older editors can have 0,
+			# which made moving free so units could cross the whole map whatever their speed.
+			# A cost below 0 makes the terrain impassable.
 			# The cost comes from a game file. MoveAction loops once per point
-			# of cost, so an absurd value would stall the turn.
-			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, clampi(int(tile["movement"]), 0, MAX_MOVEMENT_COST))
+			# of cost, so an absurd value would stall the turn: it is capped.
+			var movement : int = int(tile["movement"])
+			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, TileType.IMPASSABLE if movement < 0 else clampi(movement, 1, MAX_MOVEMENT_COST))
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.HIDING, tile["hiding"])
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION, tile["protection"])
 			grid_tile.type_id = id

@@ -15,6 +15,9 @@ var _turn_number : int = 0
 ## How much of each global resource each player has (player ID -> resource name -> amount)
 var _player_resources : Dictionary[int, Dictionary] = {}
 
+## The player who has won by producing a unit that wins the game, -1 if no one has
+var _production_winner_id : int = -1
+
 
 ## Adds a unit to the game.
 ##
@@ -75,6 +78,7 @@ func deep_copy() -> GameState:
 	
 	var new_state = GameState.new(new_units, self._turn_number, self._unit_id_count)
 	new_state._player_resources = self._player_resources.duplicate(true)
+	new_state._production_winner_id = self._production_winner_id
 
 	return new_state
 
@@ -102,6 +106,12 @@ func get_unit_by_id(id : int) -> Unit:
 ## Returns how much of a resource the player has. Players start with none of every resource.
 func get_resource_amount(player_id : int, resource_name : String) -> int:
 	return _player_resources.get(player_id, {}).get(resource_name, 0)
+
+func get_production_winner_id() -> int:
+	return _production_winner_id
+
+func set_production_winner_id(player_id : int) -> void:
+	_production_winner_id = player_id
 
 func set_resource_amount(player_id : int, resource_name : String, amount : int) -> void:
 	if not _player_resources.has(player_id):

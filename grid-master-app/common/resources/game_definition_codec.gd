@@ -34,6 +34,11 @@ const MAX_UNITS := 1024
 ## The server looks every resource name up in this list for each unit action,
 ## each turn, so the list has to stay short.
 const MAX_RESOURCES := 64
+## Longest resource abbreviation. The game editor asks for 1 to 4 letters.
+const MAX_ABBREVIATION_LENGTH := 16
+## Largest amount of a resource a player can start with: the game editor's
+## own limit. Keeps balances far from the 64-bit integer limit.
+const MAX_STARTING_RESOURCE := 2147483647
 const MAX_LIST_LENGTH := 4096
 ## How deep arrays and dictionaries may nest inside a free-form value.
 const MAX_VALUE_DEPTH := 8
@@ -137,6 +142,8 @@ func _enc_game(game: GameDefinitionResource) -> Dictionary:
 		"game_rules": _enc_dictionary(game.game_rules, 0, "game_rules"),
 		"resources": Array(game.resources),
 		"resource_icons": _enc_dictionary(game.resource_icons, 0, "resource_icons"),
+		"resource_abbreviations": _enc_typed_dictionary(game.resource_abbreviations, TYPE_STRING, "resource_abbreviations"),
+		"resource_visibility": _enc_typed_dictionary(game.resource_visibility, TYPE_BOOL, "resource_visibility"),
 	}
 
 
@@ -246,14 +253,21 @@ func _enc_player_ui(player: PlayerUiRes) -> Variant:
 		"team_information": _enc_bool_dictionary(player._team_information, "player '%s'" % player._player_name),
 		"player_name": player._player_name,
 		"key_unit_type_name": player._key_unit_type_name,
+		"starting_resources": _enc_typed_dictionary(player._starting_resources, TYPE_INT, "player '%s'" % player._player_name),
 	}
 
 
 func _enc_bool_dictionary(source: Dictionary, where: String) -> Dictionary:
+	return _enc_typed_dictionary(source, TYPE_BOOL, where)
+
+
+## A dictionary with text keys whose values all have one simple type
+## (TYPE_BOOL, TYPE_INT or TYPE_STRING).
+func _enc_typed_dictionary(source: Dictionary, value_type: Variant.Type, where: String) -> Dictionary:
 	var result := {}
 	for key in source:
-		if not (key is String) or not (source[key] is bool):
-			_fail("%s: expected text -> true/false pairs." % where)
+		if not (key is String) or typeof(source[key]) != value_type:
+			_fail("%s: expected text -> %s pairs." % [where, type_string(value_type)])
 			return {}
 		result[key] = source[key]
 	return result
@@ -454,7 +468,8 @@ static func _is_base64(text: String) -> bool:
 
 func _dec_game(value: Variant) -> GameDefinitionResource:
 	var data := _object(value, "game",
-		["game_name", "units", "map", "unit_layer", "team_uis", "player_uis", "game_rules", "resources", "resource_icons"], [])
+		["game_name", "units", "map", "unit_layer", "team_uis", "player_uis", "game_rules", "resources", "resource_icons",
+		"resource_abbreviations", "resource_visibility"], [])
 	if _error != "":
 		return null
 	var game := GameDefinitionResource.new()
@@ -497,6 +512,22 @@ func _dec_game(value: Variant) -> GameDefinitionResource:
 		else:
 			_fail("resource_icons.%s: expected a texture." % resource_name)
 	game.resource_icons = resource_icons
+
+	var abbreviations: Dictionary[String, String] = {}
+	var abbreviation_data := _object_any(data.get("resource_abbreviations", {}), "resource_abbreviations")
+	if abbreviation_data.size() > MAX_RESOURCES:
+		_fail("resource_abbreviations: too many entries.")
+	for resource_name in abbreviation_data:
+		_string(resource_name, "resource_abbreviations key")
+		abbreviations[resource_name] = _string(abbreviation_data[resource_name], "resource_abbreviations.%s" % resource_name, MAX_ABBREVIATION_LENGTH)
+		if _error != "":
+			return null
+	game.resource_abbreviations = abbreviations
+
+	var visibility_data := _object_any(data.get("resource_visibility", {}), "resource_visibility")
+	if visibility_data.size() > MAX_RESOURCES:
+		_fail("resource_visibility: too many entries.")
+	game.resource_visibility = _dec_bool_dictionary(visibility_data, "resource_visibility")
 	return game if _error == "" else null
 
 
@@ -667,13 +698,24 @@ func _dec_team_ui(value: Variant, where: String) -> TeamUiRes:
 
 
 func _dec_player_ui(value: Variant, where: String) -> PlayerUiRes:
-	var data := _object(value, where, ["team_information", "player_name", "key_unit_type_name"], [])
+	var data := _object(value, where, ["team_information", "player_name", "key_unit_type_name", "starting_resources"], [])
 	if _error != "":
 		return null
 	var player := PlayerUiRes.new()
 	player._team_information = _dec_bool_dictionary(data.get("team_information", {}), where + ".team_information")
 	player._player_name = _string(data.get("player_name", ""), where + ".player_name")
 	player._key_unit_type_name = _string(data.get("key_unit_type_name", ""), where + ".key_unit_type_name")
+
+	var starting_resources: Dictionary[String, int] = {}
+	var starting_data := _object_any(data.get("starting_resources", {}), where + ".starting_resources")
+	if starting_data.size() > MAX_RESOURCES:
+		_fail("%s.starting_resources: too many entries." % where)
+	for resource_name in starting_data:
+		_string(resource_name, where + ".starting_resources key")
+		starting_resources[resource_name] = _int(starting_data[resource_name], "%s.starting_resources.%s" % [where, resource_name], 0, MAX_STARTING_RESOURCE)
+		if _error != "":
+			return null
+	player._starting_resources = starting_resources
 	return player
 
 

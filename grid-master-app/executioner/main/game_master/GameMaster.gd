@@ -9,11 +9,11 @@ signal units_changed
 # where each subclass has a reference to the gamestate and handles the given input differently.
 # This might end up being a lot cleaner as the amount of possible UI states expands, and might
 # be needed to prevent the game master file being enormous.
-enum UIState {LOAD_GAME, SERVER_BROWSER, TEAM_SELECT, IN_GAME_DEFAULT, UNIT_MOVE}
+enum UIState {LOAD_GAME, SERVER_BROWSER, PLAYER_SELECT, IN_GAME_DEFAULT, UNIT_MOVE}
 
 const LOAD_GAME_GUI : PackedScene = preload("res://executioner/main/game_master/gui_scenes/load_game_gui.tscn")
 const SERVER_BROWSER_GUI : PackedScene = preload("res://executioner/main/game_master/gui_scenes/server_browser_gui.tscn")
-const TEAM_SELECT_GUI : PackedScene = preload("res://executioner/main/game_master/gui_scenes/team_select_gui.tscn")
+const PLAYER_SELECT_GUI : PackedScene = preload("res://executioner/main/game_master/gui_scenes/player_select_gui.tscn")
 const IN_GAME_DEFAULT_GUI : PackedScene = preload("res://executioner/main/game_master/gui_scenes/in_game_default_gui.tscn")
 
 static var GROUP_NAME : String = "GameMaster"
@@ -30,6 +30,7 @@ var ui_state : UIState = UIState.LOAD_GAME
 var gui_scene : GUIScene
 
 var data_manager: GameDataManager
+var _resource_deltas: Dictionary[String, int] = {}
 
 var _pathfinder : DijkstraPathfinder ## The pathfinder for the game state
 
@@ -42,6 +43,7 @@ var movement_left : int # How many points of movement the unit still has left
 
 var _unit_information_popup: UnitInformationPopup = null
 var _game_over_popup: GameOverPopup = null
+var _turn_submitted := false
 var _game_over := false
 var _client_player_eliminated := false
 var _eliminated_players: Array[int] = []
@@ -58,13 +60,15 @@ const GAME_OVER_POPUP_SCENE := preload("res://executioner/main/game_master/gui_s
 func _ready() -> void:
 	units_changed.connect(grid_graphics._unitsChanged)
 	units_changed.connect(_update_resources_gui)
+	MessageDispatcher.player_message_broadcast.connect(_on_player_message)
 	_click_tracker.clicked.connect(_clicked)
 	_custom_graphics = grid_graphics.get_custom_graphics()
 	ftm.resource_uploaded.connect(local_init_game)
 	## Network functionality
 	# TODO: If this causes issues, separate network vs. local signals
 	Networking.connected_to_server_signal.connect(_on_connected_to_server)
-	Networking.teams_received.connect(_on_teams_received)
+	Networking.players_received.connect(_on_players_received)
+	Networking.join_rejected.connect(_on_join_rejected)
 	Networking.game_file_received.connect(_on_game_file_received)
 	Networking.turn_ended.connect(_on_turn_ended)
 	Networking.game_state_received.connect(_on_game_state_received)
@@ -90,9 +94,12 @@ func initGameDataFromGameDefinition(game_definition_resource : GameDefinitionRes
 		developer_console.set_session("")
 		Networking.developer_console_rpc.cancel_pending_command("session_changed", "A new game was loaded.")
 	_reset_game_over_state()
+	_resource_deltas.clear()
 	
 	#Initialize state
 	data_manager = GameDataManager.initFromGameDefinition(game_definition_resource)
+	if data_manager == null:
+		return
 	
 	#Initialize pathfinder
 	_pathfinder = DijkstraPathfinder.new(data_manager)
@@ -112,7 +119,9 @@ func local_init_game(game_definition_resource: GameDefinitionResource) -> void:
 	developer_console.set_session("singleplayer")
 	
 	MessageDispatcher.broadcast_message("Game \"%s\" loaded." % data_manager.get_game_name())
-	_log_round_started(data_manager.get_turn_number())
+	_process_post_turn_elimination()
+	if not _game_over:
+		_log_round_started(data_manager.get_turn_number())
 
 
 func is_game_over() -> bool:
@@ -172,8 +181,7 @@ func _apply_despawned_unit(unit_id: int) -> void:
 func _refresh_after_despawn(unit_id: int) -> void:
 	_custom_graphics.clear_id(unit_id)
 	if is_instance_valid(_unit_information_popup) and _unit_information_popup.unit_id == unit_id:
-		_unit_information_popup.remove_from_tree()
-		_unit_information_popup = null
+		_close_unit_information_popup()
 	if moved_unit != null and moved_unit.getId() == unit_id:
 		if ui_state == UIState.UNIT_MOVE:
 			_exit_unit_move()
@@ -182,101 +190,11 @@ func _refresh_after_despawn(unit_id: int) -> void:
 	units_changed.emit()
 
 
-## Ends the turn and processes all the actions that have been queued up.
-## Unit actions are processed before other actions.
-## NOTE This method increments the game state by directly mutating game state. Contrast with [method GameMaster.process_end_turn_local_factory]
-func process_end_turn_local() -> void:
-	
-	var unit_array = data_manager.get_units().values()
-	var sort_func : Callable = GameArgs.args.get(GameArgs.ArgType.UNIT_INITIATIVE_FUNC)
-	sort_func.call(unit_array)
-	
-	# Looping through the move actions until every unit has stopped
-	# (reached their destination, or gotten stopped by a fight or something else)
-	var done = false
-	while(done == false):
-		done = true
-		
-		# Advance one step in each MoveAction
-		for unit : Unit in unit_array:
-			if (unit.current_action is MoveAction and unit.has_stopped() == false):
-				done = false
-				(unit.current_action as MoveAction).step()
-		
-		data_manager.remove_dead_units(unit_array)
-
-	# Units consume and produce global resources
-	data_manager.process_resources()
-
-	# Go through other actions. Only production actions at this time
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			(unit.current_action as ProductionAction).handle_turn()
-	
-	# Clear actions
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			if unit.current_action.finished:
-				unit.current_action = null
-		else:
-			unit.current_action = null
-		
-	
-	data_manager.increment_turn_number()
-
-## Ends the turn and processes all the actions that have been queued up.
-## Unit actions are processed before other actions.
-## NOTE This method does not increment the game state on its own, but returns a new gamestate that can be mounted. Contrast with [method GameMaster.process_end_turn_local]
-## INFO Essentially a proof of concept that game_state is now a completely portable object that can be mounted at will
+## Simulate on a copy, leaving the original unit objects unchanged.
 func process_end_turn_local_builder() -> GameState:
-	var new_game_state = data_manager.get_game_state().deep_copy()
-	
-	# Have to mount new game state here because actions rely on it right now
+	var new_game_state := data_manager.get_game_state().deep_copy()
 	data_manager.replace_game_state(new_game_state)
-
-	# Moves are paid for before anything moves, the same as on the server.
-	# See GameDataManager.charge_move_costs for the rules.
-	for refused_unit in data_manager.charge_move_costs():
-		if refused_unit.get_player_id() == data_manager.get_client_player_id():
-			MessageDispatcher.broadcast_message(GameDataManager.move_refused_message(refused_unit))
-
-	var unit_array = new_game_state._units.values()
-	var sort_func : Callable = GameArgs.args.get(GameArgs.ArgType.UNIT_INITIATIVE_FUNC)
-	sort_func.call(unit_array)
-	
-	# Looping through the move actions until every unit has stopped
-	# (reached their destination, or gotten stopped by a fight or something else)
-	var done = false
-	while(done == false):
-		done = true
-		
-		# Advance one step in each MoveAction
-		for unit : Unit in unit_array:
-			if (unit.current_action is MoveAction and unit.has_stopped() == false):
-				done = false
-				(unit.current_action as MoveAction).step()
-		
-		data_manager.remove_dead_units(unit_array)
-
-	# Units consume and produce global resources
-	data_manager.process_resources()
-
-	# Go through other actions. Only production actions at this time
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			(unit.current_action as ProductionAction).handle_turn()
-	
-	# Clear actions
-	for unit : Unit in unit_array:
-		if unit.current_action is ProductionAction:
-			if unit.current_action.finished:
-				unit.current_action = null
-		else:
-			unit.current_action = null
-
-
-	new_game_state.increment_turn_number()
-	
+	data_manager.process_turn()
 	return new_game_state
 
 ## Initializes the user interface and graphics elements at the start of the game
@@ -290,21 +208,23 @@ func load_game_from_file() -> void:
 
 
 func end_turn_local() -> void:
-	if _game_over:
+	if not can_issue_orders():
 		return
+	var previous_resources := data_manager.get_player_resources(data_manager.get_client_player_id())
 	_custom_graphics.clear()
 	var started_usec: int = Time.get_ticks_usec()
-	var new_state = process_end_turn_local_builder()
-	data_manager.replace_game_state(new_state)
+	process_end_turn_local_builder()
 	turn_processing_ms = (Time.get_ticks_usec() - started_usec) / 1000.0
+	_update_resource_deltas(previous_resources)
 	units_changed.emit()
 	_process_post_turn_elimination()
 	if not _game_over:
 		_log_round_started(data_manager.get_turn_number())
 
 func end_turn() -> void:
-	if _game_over:
+	if not can_issue_orders():
 		return
+	_clear_unit_selection()
 	if Global.game_type == Global.GameType.SINGLEPLAYER:
 		end_turn_local()
 	elif Global.game_type == Global.GameType.MULTIPLAYER:
@@ -325,8 +245,8 @@ func _set_load_game_status(text: String):
 func _on_connected_to_server():
 	_set_load_game_status("Successfully connected to the server!")
 	_set_load_game_status("Loading game..")
-	switch_gui_scene(TEAM_SELECT_GUI, null)
-	ui_state = UIState.TEAM_SELECT
+	switch_gui_scene(PLAYER_SELECT_GUI, null)
+	ui_state = UIState.PLAYER_SELECT
 
 func _on_connection_failed():
 	_set_load_game_status("Connection to the server failed.")
@@ -339,43 +259,52 @@ func _on_server_disconnected() -> void:
 	_set_load_game_status("Disconnected from the server.")
 
 
-func _on_game_file_received(file_data: PackedByteArray, team_id: int):
-	if ui_state != UIState.TEAM_SELECT:
+func _fail_multiplayer_load(reason: String) -> void:
+	GML.log(reason, GML.LogLevel.ERROR)
+	Networking.client_peer.close()
+	multiplayer.multiplayer_peer = null
+	switch_gui_scene(LOAD_GAME_GUI, null)
+	ui_state = UIState.LOAD_GAME
+	_set_load_game_status(reason)
+
+func _on_game_file_received(file_data: PackedByteArray, player_id: int) -> void:
+	if ui_state != UIState.PLAYER_SELECT:
 		GML.log("Ignoring unexpected game file received while in ui_state %s." % str(ui_state), GML.LogLevel.WARN)
 		return
-	GML.log("Received game file from server: %d bytes, team_id: %d" % [file_data.size(), team_id], GML.LogLevel.DEBUG)
 	# The file comes from the server, which got it from whoever uploaded it.
 	# GameDefinitionCodec builds the game from plain JSON data; never hand
 	# received bytes to ResourceLoader, which runs scripts embedded in them.
 	var decoded := GameDefinitionCodec.decode(file_data)
 	if not decoded["ok"]:
-		GML.log("Rejected game file from server: %s" % decoded["reason"], GML.LogLevel.ERROR)
-		if gui_scene is TeamSelectGUI:
-			gui_scene.set_status("Failed to load game file!")
+		_fail_multiplayer_load("The server sent a game file that can't be read: %s" % decoded["reason"])
 		return
 	var game_definition_resource: GameDefinitionResource = decoded["game"]
 	initGameDataFromGameDefinition(game_definition_resource)
-	for player in data_manager.get_players().values():
-		if player.team != null and player.team.team_id == team_id:
-			data_manager.get_client_attributes().client_player_id = player.player_id
-			GML.log("Set client_player_id to %d (team %d)" % [player.player_id, team_id], GML.LogLevel.DEBUG)
-			break
+	if data_manager == null or not data_manager.get_players().has(player_id):
+		_fail_multiplayer_load("Assigned player does not exist in the game definition.")
+		return
+	data_manager.get_client_attributes().client_player_id = player_id
+	# Stay on selection screen until the initial state arrives.
+
+func _on_players_received(players: Array) -> void:
+	if gui_scene is PlayerSelectGUI:
+		gui_scene.populate_players(players)
+
+func _on_join_rejected(reason: String) -> void:
+	if gui_scene is PlayerSelectGUI:
+		gui_scene.show_rejection(reason)
+		Networking.request_players.rpc_id(Networking.SERVER_PEER_ID)
+
+func _on_game_state_received(state_update: Dictionary) -> void:
+	if data_manager == null or not state_update.has("units") or not state_update.has("turn_number") or not state_update.has("player_resources") or not state_update.has("turn_submitted"):
+		_fail_multiplayer_load("Invalid initial game state from server.")
+		return
+	_resource_deltas.clear()
+	_turn_submitted = bool(state_update["turn_submitted"])
+	_apply_state_update(state_update)
 	switch_gui_scene(IN_GAME_DEFAULT_GUI, data_manager.get_game_name())
 	ui_state = UIState.IN_GAME_DEFAULT
 	initGraphics()
-	MessageDispatcher.broadcast_message("Game \"%s\" loaded." % data_manager.get_game_name())
-	# The server will follow immediately with a game_state_received to sync the current turn.
-
-func _on_teams_received(teams: Array):
-	print("Received teams from server: ", teams)
-	if gui_scene is TeamSelectGUI:
-		gui_scene.populate_teams(teams)
-
-func _on_game_state_received(state_update: Dictionary) -> void:
-	if data_manager == null:
-		return
-	_apply_state_update(state_update)
-	switch_gui_scene(IN_GAME_DEFAULT_GUI, data_manager.get_game_name())
 	if Global.game_type == Global.GameType.MULTIPLAYER:
 		_accepts_console_updates = state_update.get("dev_console_revision") == DeveloperConsoleRPC.REVISION
 		var can_open_console: bool = _accepts_console_updates and Networking.is_loopback_game_connection()
@@ -384,12 +313,18 @@ func _on_game_state_received(state_update: Dictionary) -> void:
 	_apply_eliminated_players_from_state(state_update)
 	if state_update.get("game_over", false):
 		_finish_game_from_state(state_update)
+	elif _eliminated_players.has(data_manager.get_client_player_id()):
+		_detect_local_player_elimination(state_update)
+	elif state_update.get("turn_submitted", false):
+		gui_scene.set_waiting()
 	else:
 		_log_round_started(int(state_update["turn_number"]))
-	
+
 func end_network_game_turn() -> void:
-	if _game_over:
+	if not can_issue_orders():
 		return
+	_turn_submitted = true
+	_clear_unit_selection()
 	_custom_graphics.clear()
 
 	# Compile locally assigned actions into the queue for server to process
@@ -417,7 +352,7 @@ func end_network_game_turn() -> void:
 
 	GML.log("[Client] Packing end_turn actions. Checked %d units. Found %d valid actions for player %d." % [data_manager.get_units().size(), outgoing_actions.size(), data_manager.get_client_player_id()], GML.LogLevel.DEBUG)
 
-	Networking.end_peer_turn.rpc_id(Networking.SERVER_PEER_ID, outgoing_actions)
+	Networking.end_peer_turn.rpc_id(Networking.SERVER_PEER_ID, data_manager.get_turn_number(), outgoing_actions)
 
 	if gui_scene is InGameDefaultGUI:
 		gui_scene.set_waiting()
@@ -427,6 +362,7 @@ func end_network_game_turn() -> void:
 func _on_turn_ended(state_update: Dictionary) -> void:
 	if data_manager == null:
 		return
+	_turn_submitted = false
 	_update_server_turn_sample(state_update)
 	_apply_state_update(state_update, true)
 	_broadcast_server_messages(state_update)
@@ -439,11 +375,9 @@ func _on_turn_ended(state_update: Dictionary) -> void:
 	_detect_local_player_elimination(state_update)
 	_log_round_started(int(state_update["turn_number"]))
 
-	if _should_auto_pass_turn(state_update):
-		_mark_client_player_eliminated()
+	if _eliminated_players.has(data_manager.get_client_player_id()):
 		if gui_scene is InGameDefaultGUI:
 			gui_scene.set_eliminated()
-		_auto_pass_turn()
 	elif gui_scene is InGameDefaultGUI:
 		gui_scene.set_turn_active()
 
@@ -464,46 +398,16 @@ func _apply_eliminated_players_from_state(state_update: Dictionary) -> void:
 		if not _eliminated_players.has(player_id):
 			_eliminated_players.append(player_id)
 
-func _should_auto_pass_turn(state_update: Dictionary) -> bool:
-	if _game_over:
-		return true
-	if _client_player_eliminated:
-		return true
-	if data_manager == null:
-		return false
-	var my_player_id := data_manager.get_client_player_id()
-	var my_player = data_manager.get_players().get(my_player_id)
-	if my_player == null:
-		return false
-	if state_update.has("eliminated_players") and state_update["eliminated_players"].has(my_player_id):
-		return true
-	return not GameElimination.player_has_key_units(my_player, data_manager.get_units())
-
-func _mark_client_player_eliminated() -> void:
-	if _client_player_eliminated:
-		return
-	_client_player_eliminated = true
-
-func _auto_pass_turn() -> void:
-	if _game_over:
-		return
-	print("[Client] Auto-passing turn (player eliminated or has no key units).")
-	Networking.end_peer_turn.rpc_id(Networking.SERVER_PEER_ID, [])
-	if gui_scene is InGameDefaultGUI:
-		gui_scene.set_waiting()
-
 func _process_post_turn_elimination() -> void:
 	if _game_over or data_manager == null:
 		return
 	var players := data_manager.get_players()
-	var units := data_manager.get_units()
-	for player_id in GameElimination.get_newly_eliminated(players, units, _eliminated_players):
-		_eliminated_players.append(player_id)
+	for player_id in data_manager.process_eliminations(_eliminated_players):
 		var player: Player = players[player_id]
 		MessageDispatcher.broadcast_message("%s has been eliminated." % player.player_name)
-		if player_id == data_manager.get_client_player_id():
-			_on_local_player_eliminated()
 	_check_for_victory()
+	if not _game_over:
+		_detect_local_player_elimination({})
 
 func _on_local_player_eliminated() -> void:
 	if _client_player_eliminated:
@@ -518,7 +422,7 @@ func _check_for_victory() -> void:
 		return
 	var players := data_manager.get_players()
 	var units := data_manager.get_units()
-	var winner_id := GameElimination.get_winner_player_id(players, units, _eliminated_players)
+	var winner_id := GameElimination.resolve_winner(players, units, _eliminated_players, data_manager.get_production_winner_id())
 	if winner_id < 0:
 		if GameElimination.get_players_with_key_units(players, units, _eliminated_players).is_empty():
 			_end_game("Draw!")
@@ -540,6 +444,7 @@ func _finish_game_from_state(state_update: Dictionary) -> void:
 	var my_player_id := data_manager.get_client_player_id()
 	var winner_id: int = state_update.get("winner_player_id", -1)
 	if winner_id == my_player_id:
+		_client_player_eliminated = _eliminated_players.has(my_player_id)
 		_end_game("You won!")
 	elif _eliminated_players.has(my_player_id) or state_update.get("eliminated_players", []).has(my_player_id):
 		if not _client_player_eliminated:
@@ -564,16 +469,21 @@ func _display_result_popup(message: String) -> void:
 
 func _reset_game_over_state() -> void:
 	_game_over = false
+	_turn_submitted = false
 	_client_player_eliminated = false
 	_eliminated_players.clear()
 	if _game_over_popup != null:
 		_game_over_popup.remove_from_tree()
 		_game_over_popup = null
 
-func _apply_state_update(state_update: Dictionary, turn_ended: bool = false) -> void:
+func _apply_state_update(state_update: Dictionary, completed_round: bool = false) -> void:
+	_clear_unit_selection()
+	if _custom_graphics != null:
+		_custom_graphics.clear()
 	# Create units from the dictionary
 	if data_manager != null:
-		data_manager.sync_turn_number(state_update["turn_number"])
+		var previous_resources := data_manager.get_player_resources(data_manager.get_client_player_id())
+		data_manager.sync_turn_number(int(state_update.get("turn_number", data_manager.get_turn_number() + 1)))
 
 		var alive_unit_ids = []
 		for u_state in state_update["units"]:
@@ -590,23 +500,17 @@ func _apply_state_update(state_update: Dictionary, turn_ended: bool = false) -> 
 		for u_state in state_update["units"]:
 			var unit_id = u_state["id"]
 			var unit = data_manager.get_unit_by_id(unit_id)
-			if unit != null:
-				if unit.grid_position != u_state["position"]:
-					data_manager.move_unit(unit.getId(), u_state["position"])
-				if u_state.has("hp"):
-					unit._hp = u_state["hp"]
-				# Don't clear the action if it's an unfinished production action because this is used for UI checks.
-				# TODO: This isn't the most robust solution. Rethink how actions that carry over turns are handled in the future.
-				if not turn_ended:
-					continue
-				if unit.current_action is ProductionAction:
-					unit.current_action.remaining_turns -= 1
-					if unit.current_action.remaining_turns == 0:
-						unit.current_action = null
-				else:
-					unit.current_action = null
-			else:
+			if unit == null:
 				data_manager.add_unit_from_snapshot(u_state)
+				unit = data_manager.get_unit_by_id(unit_id)
+			var owner = data_manager.get_player_by_id(u_state["player_id"])
+			if unit.player != owner:
+				unit.capture(owner)
+			if unit.grid_position != u_state["position"]:
+				data_manager.move_unit(unit.getId(), u_state["position"])
+			if u_state.has("hp"):
+				unit._hp = u_state["hp"]
+			_apply_production_state(unit, u_state)
 
 		# Global resources of each player
 		if state_update.has("player_resources"):
@@ -614,10 +518,31 @@ func _apply_state_update(state_update: Dictionary, turn_ended: bool = false) -> 
 				var amounts: Dictionary = state_update["player_resources"][player_id]
 				for resource_name in amounts.keys():
 					data_manager.set_resource_amount(player_id, resource_name, amounts[resource_name])
+		if completed_round:
+			_update_resource_deltas(previous_resources)
 		units_changed.emit()
 		# NOTE: most likely redundant call. Left since there is small possibility
 		#		that some functions might change it in between calls to this function?
 		ui_state = UIState.IN_GAME_DEFAULT
+
+## Sets the unit's production from the server's state, which also clears the turn's other actions.
+## Production carries over turns, so it is taken from the server every turn instead of being counted
+## down on the client. Only the owner's production is restored, including on reconnect.
+func _apply_production_state(unit: Unit, u_state: Dictionary) -> void:
+	unit.current_action = null
+	var player_id: int = data_manager.get_client_player_id()
+	if player_id < 0 or unit.get_player_id() != player_id:
+		return
+	if not u_state.get("producing", false):
+		return
+	var produced: UnitType = null
+	if u_state.has("production_type_id"):
+		produced = data_manager.get_unit_type_by_id(u_state["production_type_id"])
+	if produced == null:
+		return
+	var action := ProductionAction.new(unit.get_player_id(), unit, data_manager, produced)
+	action.remaining_turns = u_state.get("production_remaining_turns", produced.production_cost)
+	unit.current_action = action
 
 # ---
 # INFO STATE MACHINE FUNCTIONS
@@ -627,8 +552,12 @@ func _apply_state_update(state_update: Dictionary, turn_ended: bool = false) -> 
 ##
 ## Called by the graphics element or its children via a group.
 ## Calls the appropriate input handler based on the UI state.
+func can_issue_orders() -> bool:
+	return not _turn_submitted and not _game_over and not _client_player_eliminated
+
+
 func receive_ui_event(event : StateMachineEvent):
-	if _game_over or _client_player_eliminated or developer_console.visible:
+	if developer_console.visible:
 		return
 	
 	if (event is MouseMovedToTileEvent):
@@ -641,8 +570,8 @@ func receive_ui_event(event : StateMachineEvent):
 		UIState.SERVER_BROWSER:
 			_handle_event_server_browser(event)
 		
-		UIState.TEAM_SELECT:
-			_handle_event_team_select(event)
+		UIState.PLAYER_SELECT:
+			_handle_event_player_select(event)
 		
 		UIState.IN_GAME_DEFAULT:
 			_handle_event_default_in_game(event)
@@ -752,32 +681,51 @@ func _on_game_upload_result(success: bool) -> void:
 		ui_state = UIState.SERVER_BROWSER
 
 
-## Handles input when in the team selection screen
-func _handle_event_team_select(event : StateMachineEvent):
+## Handles input when in the player selection screen
+func _handle_event_player_select(event : StateMachineEvent):
 	if event is ButtonPressedEvent:
 		var button_press := event as ButtonPressedEvent
-		if button_press.button_type == ButtonPressedEvent.ButtonType.SELECT_TEAM:
-			var team_index = button_press.additional_args as int
-			Networking.select_team(team_index)
+		if button_press.button_type == ButtonPressedEvent.ButtonType.SELECT_PLAYER:
+			var player_id = button_press.additional_args as int
+			Networking.select_player(player_id)
+		elif button_press.button_type == ButtonPressedEvent.ButtonType.REFRESH_PLAYERS:
+			Networking.request_players.rpc_id(Networking.SERVER_PEER_ID)
+		elif button_press.button_type == ButtonPressedEvent.ButtonType.BACK:
+			multiplayer.multiplayer_peer = null
+			Networking.client_peer.close()
+			Networking.client_peer = WebSocketMultiplayerPeer.new()
+			if multiplayer.connected_to_server.is_connected(Networking._on_connected_to_server):
+				multiplayer.connected_to_server.disconnect(Networking._on_connected_to_server)
+			switch_gui_scene(SERVER_BROWSER_GUI, null)
+			ui_state = UIState.SERVER_BROWSER
 
 
 ## Default handler for in-game
 func _handle_event_default_in_game(event : StateMachineEvent):
 	if event is GridTileClickedEvent:
 		if event.mouse_button == MOUSE_BUTTON_LEFT: # User left clicked on the grid
-			if event.grid_pos == Vector2i(-1, -1): return # The user clicked outside the map
-			
-			var unit = data_manager.get_unit_by_position_nullable(event.grid_pos)
-			
-			if (unit == null or moved_unit == unit):
-				if _unit_information_popup != null: 
-					_unit_information_popup.remove_from_tree()
+			# Clicking outside the map deselects the unit
+			if event.grid_pos == Vector2i(-1, -1):
+				_close_unit_information_popup()
 				moved_unit = null
-				return 
-			
-			
-			# The unit doesn't belong to the current player
-			if unit.get_player_id() != data_manager.get_client_attributes().client_player_id: return
+				return
+
+			var unit = data_manager.get_unit_by_position_nullable(event.grid_pos)
+			# Units hidden by the fog of war can't be clicked
+			if unit != null and not data_manager.get_visible_units().has(unit):
+				unit = null
+
+			if (unit == null or moved_unit == unit):
+				_close_unit_information_popup()
+				moved_unit = null
+				return
+
+
+			# Other players' units only show their information, they can't be given orders
+			if unit.get_player_id() != data_manager.get_client_attributes().client_player_id or not can_issue_orders():
+				moved_unit = null
+				_show_unit_information(unit)
+				return
 			
 			# The user clicked on a tile in the map limits and there is a unit on the tile
 			
@@ -789,13 +737,7 @@ func _handle_event_default_in_game(event : StateMachineEvent):
 				moved_unit.current_action = null # clear the current action
 				_custom_graphics.clear_id(moved_unit.getId())
 			
-			#TEMPORARY#
-			if _unit_information_popup != null: 
-				_unit_information_popup.remove_from_tree()
-			_unit_information_popup = preload("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/unit_information_popup.tscn").instantiate()
-			_unit_information_popup.add_to_tree()
-			_unit_information_popup.set_unit_info(unit, data_manager)
-			#TEMPORARY#
+			_show_unit_information(unit)
 			
 			if moved_unit.current_action != null and not moved_unit.current_action.is_interruptible():
 				return
@@ -806,14 +748,17 @@ func _handle_event_default_in_game(event : StateMachineEvent):
 				return
 
 			current_possible_tiles = _pathfinder.tiles_from_position(unit.getPosition(), unit.get_move_speed(), unit)
+			# A unit that can't move anywhere (e.g. a production unit with no speed) only shows its information
+			if current_possible_tiles.is_empty():
+				moved_unit = null
+				return
 			movement_left = moved_unit.get_move_speed()
-			
+
 			_custom_graphics.draw_movement_tiles(current_possible_tiles, unit.getId())
 			ui_state = UIState.UNIT_MOVE
-		
+
 		elif event.mouse_button == MOUSE_BUTTON_RIGHT:
-			if _unit_information_popup != null:
-				_unit_information_popup.remove_from_tree()
+			_close_unit_information_popup()
 	
 	elif event is ButtonPressedEvent:
 		if event.button_type == ButtonPressedEvent.ButtonType.END_TURN:
@@ -822,6 +767,8 @@ func _handle_event_default_in_game(event : StateMachineEvent):
 
 ## Handler for when the user has clicked on a unit and is moving it
 func _handle_event_unit_move(event : StateMachineEvent) -> void:
+	if not can_issue_orders() or moved_unit == null:
+		return
 	_custom_graphics.clear_id(moved_unit.getId())
 	
 	# User clicked on a tile
@@ -833,7 +780,11 @@ func _handle_event_unit_move(event : StateMachineEvent) -> void:
 		# Left click cancels moving a unit if the user clicks outside
 		# the possible tiles
 		elif event.mouse_button == MOUSE_BUTTON_LEFT:
-			
+			# Clicking outside the map or on the unit itself deselects it
+			if event.grid_pos == Vector2i(-1, -1) or event.grid_pos == moved_unit.getPosition():
+				_exit_unit_move()
+				return
+
 			# If the user clicks on the latest waypoint, accept the movement command
 			if (!movement_waypoints.is_empty() and movement_waypoints.back() == event.grid_pos):
 				moved_unit.current_action = MoveAction.new(current_path, data_manager.get_client_attributes().client_player_id, moved_unit, data_manager)
@@ -903,10 +854,7 @@ func _handle_event_unit_move(event : StateMachineEvent) -> void:
 
 
 func _exit_unit_move() -> void:
-	#TODO: 
-	if is_instance_valid(_unit_information_popup):
-		_unit_information_popup.remove_from_tree()
-		_unit_information_popup = null
+	_close_unit_information_popup()
 	_custom_graphics.clear_id(moved_unit.getId())
 	
 	# If the movement action was confirmed, draw the small path for the unit
@@ -935,10 +883,60 @@ func switch_gui_scene(new_scene : PackedScene, args : Variant):
 	_update_resources_gui()
 
 
+## Opens the information popup of the unit, replacing the one that is open
+func _show_unit_information(unit: Unit) -> void:
+	_close_unit_information_popup()
+	_unit_information_popup = preload("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/unit_information_popup.tscn").instantiate()
+	_unit_information_popup.add_to_tree()
+	_unit_information_popup.set_unit_info(unit, data_manager, can_issue_orders)
+	_unit_information_popup.production_selected.connect(_on_production_selected)
+
+
+## Closes the information popup of the selected unit if it is open
+func _close_unit_information_popup() -> void:
+	if _unit_information_popup != null and is_instance_valid(_unit_information_popup) and not _unit_information_popup.is_queued_for_deletion():
+		_unit_information_popup.remove_from_tree()
+	_unit_information_popup = null
+
+
+## Closes the unit information popup and deselects the unit. Called when the turn ends, because
+## single-player replaces the game state and the popup would keep giving orders to the old units.
+func _clear_unit_selection() -> void:
+	if ui_state == UIState.UNIT_MOVE and moved_unit != null:
+		_exit_unit_move()
+	else:
+		_close_unit_information_popup()
+		moved_unit = null
+
+
+## Choosing what to produce ends the unit's selection, so the next click doesn't give it a move instead.
+## The units are redrawn so the unit shows that it is producing.
+func _on_production_selected() -> void:
+	if ui_state == UIState.UNIT_MOVE and moved_unit != null:
+		_exit_unit_move()
+	else:
+		_close_unit_information_popup()
+		moved_unit = null
+	units_changed.emit()
+
+
+## Shows messages that only one player should see (see MessageDispatcher.send_player_message)
+## if the player is the client player
+func _on_player_message(player_id: int, message: String) -> void:
+	if data_manager != null and player_id == data_manager.get_client_player_id():
+		MessageDispatcher.broadcast_message(message)
+
+
 ## Shows the client player's global resources in the in-game toolbar
 func _update_resources_gui() -> void:
 	if gui_scene is InGameDefaultGUI and data_manager != null:
-		gui_scene.set_resources(data_manager.get_player_resources(data_manager.get_client_player_id()), data_manager.get_resource_icons())
+		gui_scene.set_resources(data_manager.get_player_resources(data_manager.get_client_player_id()), data_manager.get_resource_icons(), data_manager.get_resource_abbreviations(), _resource_deltas, data_manager.get_resource_visibility())
+
+func _update_resource_deltas(previous_resources: Dictionary[String, int]) -> void:
+	_resource_deltas.clear()
+	var current := data_manager.get_player_resources(data_manager.get_client_player_id())
+	for resource_name in current:
+		_resource_deltas[resource_name] = current[resource_name] - previous_resources[resource_name]
 
 
 func _clicked(button : MouseButton):

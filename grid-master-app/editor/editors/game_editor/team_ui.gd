@@ -6,6 +6,7 @@ class_name TeamUi
 @onready var _team_color_rect: TextureRect = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/TeamColor
 @onready var _team_name_ui: LineEdit = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Name/TeamName
 @onready var _content_vbox: VBoxContainer = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox
+@onready var _remove_team_button: Button = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/RemoveTeamButton
 
 
 
@@ -20,6 +21,8 @@ signal name_changed(new_name: String)
 signal color_changed(new_color: Color)
 
 signal units_changed(units: Array)
+## Emitted when the remove button is pressed, the game editor removes the team
+signal remove_requested
 
 
 ##State functions
@@ -28,6 +31,8 @@ func _ready() -> void:
 	TooltipHelper.apply(_color_button, "game", "team_color")
 	_color_button.pressed.connect(_open_color_picker)
 	_team_name_ui.text_changed.connect(_on_name_changed)
+	TooltipHelper.apply(_remove_team_button, "game", "remove_team")
+	_remove_team_button.pressed.connect(remove_requested.emit)
 
 func reload_units(units: Dictionary) -> void:
 	_units = units
@@ -73,6 +78,8 @@ func _sync_ui() -> void:
 		TooltipHelper.apply(new_unit_ui.get_node("TeamUnitType/HBoxContainer/Label"), "game", "team_unit_selection")
 		if _units[unit_name]:
 			new_unit_ui.set_box_on()
+	#the remove button stays below the units
+	_content_vbox.move_child(_remove_team_button, -1)
 
 
 ##Signal response

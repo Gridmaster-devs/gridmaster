@@ -7,6 +7,37 @@ extends UnitAction
 ## and the last item is always the final position of the unit.
 var path : Array[Vector2i]
 
+## Longest path a move order may have, in tiles. The unit's movement speed
+## limits the path too, but that value comes from the game file; without this
+## cap a game with a huge speed would let one order keep the turn loop busy.
+const MAX_PATH_LENGTH := 4096
+
+## Validates the submitted path against the authoritative unit and terrain.
+static func is_valid_path(raw_path: Variant, unit: Unit, grid: GameGrid) -> bool:
+	if not raw_path is Array or raw_path.size() < 2 or raw_path.size() > MAX_PATH_LENGTH:
+		return false
+	var remaining: int = unit.get_move_speed()
+	var previous: Vector2i
+	for index in raw_path.size():
+		var position: Variant = raw_path[index]
+		if not position is Vector2i or not grid.is_in_bounds(position):
+			return false
+		if index == 0:
+			if position != unit.grid_position:
+				return false
+		else:
+			var delta: Vector2i = position - previous
+			if absi(delta.x) + absi(delta.y) != 1:
+				return false
+			var tile_type: TileType = grid.get_tile_vec(position).getTileType()
+			var cost: int = tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT)
+			if tile_type.is_impassable() or cost <= 0 or cost > remaining:
+				return false
+			remaining -= cost
+		previous = position
+	return true
+
+
 # Whether we are currently searching for a next tile to travel to with the
 # next movement tile function. This variable exists to prevent infinite loops
 # in gridlocks.
@@ -95,7 +126,13 @@ func step() -> void:
 			return
 		
 		var next_tile = _game_data_provider.get_grid().get_tile_vec(path[next_tile_index])
-		
+
+		# Paths come from the clients, so impassable terrain is checked here too and not only in the pathfinder.
+		# Its negative movement cost would otherwise give the unit movement.
+		if next_tile.getTileType().is_impassable():
+			stop()
+			return
+
 		# Add next tile to movement requirements
 		movement_req += next_tile.getTileType().get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT)
 		

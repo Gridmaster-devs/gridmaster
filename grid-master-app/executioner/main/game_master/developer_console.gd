@@ -13,7 +13,7 @@ const COMMANDS: Dictionary[String, String] = {
 	"units": "List units on the board.",
 	"types": "List registered unit types.",
 	"resources": "List defined global resources.",
-	"player_resources": "List global resource balances for every player.",
+	"player_resources": "List global resource balances for every player (in multiplayer, only your own).",
 	'change_resource PLAYER_ID "Resource Name" DELTA': "Add or subtract from a player's global resource balance.",
 	"perf": "Toggle the performance overlay for FPS and the last turn processing time.",
 }
@@ -196,7 +196,14 @@ func _player_resources(manager: GameDataManager) -> Dictionary:
 	var lines: PackedStringArray = []
 	if manager.get_game_defintion().resources.is_empty():
 		lines.append("No global resources defined.")
+	# In multiplayer the server sends each client only its own player's balances,
+	# so other players' local amounts are stale: list them without balances.
+	var own_only: bool = is_multiplayer_session()
 	for player: Player in manager.get_players().values():
+		if own_only and player.player_id != manager.get_client_player_id():
+			players.append({"player_id": player.player_id, "player_name": player.player_name, "resources": {}, "private": true})
+			lines.append("Player %d (%s) | balances are private" % [player.player_id, player.player_name])
+			continue
 		var amounts: Dictionary[String, int] = manager.get_player_resources(player.player_id)
 		players.append({"player_id": player.player_id, "player_name": player.player_name, "resources": amounts})
 		var line: String = "Player %d (%s)" % [player.player_id, player.player_name]

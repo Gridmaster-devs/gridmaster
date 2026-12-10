@@ -29,6 +29,8 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 	new_game_definition.game_name = game_definition_resource.game_name
 	new_game_definition.resources = game_definition_resource.load_resources()
 	new_game_definition.resource_icons = game_definition_resource.load_resource_icons()
+	new_game_definition.resource_abbreviations = game_definition_resource.load_resource_abbreviations()
+	new_game_definition.resource_visibility = game_definition_resource.load_resource_visibility()
 	new_game_definition._grid = GameGrid.initFromMapResource(game_definition_resource.loadMap())
 	
 	var game_def_teams: Array[TeamUiRes] = game_definition_resource.team_uis
@@ -67,6 +69,11 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 			key_unit_type = new_game_definition.unit_types[unit_name_type_dict[key_unit_name]]
 		#add the player 
 		var p_id = new_game_definition.add_player(player_name, team_id_dict[player_team], false, key_unit_type)
+		var starting_resources := player.get_starting_resources()
+		for resource_name in new_game_definition.resources:
+			var starting_amount: int = maxi(0, starting_resources.get(resource_name, 0))
+			if starting_amount > 0:
+				new_game_state.set_resource_amount(p_id, resource_name, starting_amount)
 		player_name_id_dict[player_name] = p_id
 		#add the client player as the first one
 		if !client_player_added: 
@@ -171,6 +178,12 @@ func get_player_resources(player_id: int) -> Dictionary[String, int]:
 func get_resource_icons() -> Dictionary[String, Texture2D]:
 	return _game_definition.resource_icons
 
+func get_resource_visibility() -> Dictionary[String, bool]:
+	return _game_definition.resource_visibility
+
+func get_resource_abbreviations() -> Dictionary[String, String]:
+	return _game_definition.resource_abbreviations
+
 # Checks if the target tile is visible to the given player (defaults to client player)
 func is_tile_visible(tile_pos: Vector2i, player_id: int = -2) -> bool:
 	if _game_state == null or _game_definition == null:
@@ -240,6 +253,40 @@ func remove_dead_units(unit_array: Array[Unit]) -> void:
 	unit_array.resize(write_index)
 
 
+## Processes one round on the mounted state.
+func process_turn() -> void:
+	settle_order_costs()
+	var units: Array[Unit] = _game_state.getUnits()
+	var sort_func: Callable = GameArgs.args.get(GameArgs.ArgType.UNIT_INITIATIVE_FUNC)
+	sort_func.call(units)
+	var done := false
+	while not done:
+		done = true
+		for unit: Unit in units:
+			if unit.current_action is MoveAction and not unit.has_stopped():
+				done = false
+				(unit.current_action as MoveAction).step()
+		remove_dead_units(units)
+	process_resources()
+	for unit: Unit in units:
+		if unit.current_action is ProductionAction:
+			(unit.current_action as ProductionAction).handle_turn()
+	for unit: Unit in units:
+		if not unit.current_action is ProductionAction or unit.current_action.finished:
+			unit.current_action = null
+	increment_turn_number()
+
+
+## Updates permanent eliminations and cancels their unfinished production.
+func process_eliminations(eliminated: Array[int]) -> Array[int]:
+	var newly_eliminated := GameElimination.get_newly_eliminated(get_players(), get_units(), eliminated)
+	eliminated.append_array(newly_eliminated)
+	for unit: Unit in _game_state.getUnits():
+		if eliminated.has(unit.get_player_id()) and unit.current_action is ProductionAction:
+			unit.current_action = null
+	return newly_eliminated
+
+
 func add_unit(unit_type : UnitType, position : Vector2i, player : Player) -> Unit:
 	return _game_state.addUnit(unit_type, position, player)
 
@@ -260,7 +307,7 @@ func set_resource_amount(player_id: int, resource_name: String, amount: int) -> 
 ## Applies the consume / produce actions of every unit to the resources of the unit's owner.
 ## A unit only produces if its owner can pay for what it consumes. Resources the game
 ## doesn't define (e.g. None) are neither consumed nor produced.
-## Sends one message per player and unit type with the totals, see _broadcast_resource_summary.
+## Sends each player one message per unit type with the totals, see _send_resource_summary.
 func process_resources() -> void:
 	var summary: Dictionary[String, Dictionary] = {}
 	for unit in _game_state.getUnits():
@@ -286,7 +333,7 @@ func process_resources() -> void:
 				var amount: int = _game_state.get_resource_amount(player_id, produced)
 				_game_state.set_resource_amount(player_id, produced, amount + action.get_produced_amount())
 				entry["produced"][produced] = entry["produced"].get(produced, 0) + action.get_produced_amount()
-	_broadcast_resource_summary(summary)
+	_send_resource_summary(summary)
 
 ## Returns the totals of the unit's owner and type in the summary, adding them if they aren't in it yet.
 ## Units of the same type and owner share one entry, so the log gets one message for all of them.
@@ -294,23 +341,26 @@ func _summary_entry(summary: Dictionary[String, Dictionary], unit: Unit) -> Dict
 	var key: String = "%d:%s" % [unit.get_player_id(), unit.type.unit_name]
 	if not summary.has(key):
 		summary[key] = {
-			"player_name": unit.player.player_name,
+			"player_id": unit.get_player_id(),
 			"unit_name": unit.type.unit_name,
 			"units": 0,
 			"consumed": {}, ## resource -> amount
 			"produced": {}, ## resource -> amount
 			"unpaid": {}, ## resource -> how many times a unit couldn't pay it
-			"paid_to_move": {} ## resource -> amount
+			"paid_to_move": {}, ## resource -> amount
+			"refused_moves": 0 ## how many units couldn't pay for their move
 		}
 	return summary[key]
 
-## Sends a message for each entry of the summary, e.g.
-## "[Player 1] Pawn x5: consumed 4 Wood, produced 10 Gold, 2 lacked Wood."
-func _broadcast_resource_summary(summary: Dictionary[String, Dictionary]) -> void:
+## Sends the player of each entry of the summary a message only they see, e.g.
+## "Pawn x5: consumed 4 Wood, produced 10 Gold, 2 lacked Wood."
+func _send_resource_summary(summary: Dictionary[String, Dictionary]) -> void:
 	for entry in summary.values():
 		var parts: Array[String] = []
 		if not entry["paid_to_move"].is_empty():
 			parts.append("paid %s to move" % _format_amounts(entry["paid_to_move"]))
+		if entry["refused_moves"] > 0:
+			parts.append("%d couldn't pay to move" % entry["refused_moves"])
 		if not entry["consumed"].is_empty():
 			parts.append("consumed %s" % _format_amounts(entry["consumed"]))
 		if not entry["produced"].is_empty():
@@ -319,7 +369,7 @@ func _broadcast_resource_summary(summary: Dictionary[String, Dictionary]) -> voi
 			parts.append("%d lacked %s" % [entry["unpaid"][resource_name], resource_name])
 		if parts.is_empty():
 			continue
-		MessageDispatcher.broadcast_message("[%s] %s x%d: %s." % [entry["player_name"], entry["unit_name"], entry["units"], ", ".join(parts)])
+		MessageDispatcher.send_player_message(entry["player_id"], "%s x%d: %s." % [entry["unit_name"], entry["units"], ", ".join(parts)])
 
 ## Formats amounts of resources, e.g. "4 Wood + 2 Stone"
 static func _format_amounts(amounts: Dictionary) -> String:
@@ -344,72 +394,90 @@ func can_afford(player_id: int, resource_name: String, amount: int) -> bool:
 ## Subtracts the amount from the player. Does nothing where can_afford counts the cost as free
 ## ("None", an empty name, an amount of 0 or less) or for resources the game doesn't define.
 func pay(player_id: int, resource_name: String, amount: int) -> void:
-	if amount <= 0 or resource_name == ConsumeProduce.NO_RESOURCE or not _game_definition.resources.has(resource_name):
+	if amount <= 0 or resource_name == "" or resource_name == ConsumeProduce.NO_RESOURCE or not _game_definition.resources.has(resource_name):
 		return
 	_game_state.set_resource_amount(player_id, resource_name, _game_state.get_resource_amount(player_id, resource_name) - amount)
 
-## Charges the move costs of all units that have a move queued and refuses the moves that can't be paid.
-## Returns the units whose moves were refused.
-##
-## Engine rules, the same for the server and single-player (both call this):
-## - Charged once per move order, however far the unit moves (MoveCost.Charge.PER_ORDER).
-## - Called at the start of turn processing, after all players have ended their turn and
-##   before movement and process_resources(). Moves are paid from what the player had at the
-##   end of last turn, so this turn's income can't pay for this turn's moves.
-## - Units are charged in unit order, earlier moves are paid first. Later moves are still checked.
-## - Consume subtracts the amount, Require only checks it without subtracting.
-## - A refused move is dropped and the unit stays put. There's no refund if the unit is stopped early.
-## - Sends one message per player and unit type with the amounts paid.
-func charge_move_costs() -> Array[Unit]:
-	var refused: Array[Unit] = _settle_move_costs(true)
-	var summary: Dictionary[String, Dictionary] = {}
-	for unit in _game_state.getUnits():
-		var cost: MoveCost = unit.type.move_cost
-		if cost == null or cost.mode != MoveCost.Mode.CONSUME or cost.amount <= 0 or not unit.current_action is MoveAction \
-				or not _game_definition.resources.has(cost.cost_resource):
-			continue
-		var entry: Dictionary = _summary_entry(summary, unit)
-		entry["units"] += 1
-		entry["paid_to_move"][cost.cost_resource] = entry["paid_to_move"].get(cost.cost_resource, 0) + cost.amount
-	_broadcast_resource_summary(summary)
-	return refused
+## Settle movement first, then new production, in state unit order.
+## Preview uses the same checks with temporary spending and never mutates state.
+func settle_order_costs() -> Array[Unit]:
+	return _evaluate_order_costs(true)
 
-## Whether giving the unit a move order now is fine: the unit can pay for its move, and the
-## owner's moves that are already ordered and paid for still are. Only a hint for the client UI,
-## charge_move_costs() decides. It replays the same rules without changing anything.
 func can_afford_move(unit: Unit) -> bool:
-	if unit.type.move_cost == null:
-		return true
-	var refused_now: Array[Unit] = _settle_move_costs(false)
-	for refused_unit in _settle_move_costs(false, unit):
-		if refused_unit == unit or not refused_now.has(refused_unit):
+	return _can_afford_candidate(unit, true, null)
+
+func can_afford_production(unit: Unit, produced: UnitType) -> bool:
+	return _can_afford_candidate(unit, false, produced)
+
+func _can_afford_candidate(unit: Unit, move: bool, produced: UnitType) -> bool:
+	var before: Array[Unit] = _evaluate_order_costs(false)
+	for refused_unit in _evaluate_order_costs(false, unit, move, produced):
+		if refused_unit == unit or not before.has(refused_unit):
 			return false
 	return true
 
-## Goes through the queued moves in unit order and returns the units whose moves can't be paid.
-## With apply, it pays the costs and drops the refused moves (charge_move_costs).
-## Without it, nothing is changed and the amounts already spent are only counted (can_afford_move).
-## also_queued is treated as if it had a move queued, whatever its current action is.
-func _settle_move_costs(apply: bool, also_queued: Unit = null) -> Array[Unit]:
+func _evaluate_order_costs(apply: bool, candidate: Unit = null, candidate_move: bool = false, candidate_produced: UnitType = null) -> Array[Unit]:
 	var refused: Array[Unit] = []
-	var spent: Dictionary[String, int] = {} ## "player_id:resource" -> amount spent so far (only without apply)
-	for unit in _game_state.getUnits():
-		var cost: MoveCost = unit.type.move_cost
-		if cost == null or cost.amount <= 0 or not (unit == also_queued or unit.current_action is MoveAction):
+	var spent: Dictionary = {} # player ID -> resource name -> amount, preview only
+	var summary: Dictionary[String, Dictionary] = {}
+	var units: Array[Unit] = _game_state.getUnits()
+	for unit in units:
+		var is_move: bool = candidate_move if unit == candidate else unit.current_action is MoveAction
+		if not is_move or unit.type.move_cost == null:
 			continue
-		var player_id: int = unit.get_player_id()
-		var key: String = "%d:%s" % [player_id, cost.cost_resource]
-		if not can_afford(player_id, cost.cost_resource, cost.amount + spent.get(key, 0)):
+		var cost: MoveCost = unit.type.move_cost
+		if cost.amount <= 0 or cost.cost_resource == "" or cost.cost_resource == ConsumeProduce.NO_RESOURCE:
+			continue
+		if not _evaluate_order_cost(unit, cost.cost_resource, cost.amount, cost.mode == MoveCost.Mode.CONSUME, apply, spent):
 			refused.append(unit)
 			if apply:
 				unit.current_action = null
+				var entry: Dictionary = _summary_entry(summary, unit)
+				entry["units"] += 1
+				entry["refused_moves"] += 1
+		elif apply and cost.mode == MoveCost.Mode.CONSUME:
+			var entry: Dictionary = _summary_entry(summary, unit)
+			entry["units"] += 1
+			entry["paid_to_move"][cost.cost_resource] = entry["paid_to_move"].get(cost.cost_resource, 0) + cost.amount
+	if apply:
+		_send_resource_summary(summary)
+	for unit in units:
+		var produced: UnitType = null
+		if unit == candidate:
+			produced = candidate_produced
+		elif _is_starting_production(unit):
+			produced = (unit.current_action as ProductionAction).producible_unit
+		if produced == null or produced.production_cost_amount <= 0 or produced.production_cost_resource == "" or produced.production_cost_resource == ConsumeProduce.NO_RESOURCE:
 			continue
-		if cost.mode == MoveCost.Mode.CONSUME:
+		if not _evaluate_order_cost(unit, produced.production_cost_resource, produced.production_cost_amount, true, apply, spent):
+			refused.append(unit)
 			if apply:
-				pay(player_id, cost.cost_resource, cost.amount)
-			else:
-				spent[key] = spent.get(key, 0) + cost.amount
+				unit.current_action = null
+				MessageDispatcher.send_player_message(unit.get_player_id(), production_refused_message(unit.type, produced))
+		elif apply:
+			MessageDispatcher.send_player_message(unit.get_player_id(), "%s started producing %s for %d %s." % [unit.type.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource])
 	return refused
+
+func _evaluate_order_cost(unit: Unit, resource_name: String, amount: int, consume: bool, apply: bool, spent: Dictionary) -> bool:
+	var player_id: int = unit.get_player_id()
+	var player_spent: Dictionary = spent.get(player_id, {})
+	var previous: int = 0 if apply else player_spent.get(resource_name, 0)
+	if not can_afford(player_id, resource_name, amount + previous):
+		return false
+	if consume:
+		if apply:
+			pay(player_id, resource_name, amount)
+		else:
+			player_spent[resource_name] = previous + amount
+			spent[player_id] = player_spent
+	return true
+
+## Whether production starts this turn, and has not yet been paid for.
+func _is_starting_production(unit: Unit) -> bool:
+	if not unit.current_action is ProductionAction:
+		return false
+	var action: ProductionAction = unit.current_action as ProductionAction
+	return action.remaining_turns == action.producible_unit.production_cost
 
 ## The message shown when a unit can't afford to move
 static func move_refused_message(unit: Unit) -> String:
@@ -419,4 +487,22 @@ static func move_refused_message(unit: Unit) -> String:
 ## The message shown when the client hint stops a move order
 static func move_hint_message(unit: Unit) -> String:
 	var cost: MoveCost = unit.type.move_cost
-	return "%s can't move: needs %d %s, counting the moves already ordered this turn." % [unit.type.unit_name, cost.amount, cost.cost_resource]
+	return "%s can't move: needs %d %s, counting all orders queued this turn." % [unit.type.unit_name, cost.amount, cost.cost_resource]
+
+## The message shown when a unit can't afford to produce a unit
+static func production_refused_message(producer: UnitType, produced: UnitType) -> String:
+	return "%s can't produce %s: needs %d %s." % [producer.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource]
+
+## The message shown when the client hint stops a production order
+static func production_hint_message(producer: UnitType, produced: UnitType) -> String:
+	return "%s can't produce %s: needs %d %s, counting all orders queued this turn." % [producer.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource]
+
+## Makes the player the winner for producing a unit that wins the game. If several players do it
+## in the same turn, the first one in unit order wins.
+func declare_production_winner(player_id: int) -> void:
+	if _game_state.get_production_winner_id() < 0:
+		_game_state.set_production_winner_id(player_id)
+
+## The player who has won by producing a unit that wins the game, -1 if no one has
+func get_production_winner_id() -> int:
+	return _game_state.get_production_winner_id()

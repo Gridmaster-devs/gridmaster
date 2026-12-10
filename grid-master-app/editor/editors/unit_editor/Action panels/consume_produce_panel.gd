@@ -21,14 +21,16 @@ func load_from_action(action : Action):
 		
 	var cp = action as ConsumeProduce
 	
-	# resources that the game doesn't define (e.g. in units from older versions) default to none
-	if (cp.consumed_resource != null):
+	# Keep undefined resource names selectable so a reload does not change them.
+	if cp.consumed_resource != null and cp.consumed_resource != "":
 		if !HelperFuncs.select_with_text(consumes_name, cp.consumed_resource):
-			HelperFuncs.select_with_text(consumes_name, ConsumeProduce.NO_RESOURCE)
+			consumes_name.add_item(cp.consumed_resource)
+			HelperFuncs.select_with_text(consumes_name, cp.consumed_resource)
 
-	if (cp.produced_resource != null):
+	if cp.produced_resource != null and cp.produced_resource != "":
 		if !HelperFuncs.select_with_text(produces_name, cp.produced_resource):
-			HelperFuncs.select_with_text(produces_name, ConsumeProduce.NO_RESOURCE)
+			produces_name.add_item(cp.produced_resource)
+			HelperFuncs.select_with_text(produces_name, cp.produced_resource)
 		
 	if (cp.consumed_amount != null):
 		consumes_amount.value = cp.consumed_amount

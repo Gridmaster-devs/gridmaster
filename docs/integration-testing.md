@@ -19,8 +19,8 @@ There are two ways to run the whole application locally:
 This starts the server on `ws://127.0.0.1:8082` and opens two game client windows. Then:
 
 1. In one client, click **Multiplayer**, select the `ws://127.0.0.1:8082` server, click **Upload New Game** and pick a game file.
-2. In each client, click **Multiplayer**, select the same server, click **Play** and pick a different team.
-3. End the turn in every client. The server advances the turn once every connected player has ended theirs.
+2. In each client, click **Multiplayer**, select the same server, click **Play** and pick a different player.
+3. End the turn in every client. The server advances the turn once every player who has joined and is still in the game has ended theirs.
 
 Ctrl-C stops the server and all clients. Use `--clients N` for a different number of windows, or `--server-only` to run just the server, for example when you start the clients from the Godot editor. The client's server list is fixed, so the client windows only work with the default port 8082.
 
@@ -28,7 +28,7 @@ Ctrl-C stops the server and all clients. Use `--clients N` for a different numbe
 
 > ./local-multiplayer.sh --smoke [path/to/game.tres]
 
-The headless test uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players on different teams, plays one turn, and exits 0 on success. With the default loopback binding, the first client uses `spawn --player` to create a unit for the second client. Both clients use `DEBUG_execute("units")` to verify its owner, observe its removal before the turn advances, and report the same server turn duration.
+The headless test uploads a game (default `grid-master-app/test_games/Production test.tres`), joins two players, verifies duplicate player selection and game replacement are rejected, plays one turn, and exits 0 on success. With the default loopback binding, the first client uses `spawn --player` to create a unit for the second client. Both clients use `DEBUG_execute("units")` to verify its owner, observe its removal before the turn advances, and report the same server turn duration. Run it after changing networking or server code.
 
 ### Developer console
 
@@ -38,21 +38,21 @@ The console is available in debug builds after you load a single-player game or 
 godot --headless --path grid-master-app res://server/Server.tscn
 ```
 
-The source server starts at `ws://127.0.0.1:8082`. Follow the upload and team selection steps above. Use matching debug builds of the server and clients to open the console.
+The source server starts at `ws://127.0.0.1:8082`. Follow the upload and player selection steps above. Use matching debug builds of the server and clients to open the console.
 
 Press **F2** to open the console, **Enter** to run the command and **Esc** to close it. Try `types` to find an exact unit type name, then `spawn "Heavy Infantry" 3 5` if that type is registered and the tile is empty. Coordinates are zero-based. By default, the unit belongs to the local player in single-player, falling back to neutral, or to the requesting player in multiplayer.
 
-Add `--player PLAYER_ID` after the coordinates to spawn for any registered player, including neutral `-1`. Use `player_resources` to find player IDs. In multiplayer, the requester must have joined the match. The target player can be unconnected. The server updates all joined clients, and units appear on their boards subject to the normal fog of war. Use `units` to inspect the full board state.
+Add `--player PLAYER_ID` after the coordinates to spawn for any registered player, including neutral `-1`. Use `player_resources` to find player IDs. In multiplayer, the requester must have joined the match. The target player can be unconnected. The server updates all joined clients, and units appear on their boards subject to the normal fog of war. Each client gets production details only for its own units. Use `units` to inspect the full board state.
 
 Run `despawn 3 5` to remove the unit on that tile, regardless of which player owns it. If the tile is empty, the console reports that there is no unit there. In multiplayer, the server applies the removal immediately and updates all joined clients.
 
-Run `resources` to list the exact global resource names in game-definition order. Run `player_resources` to see each player's ID, name, and full balance, including zero amounts and neutral player `-1`. Both commands report when the game defines no resources.
+Run `resources` to list the exact global resource names in game-definition order. Run `player_resources` to see each player's ID, name, and full balance, including zero amounts and neutral player `-1`. In multiplayer, balances are private: the command shows your own player's balance and lists other players by ID and name only. Both commands report when the game defines no resources.
 
-Run `change_resource PLAYER_ID "Resource Name" DELTA` to adjust one balance. Use the exact resource name and a signed 64-bit integer delta. For example, `change_resource 2 "Iron Ore" -5` subtracts up to five. Balances stop at zero, a zero delta reports the current balance, and an edit that would exceed the integer limit is rejected. Edits are disabled after game over.
+Run `change_resource PLAYER_ID "Resource Name" DELTA` to adjust one balance. Use the exact resource name and a signed 64-bit integer delta. For example, `change_resource 2 "Iron Ore" -5` subtracts up to five. Balances stop at zero, a zero delta reports the current balance, and an edit that would exceed the integer limit is rejected. In multiplayer, the reply includes the new balance only when you change your own player's; for another player it only confirms the change. Edits are disabled after game over.
 
 Within double quotes, type `\"` for a quote and `\\` for a backslash in a unit or resource name.
 
-To check resource synchronization, join with two loopback clients and load a game that defines a global resource. Use `player_resources` to find the second client's player ID, then add to that player's balance from the first client's console. Before either client ends the turn, check `player_resources` on both clients and the second client's resource bar for the new amount.
+To check resource synchronization, join with two loopback clients and load a game that defines a global resource. Use `player_resources` to find the second client's player ID, then add to that player's balance from the first client's console. Balances are private, so the server sends the new amount only to the second client. Before either client ends the turn, check the second client's resource bar and `player_resources` for the new amount. The first client's `player_resources` shows that player without balances.
 
 For an overlay check, open the console over a loaded game, verify the input has focus, and try clicking the board and **End Turn** while it is open. Close it with **Esc** and check that gameplay input works again. **F2** should leave the overlay closed in release builds and on servers without console support.
 
@@ -80,7 +80,7 @@ Each result has `ok` (boolean), `code` (string), `message` (display text), and `
 | `units` | `units`, an array of entries with `id`, `type`, `player_id`, `x`, `y`, and `hp` |
 | `types` | `types`, an array of exact registered names |
 | `resources` | `resources`, an array of exact global resource names in game-definition order |
-| `player_resources` | `players`, an array of rows with `player_id`, `player_name`, and `resources`, a map from resource names to integer balances |
+| `player_resources` | `players`, an array of rows with `player_id`, `player_name`, and `resources`, a map from resource names to integer balances. In multiplayer, other players' rows have an empty `resources` map and `private` set to `true` |
 | `change_resource PLAYER_ID "Resource Name" DELTA` | `player_id`, `resource_name`, and `amount`, the resulting integer balance |
 | `perf` | `fps` and `turn_processing_ms`. Headless FPS and the turn sample before the first completed turn are `null`, displayed as `N/A`. |
 
@@ -103,13 +103,13 @@ var starting_hp: int = targets[0]["hp"]
 
 After attacking through the normal gameplay path, run `units` again and look up `target_id` to check the remaining HP or confirm the unit was removed.
 
-Multiplayer permits one pending mutation per client across `spawn`, `despawn`, and `change_resource`. After a five-second timeout, an authoritative update can still arrive. Inspect `units` or `player_resources` before retrying the corresponding command.
+Multiplayer permits one pending mutation per client across `spawn`, `despawn`, and `change_resource`. After a five-second timeout, an authoritative update can still arrive. Inspect `units` before retrying `spawn` or `despawn`. For `change_resource`, only the owning client can see the result: check its resource bar or `player_resources` before retrying.
 
 ### Notes
 
 - **Port:** source runs use port 8082, which is the client's local server preset. An exported server listens on port 443 unless told otherwise. On Linux, including WSL, ports below 1024 need root. Override the port with `-- --port=N` after the scene path, or set `GRIDMASTER_PORT`. The Docker image runs the server as a non-root user on port 8080 (`GRIDMASTER_PORT=8080` in `server.Dockerfile`); compose maps it to 8082 and the Azure ingress forwards to it.
-- **Network access:** source runs listen on `127.0.0.1` only; an exported server listens on all interfaces. Anyone who can reach the server can upload a game and replace the one being played; no password is needed. An uploaded game is plain data and can't run code (see [game-file-format.md](game-file-format.md)). To test from another device, set `GRIDMASTER_BIND=0.0.0.0` (or pass `-- --bind=0.0.0.0` when running the server by hand). The developer console is then switched off on that server.
-- **One connection per team:** the server gives a team to the first client that picks it and ignores later requests for the same team until that client disconnects.
+- **Network access:** source runs listen on `127.0.0.1` only; an exported server listens on all interfaces. Anyone who can reach the server can upload a game; no password is needed. The server refuses to replace a game while players are in it. An uploaded game is plain data and can't run code (see [game-file-format.md](game-file-format.md)). To test from another device, set `GRIDMASTER_BIND=0.0.0.0` (or pass `-- --bind=0.0.0.0` when running the server by hand). The developer console is then switched off on that server.
+- **One connection per player:** the server gives a player to the first client that picks it and rejects later requests for the same player until that client disconnects.
 - **Game file format on the network:** the client converts the selected `.tres` to a JSON game file before uploading, and the server and joining clients only read that JSON format. See [game-file-format.md](game-file-format.md).
 - **Old game files:** `game_cats_dogs*.tres` were saved before units had IDs. They upload and play; unit types get IDs in file order. The game editor gives such units IDs when it imports the game.
 - **File size:** an encoded game can be at most 9 MB (the WebSocket buffers are 10 MB). The JSON file is about a third of the size of the `.tres`.

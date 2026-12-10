@@ -7,6 +7,9 @@ extends RefCounted
 # ex. faster movement in swamps
 enum TILE_ATTRIBUTE_TYPE{MOVEMENT, PROTECTION, HIDING}
 
+## The movement cost of terrain that units can't enter, e.g. rock. Set in the editor as a cost below 0.
+const IMPASSABLE : int = -1
+
 var type_id : int ## ID of the tile type
 var tile_name : String ## Name of the tile type
 var description : String ## Description of the tile type
@@ -21,6 +24,10 @@ var percentage_modifiers : Dictionary[TILE_ATTRIBUTE_TYPE, float]
 
 func get_attribute(type : TILE_ATTRIBUTE_TYPE) -> int:
 	return attributes.get(type)
+
+## Whether units can't enter tiles of this type
+func is_impassable() -> bool:
+	return attributes.get(TILE_ATTRIBUTE_TYPE.MOVEMENT, 1) < 0
 
 
 ## creates a debug tile for testing

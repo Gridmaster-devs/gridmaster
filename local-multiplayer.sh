@@ -128,7 +128,7 @@ case "$mode" in
 		cat <<-EOF
 		Started $clients client window(s). Logs: $LOG_DIR
 		In ONE client: Multiplayer -> the "ws://127.0.0.1:$PORT" server -> Upload New Game.
-		Then in every client: Multiplayer -> same server -> Play -> pick a different team.
+		Then in every client: Multiplayer -> same server -> Play -> pick a different player.
 		The turn advances once every connected player has ended their turn.
 		Ctrl-C here stops the server and all clients.
 		EOF
@@ -141,8 +141,16 @@ case "$mode" in
 		status=0
 		start_smoke_client upload "--upload=$smoke_game"
 		if wait "$last_pid"; then
-			start_smoke_client player0 --player=0 "${smoke_client_args[@]}"
+			start_smoke_client player0 --player=0 --end-turn-delay=8 "${smoke_client_args[@]}"
 			p0=$last_pid
+			for _ in $(seq 1 50); do
+				grep -q 'received game file' "$LOG_DIR/player0.log" 2>/dev/null && break
+				sleep 0.1
+			done
+			start_smoke_client upload_rejected "--upload=$smoke_game" --expect-rejection
+			wait "$last_pid" || status=1
+			start_smoke_client duplicate --player=0 --expect-rejection
+			wait "$last_pid" || status=1
 			start_smoke_client player1 --player=1 "${smoke_client_args[@]}"
 			p1=$last_pid
 			wait "$p0" || status=1
@@ -165,7 +173,7 @@ case "$mode" in
 		else
 			status=1
 		fi
-		for name in upload player0 player1; do
+		for name in upload player0 upload_rejected duplicate player1; do
 			[[ -f "$LOG_DIR/$name.log" ]] && grep -h '^\[smoke\]' "$LOG_DIR/$name.log" | sed "s/^/$name: /"
 		done
 		if [[ $status -eq 0 ]]; then

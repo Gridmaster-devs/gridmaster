@@ -11,8 +11,11 @@ const TEXT := {
     "capturable": "Whether this unit can be captured by another player.",
     "is_producible_unit": "Whether this unit can be produced by other units.",
     "production_cost": "How many turns it takes to produce this unit. Enter at least 1.",
+    "production_cost_resource": "Global resource paid once when production starts.",
+    "production_cost_amount": "Amount paid once when production starts. Zero means no resource cost.",
     "is_production_unit": "Whether this unit can produce other units.",
     "producible_units": "Which unit types this unit can produce.",
+    "wins_when_produced": "The player who produces this unit wins the game.",
     "health": "How much damage the unit can take before being destroyed.",
     "morale": "The unit's starting morale.",
     "victory_points": "How many victory points this unit is worth.",
@@ -48,7 +51,7 @@ const TEXT := {
     "save_name": "The name to use for the strategic map and its saved file.",
     "tile.name": "The name of this terrain type.",
     "tile.protection": "The percentage by which this terrain reduces damage to defending units.",
-    "tile.movement": "How many movement points it costs to enter this terrain.",
+    "tile.movement": "How many movement points it costs to enter this terrain. Enter -1 to make it impassable.",
     "tile.hiding": "How much concealment this terrain provides.",
     "tile.texture": "The image used to display this terrain.",
     "save_map": "Save the strategic map and its saved tactical maps to a file.",
@@ -82,10 +85,13 @@ const TEXT := {
     "player_name": "The name of this player.",
     "player_team": "Choose which team this player belongs to.",
     "player_key_unit": "The unit type this player must keep alive to avoid elimination. Leave blank to count any surviving unit.",
+    "resource_visibility": "Show this resource in the in-game resource bar. Hidden resources still work in game rules.",
+    "resource_abbreviation": "A 1–4 letter label shown in the in-game resource bar.",
     "combat_rounds": "How many rounds of attacks can occur in one fight.",
     "save_game": "Save this game setup to a file.",
     "load_game": "Load a saved game setup.",
     "new_team": "Add a new team.",
+    "remove_team": "Remove this team. Its players are left without a team and its units are removed from the map.",
     "new_player": "Add a new player.",
     "unit_placement": "Select a unit, then click the map to place it."
   },
@@ -111,7 +117,7 @@ const TEXT := {
 }
 
 const WARNINGS := {
- "unit": ["movement_type", "capturable", "morale", "victory_points", "perception", "actions", "attack_range"],
+ "unit": ["movement_type", "capturable", "morale", "victory_points", "perception", "attack_range"],
  "map": ["tile.hiding", "tactical_map"],
  "painter": ["crop_image"],
  "tactical_library": ["tactical_map"],

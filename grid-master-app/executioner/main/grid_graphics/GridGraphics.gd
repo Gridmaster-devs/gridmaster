@@ -99,13 +99,14 @@ func _clearUnits():
 ## Gets the units from the game master and puts them in the active units array
 func _getUnits():
 	if (_game_data_provider != null):
+		var viewer_player_id: int = _game_data_provider.get_client_player_id()
 		var units = _game_data_provider.get_visible_units()
 		if (!units.is_empty()):
 			_clearUnits()
 			for unit : Unit in units:
 				var unit_container : UnitContainer = UNIT_CONTAINER.instantiate()
 				addNewUnitContainer(unit_container)
-				unit_container.initialize(unit, gridToScreen(unit.getPosition()))
+				unit_container.initialize(unit, gridToScreen(unit.getPosition()), viewer_player_id)
 				
 
 
