@@ -278,13 +278,21 @@ func _gen_default_initiative_func() -> void:
 
 # This is necessary because _init() does not work with autoloaded objects
 ## Initializes the GameArgs object.
+const MAX_COMBAT_ROUNDS = 1000
+
+
 func initialize(game_data_provider, game_rules: Dictionary[String, Variant]) -> void:
 	_game_data_provider = game_data_provider
 	
 	arg_vars.set(ArgVarType.PERCENT_RANGE, 100)
 	
 	# TODO: This should be set in the game definition
-	arg_vars.set(ArgVarType.COMBAT_ROUNDS, game_rules.get("combat_rounds", 4))
+	# The rules come from a game file, which may have been made by anyone.
+	# Combat rounds drive a loop, so keep the value a sane whole number.
+	var combat_rounds = game_rules.get("combat_rounds", 4)
+	if combat_rounds is not int and combat_rounds is not float:
+		combat_rounds = 4
+	arg_vars.set(ArgVarType.COMBAT_ROUNDS, clampi(int(combat_rounds), 1, MAX_COMBAT_ROUNDS))
 	
 	# TODO This should be replaced with reading arguments from the game definition
 	# and then generating the appopriate function

@@ -80,8 +80,9 @@ func _state_update(completed_turns: int) -> Dictionary:
 
 func _start_multiplayer(completed_turns: int) -> void:
 	Global.game_type = Global.GameType.MULTIPLAYER
+	game_master.ui_state = GameMaster.UIState.PLAYER_SELECT
 	# Exercise the real file-received -> state-received sequence, including GUI replacement.
-	game_master._on_game_file_received(FileAccess.get_file_as_bytes("res://test_games/Production test.tres"), 1)
+	game_master._on_game_file_received(GameDefinitionCodec.encode(GAME)["bytes"], 1)
 	game_master._on_game_state_received(_state_update(completed_turns))
 
 
@@ -196,6 +197,13 @@ func test_local_victory_does_not_start_another_round():
 	var final_messages := messages.duplicate()
 	game_master.end_turn()
 	assert_eq(messages, final_messages, "Ending an already finished game should emit nothing")
+
+
+func test_multiplayer_ignores_a_game_file_outside_player_selection() -> void:
+	_start_multiplayer(0)
+	var manager: GameDataManager = game_master.data_manager
+	game_master._on_game_file_received(GameDefinitionCodec.encode(GAME)["bytes"], 1)
+	assert_same(game_master.data_manager, manager, "A game file sent during a match should not replace the game")
 
 
 func test_multiplayer_initial_round_appears_once_in_new_gui():

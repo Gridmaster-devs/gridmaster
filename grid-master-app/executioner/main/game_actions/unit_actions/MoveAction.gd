@@ -226,10 +226,14 @@ func step() -> void:
 						_game_data_provider.get_game_state().swap_units(unit, unit_on_tile)
 
 					else:
-						# They haven't
+						# They haven't. Suggest the swap and wait for their step.
+						# Without this return the loop would add the tile's
+						# cost again and again; on a tile that costs 0 it
+						# would never end and the server would hang.
 						swap_movement_cost = movement_req
 						swap_distance = 1 + loops
 						swap_suggested_unit = unit_on_tile.unit_id
+						return
 				
 				# They're not trying to move onto our tile
 				else:

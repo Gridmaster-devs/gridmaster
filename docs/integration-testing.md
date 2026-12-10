@@ -20,7 +20,7 @@ This starts the server on `ws://127.0.0.1:8082` and opens two game client window
 
 1. In one client, click **Multiplayer**, select the `ws://127.0.0.1:8082` server, click **Upload New Game** and pick a game file.
 2. In each client, click **Multiplayer**, select the same server, click **Play** and pick a different player.
-3. End the turn in every client. The server advances the turn once every connected player has ended theirs.
+3. End the turn in every client. The server advances the turn once every player who has joined and is still in the game has ended theirs.
 
 Ctrl-C stops the server and all clients. Use `--clients N` for a different number of windows, or `--server-only` to run just the server, for example when you start the clients from the Godot editor. The client's server list is fixed, so the client windows only work with the default port 8082.
 
@@ -32,10 +32,12 @@ This runs headless: it uploads a game (default `grid-master-app/test_games/Produ
 
 ### Notes
 
-- **Port:** the server listens on port 443 by default, which is what the Docker image and Azure expect. On Linux, including WSL, ports below 1024 need root, so the script uses port 8082. To run the server by hand, pass `-- --port=8082` after the scene path, or set `GRIDMASTER_PORT`.
-- **Network access:** the script makes the server listen on `127.0.0.1` only. The server accepts game uploads from anyone without authentication, and a game file can contain code, so don't expose it on a network you don't trust. To test from another device, set `GRIDMASTER_BIND=0.0.0.0` (or pass `-- --bind=0.0.0.0` when running the server by hand).
-- **Legacy units:** The game editor assigns IDs to units without one when importing legacy games such as `game_cats_dogs*.tres`.
-- **File size:** uploads and game file downloads are limited to 10 MB, the WebSocket buffer size. `game editor test.tres` is 25 MB and doesn't fit.
+- **Port:** the server listens on port 443 unless told otherwise. On Linux, including WSL, ports below 1024 need root, so the script uses port 8082. To run the server by hand, pass `-- --port=8082` after the scene path, or set `GRIDMASTER_PORT`. The Docker image runs the server as a non-root user on port 8080 (`GRIDMASTER_PORT=8080` in `server.Dockerfile`); compose maps it to 8082 and the Azure ingress forwards to it.
+- **Network access:** the script makes the server listen on `127.0.0.1` only. Anyone who can reach the server can upload a game; no password is needed. The server refuses to replace a game while players are in it. An uploaded game is plain data and can't run code (see [game-file-format.md](game-file-format.md)). To test from another device, set `GRIDMASTER_BIND=0.0.0.0` (or pass `-- --bind=0.0.0.0` when running the server by hand).
+- **One connection per player:** the server gives a player to the first client that picks it and rejects later requests for the same player until that client disconnects.
+- **Game file format on the network:** the client converts the selected `.tres` to a JSON game file before uploading, and the server and joining clients only read that JSON format. See [game-file-format.md](game-file-format.md).
+- **Old game files:** `game_cats_dogs*.tres` were saved before units had IDs. They upload and play; unit types get IDs in file order. The game editor gives such units IDs when it imports the game.
+- **File size:** an encoded game can be at most 9 MB (the WebSocket buffers are 10 MB). The JSON file is about a third of the size of the `.tres`.
 
 ## Docker compose
 

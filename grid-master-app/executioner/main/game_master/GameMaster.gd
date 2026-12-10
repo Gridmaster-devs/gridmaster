@@ -182,21 +182,17 @@ func _fail_multiplayer_load(reason: String) -> void:
 	_set_load_game_status(reason)
 
 func _on_game_file_received(file_data: PackedByteArray, player_id: int) -> void:
-	const LOCAL_PATH := "user://server_game.tres"
-	var file := FileAccess.open(LOCAL_PATH, FileAccess.WRITE)
-	if file == null or file_data.is_empty():
-		_fail_multiplayer_load("Failed to write the server game file.")
+	if ui_state != UIState.PLAYER_SELECT:
+		GML.log("Ignoring unexpected game file received while in ui_state %s." % str(ui_state), GML.LogLevel.WARN)
 		return
-	file.store_buffer(file_data)
-	var write_error := file.get_error()
-	file.close()
-	if write_error != OK:
-		_fail_multiplayer_load("Failed to save the server game file: %s" % error_string(write_error))
+	# The file comes from the server, which got it from whoever uploaded it.
+	# GameDefinitionCodec builds the game from plain JSON data; never hand
+	# received bytes to ResourceLoader, which runs scripts embedded in them.
+	var decoded := GameDefinitionCodec.decode(file_data)
+	if not decoded["ok"]:
+		_fail_multiplayer_load("The server sent a game file that can't be read: %s" % decoded["reason"])
 		return
-	var game_definition_resource := ResourceLoader.load(LOCAL_PATH, "", ResourceLoader.CACHE_MODE_IGNORE) as GameDefinitionResource
-	if game_definition_resource == null:
-		_fail_multiplayer_load("Failed to load the server game definition.")
-		return
+	var game_definition_resource: GameDefinitionResource = decoded["game"]
 	initGameDataFromGameDefinition(game_definition_resource)
 	if data_manager == null or not data_manager.get_players().has(player_id):
 		_fail_multiplayer_load("Assigned player does not exist in the game definition.")
@@ -545,9 +541,15 @@ func _on_connected_for_upload() -> void:
 		return
 	if gui_scene is ServerBrowserGUI:
 		gui_scene.set_status("Uploading game file...")
-	const TEMP_PATH := "user://upload_temp.tres"
-	ResourceSaver.save(_pending_upload_resource, TEMP_PATH)
-	var file_data := FileAccess.get_file_as_bytes(TEMP_PATH)
+	# The server only accepts the JSON game file format, not .tres files.
+	var encoded := GameDefinitionCodec.encode(_pending_upload_resource as GameDefinitionResource)
+	if not encoded["ok"]:
+		GML.log("Can't upload the selected file: %s" % encoded["reason"], GML.LogLevel.ERROR)
+		Networking.last_upload_reason = encoded["reason"]
+		_pending_upload_resource = null
+		_on_game_upload_result(false)
+		return
+	var file_data: PackedByteArray = encoded["bytes"]
 	GML.log("Sending %d bytes to server." % file_data.size(), GML.LogLevel.DEBUG)
 	Networking.upload_game_file.rpc_id(Networking.SERVER_PEER_ID, file_data)
 	_pending_upload_resource = null
@@ -556,7 +558,11 @@ func _on_connected_for_upload() -> void:
 func _on_game_upload_result(success: bool) -> void:
 	GML.log("Upload result received: %s" % ("success" if success else "failure"), GML.LogLevel.DEBUG)
 	if gui_scene is ServerBrowserGUI:
-		gui_scene.set_status("Upload successful! Refreshing..." if success else "Upload failed.")
+		var failure := "Upload failed."
+		if Networking.last_upload_reason != "":
+			failure = "Upload failed: %s" % Networking.last_upload_reason
+		gui_scene.set_status("Upload successful! Refreshing..." if success else failure)
+	Networking.last_upload_reason = ""
 	Networking._uploading = false
 	multiplayer.multiplayer_peer = null
 	# Close the upload socket and replace client_peer with a fresh object so

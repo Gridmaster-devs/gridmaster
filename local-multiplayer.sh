@@ -10,8 +10,8 @@
 #
 # Environment: GODOT (Godot 4.5.1 binary, default "godot"), GRIDMASTER_PORT
 # (default 8082; the client's server browser lists ws://127.0.0.1:8082),
-# GRIDMASTER_BIND (default 127.0.0.1; the server accepts uploads without
-# authentication, so only set 0.0.0.0 on a network you trust).
+# GRIDMASTER_BIND (default 127.0.0.1; with 0.0.0.0 the server is reachable
+# from the network and anyone who can reach it can upload a game).
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

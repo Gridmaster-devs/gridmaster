@@ -8,14 +8,16 @@ extends Node
 ## Constants
 const EXIT_FAILURE = 1
 
-## Port the server listens on unless overridden. 443 is what the Docker
-## image and Azure Container Apps ingress expect.
+## Port the server listens on unless overridden with --port or
+## GRIDMASTER_PORT. The Docker image sets GRIDMASTER_PORT=8080.
 const DEFAULT_PORT = 443
 
-## The file path to the game definition resource that the server uses always
-const GAME_FILE_PATH = "user://game.tres"
-## Where an upload is written and checked before it replaces GAME_FILE_PATH
-const UPLOAD_STAGING_PATH = "user://game_upload.tres"
+## Most orders one client may send when ending a turn.
+const MAX_ACTIONS_PER_TURN = 4096
+
+## Encoded game file (see GameDefinitionCodec) of the current game, exactly
+## as it is sent to joining clients. Empty until a game has been uploaded.
+var _game_file_bytes := PackedByteArray()
 
 ## The core game server instance
 var server = WebSocketMultiplayerPeer.new()
@@ -65,8 +67,8 @@ static func get_port() -> int:
 
 ## Address to listen on: the `--bind=ADDR` user argument, else the
 ## GRIDMASTER_BIND environment variable, else "*" (all interfaces, which the
-## container needs). Local runs should pass 127.0.0.1 so the server, which
-## accepts uploads without authentication, isn't reachable from the network.
+## container needs). Local runs should pass 127.0.0.1 so the server isn't
+## reachable from the network: anyone who can reach it can upload a game.
 static func get_bind_address() -> String:
 	var value := OS.get_environment("GRIDMASTER_BIND")
 	for arg in OS.get_cmdline_user_args():
@@ -95,54 +97,42 @@ func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void
 	GML.log("[Upload] Signal received from peer %d, %d bytes" % [peer_id, file_data.size()], GML.LogLevel.INFO)
 	if server_state != null and not server_state.peer_player_ids.is_empty():
 		GML.log("[Upload] Cannot replace a game while players are assigned.", GML.LogLevel.WARN)
-		Networking.receive_upload_result.rpc_id(peer_id, false)
+		_reject_upload(peer_id, "A game is being played. It can't be replaced while players are in it.")
 		return
-	if file_data.is_empty():
-		GML.log("[Upload] Received empty file data from peer %d. Rejecting." % peer_id, GML.LogLevel.ERROR)
-		Networking.receive_upload_result.rpc_id(peer_id, false)
+	# The file comes from another machine. GameDefinitionCodec builds the game
+	# from plain JSON data with type and size checks; never hand uploaded
+	# bytes to ResourceLoader, which runs scripts embedded in resource files.
+	var decoded := GameDefinitionCodec.decode(file_data)
+	if not decoded["ok"]:
+		GML.log("[Upload] Rejected game file from peer %d: %s" % [peer_id, _log_safe(decoded["reason"])], GML.LogLevel.ERROR)
+		_reject_upload(peer_id, decoded["reason"])
 		return
-	# Write to a staging file first. GAME_FILE_PATH is what joining clients are
-	# sent, so it is only replaced once the upload has produced a working game.
-	GML.log("[Upload] Writing to: %s" % ProjectSettings.globalize_path(UPLOAD_STAGING_PATH), GML.LogLevel.DEBUG)
-	var file := FileAccess.open(UPLOAD_STAGING_PATH, FileAccess.WRITE)
-	if file == null:
-		GML.log("[Upload] Failed to open game file path for writing. Error: %s" % FileAccess.get_open_error(), GML.LogLevel.ERROR)
-		Networking.receive_upload_result.rpc_id(peer_id, false)
-		return
-	file.store_buffer(file_data)
-	file.close()
-	var written := FileAccess.get_file_as_bytes(UPLOAD_STAGING_PATH)
-	if written.size() != file_data.size():
-		GML.log("[Upload] Size mismatch after write: expected %d bytes, got %d bytes." % [file_data.size(), written.size()], GML.LogLevel.ERROR)
-		Networking.receive_upload_result.rpc_id(peer_id, false)
-		return
-	GML.log("[Upload] File verified on disk (%d bytes). Attempting to load as GameDefinitionResource." % written.size(), GML.LogLevel.DEBUG)
-	# CACHE_MODE_IGNORE forces Godot to re-read from disk rather than returning
-	# a cached resource from a prior load() of the same path.
-	var game_def := ResourceLoader.load(UPLOAD_STAGING_PATH, "", ResourceLoader.CACHE_MODE_IGNORE) as GameDefinitionResource
-	if game_def == null:
-		GML.log("[Upload] Loaded resource is null or not a GameDefinitionResource.", GML.LogLevel.ERROR)
-		Networking.receive_upload_result.rpc_id(peer_id, false)
-		return
-	GML.log("[Upload] GameDefinitionResource loaded: '%s'. Reinitializing server state." % game_def.game_name, GML.LogLevel.INFO)
-	# A script error during setup (e.g. a game file saved by an older editor
-	# version) aborts GameDataManager.initFromGameDefinition and leaves
-	# data_manager null. Reject the upload and keep the previous game.
+	var game_def: GameDefinitionResource = decoded["game"]
+	var game_name := _log_safe(game_def.game_name)
+	GML.log("[Upload] Game file decoded: '%s'. Reinitializing server state." % game_name, GML.LogLevel.INFO)
+	# A script error during setup (e.g. a game without a painted map) aborts
+	# GameDataManager.initFromGameDefinition and leaves data_manager or its
+	# grid null. Reject the upload and keep the previous game.
 	var new_state := ServerState.new(game_def)
-	if new_state.data_manager == null:
-		GML.log("[Upload] Couldn't set up a game from '%s'. It may be from an older editor version (e.g. units without IDs); use a game made in the current editor." % game_def.game_name, GML.LogLevel.ERROR)
-		Networking.receive_upload_result.rpc_id(peer_id, false)
-		return
-	var move_err := DirAccess.rename_absolute(UPLOAD_STAGING_PATH, GAME_FILE_PATH)
-	if move_err != OK:
-		GML.log("[Upload] Failed to replace %s with the upload (error %s)." % [GAME_FILE_PATH, error_string(move_err)], GML.LogLevel.ERROR)
-		Networking.receive_upload_result.rpc_id(peer_id, false)
+	if new_state.data_manager == null or new_state.data_manager.get_grid() == null:
+		GML.log("[Upload] Couldn't set up a game from '%s'." % game_name, GML.LogLevel.ERROR)
+		_reject_upload(peer_id, "The server couldn't set up a game from this file.")
 		return
 	server_state = new_state
+	_game_file_bytes = file_data
 	GameArgs.initialize(server_state.data_manager, game_def.game_rules)
 	server_state.process_eliminations_and_victory()
-	GML.log("[Upload] Game updated to: %s" % game_def.game_name, GML.LogLevel.INFO)
-	Networking.receive_upload_result.rpc_id(peer_id, true)
+	GML.log("[Upload] Game updated to: %s" % game_name, GML.LogLevel.INFO)
+	Networking.receive_upload_result.rpc_id(peer_id, true, "")
+
+
+## Text from an uploaded file, made safe to put on one log line.
+static func _log_safe(text: String) -> String:
+	return text.left(200).c_escape()
+
+
+func _reject_upload(peer_id: int, reason: String) -> void:
+	Networking.receive_upload_result.rpc_id(peer_id, false, reason.left(300))
 
 
 func _on_message_broadcast(message: String) -> void:
@@ -166,17 +156,17 @@ func _on_game_file_requested(peer_id: int, player_id: int) -> void:
 	if player == null or player_id < 0 or player.computer:
 		Networking.receive_join_rejection.rpc_id(peer_id, "This player cannot be selected.")
 		return
+	# One connection per player: otherwise anyone who connects could pick a
+	# player that is already being played and give orders to its units.
 	if server_state.peer_player_ids.values().has(player_id):
 		Networking.receive_join_rejection.rpc_id(peer_id, "This player is already occupied.")
-		return
-	var file_data := FileAccess.get_file_as_bytes(GAME_FILE_PATH)
-	if file_data.is_empty():
-		Networking.receive_join_rejection.rpc_id(peer_id, "Server could not read the game file.")
 		return
 	if not server_state.assign_peer_to_player(peer_id, player_id):
 		Networking.receive_join_rejection.rpc_id(peer_id, "Player assignment failed.")
 		return
-	Networking.receive_game_file.rpc_id(peer_id, file_data, server_state.get_peer_player_id(peer_id))
+	# The encoded game file is kept in memory, exactly as it was uploaded.
+	GML.log("Sending game file to peer %d (%d bytes)" % [peer_id, _game_file_bytes.size()], GML.LogLevel.INFO)
+	Networking.receive_game_file.rpc_id(peer_id, _game_file_bytes, server_state.get_peer_player_id(peer_id))
 	Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict(peer_id))
 
 func _on_players_requested(peer_id: int) -> void:
@@ -275,6 +265,11 @@ func _on_player_turn_end(peer_id: int, turn_number: int, action_queue: Array) ->
 		GML.log("Peer %d cannot submit this turn." % peer_id, GML.LogLevel.WARN)
 		return
 	server_state.players_ended_turn.append(player_id)
+	# The action queue comes from the client. A unit takes one order per turn,
+	# so a queue this long is not from the game client: ignore all of it.
+	if action_queue.size() > MAX_ACTIONS_PER_TURN:
+		GML.log("Peer %d sent %d actions; ignoring all of them." % [peer_id, action_queue.size()], GML.LogLevel.WARN)
+		action_queue = []
 	for dict_action in action_queue:
 		_accept_unit_action(dict_action, player_id)
 	_try_complete_round()

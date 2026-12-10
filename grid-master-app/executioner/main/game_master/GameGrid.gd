@@ -48,6 +48,9 @@ func is_in_bounds(pos: Vector2i) -> bool:
 	return 0 <= pos.x and pos.x < getWidth() and 0 <= pos.y and pos.y < getHeight()
 
 
+## Highest movement cost a tile can have.
+const MAX_MOVEMENT_COST = 1000
+
 func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 	for x in attribute_grid.width: 
 		for y in attribute_grid.height: 
@@ -59,8 +62,10 @@ func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 			# Entering a tile costs at least one movement point. Maps made with older editors can have 0,
 			# which made moving free so units could cross the whole map whatever their speed.
 			# A cost below 0 makes the terrain impassable.
+			# The cost comes from a game file. MoveAction loops once per point
+			# of cost, so an absurd value would stall the turn: it is capped.
 			var movement : int = int(tile["movement"])
-			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, TileType.IMPASSABLE if movement < 0 else max(1, movement))
+			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, TileType.IMPASSABLE if movement < 0 else clampi(movement, 1, MAX_MOVEMENT_COST))
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.HIDING, tile["hiding"])
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION, tile["protection"])
 			grid_tile.type_id = id

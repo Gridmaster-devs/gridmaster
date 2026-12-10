@@ -27,6 +27,9 @@ signal turn_ended(state_update: Dictionary)
 
 var client_peer := WebSocketMultiplayerPeer.new()
 var _uploading := false
+## Why the server rejected the last upload ("" when it gave no reason).
+## Set just before game_upload_result_received is emitted.
+var last_upload_reason := ""
 
 
 # ---
@@ -123,6 +126,7 @@ func receive_game_file(file_data: PackedByteArray, player_id: int) -> void:
 func receive_join_rejection(reason: String) -> void:
 	join_rejected.emit(reason)
 
+## file_data is a game encoded with GameDefinitionCodec.
 @rpc("any_peer", "call_remote", "reliable")
 func upload_game_file(file_data: PackedByteArray) -> void:
 	GML.log("upload_game_file RPC received: %d bytes, is_server=%s" % [file_data.size(), str(multiplayer.is_server())], GML.LogLevel.DEBUG)
@@ -130,7 +134,8 @@ func upload_game_file(file_data: PackedByteArray) -> void:
 		game_upload_requested.emit(multiplayer.get_remote_sender_id(), file_data)
 
 @rpc("authority", "call_remote", "reliable")
-func receive_upload_result(success: bool) -> void:
+func receive_upload_result(success: bool, reason: String = "") -> void:
+	last_upload_reason = reason
 	game_upload_result_received.emit(success)
 
 @rpc("any_peer", "call_remote", "reliable")
