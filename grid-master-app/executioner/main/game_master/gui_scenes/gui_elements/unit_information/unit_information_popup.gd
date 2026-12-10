@@ -1,6 +1,7 @@
 class_name UnitInformationPopup
 extends PopupWindow
 
+var unit_id: int
 
 @onready var _contents = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox
 
@@ -18,6 +19,7 @@ func _init() -> void:
 
 
 func set_unit_info(unit: Unit, game_data_manager: GameDataManager) -> void: 
+	unit_id = unit.getId()
 	# Add the unit name first
 	var name_item: UnitInformationItem = unit_info_item.instantiate()
 	_contents.add_child(name_item)

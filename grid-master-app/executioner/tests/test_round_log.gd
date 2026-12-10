@@ -166,6 +166,43 @@ func test_multiplayer_sync_uses_server_round():
 	assert_eq(messages.count("======= Round 4 started =========="), 1)
 
 
+func test_multiplayer_state_refresh_preserves_production_countdown() -> void:
+	_start_multiplayer(3)
+	var manager: GameDataManager = game_master.data_manager
+	var producer: Unit = manager.get_units().values()[0]
+	var produced_type := UnitType.new()
+	produced_type.production_cost = 2
+	var production := ProductionAction.new(producer.get_player_id(), producer, manager, produced_type)
+	producer.current_action = production
+
+	game_master._on_game_state_received(_state_update(3))
+	assert_eq(manager.get_turn_number(), 3)
+	assert_same(producer.current_action, production)
+	assert_eq(production.remaining_turns, 2)
+
+	game_master._on_turn_ended(_state_update(4))
+	assert_eq(manager.get_turn_number(), 4)
+	assert_same(producer.current_action, production)
+	assert_eq(production.remaining_turns, 1)
+
+
+func test_multiplayer_rejects_a_game_file_that_is_not_json() -> void:
+	# A .tres can carry script code, so the client only reads the JSON format
+	# (GameDefinitionCodec) and never loads received bytes as a resource.
+	Global.game_type = Global.GameType.MULTIPLAYER
+	game_master.ui_state = GameMaster.UIState.TEAM_SELECT
+	game_master._on_game_file_received(FileAccess.get_file_as_bytes("res://test_games/Production test.tres"), 1)
+	assert_null(game_master.data_manager, "A .tres file from the server should not be loaded")
+	assert_eq(game_master.ui_state, GameMaster.UIState.TEAM_SELECT)
+
+
+func test_multiplayer_ignores_a_game_file_outside_team_selection() -> void:
+	_start_multiplayer(0)
+	var manager: GameDataManager = game_master.data_manager
+	game_master._on_game_file_received(GameDefinitionCodec.encode(GAME)["bytes"], 1)
+	assert_same(game_master.data_manager, manager, "A game file sent during a match should not replace the game")
+
+
 func test_multiplayer_rejoin_announces_current_round_in_recreated_log():
 	_start_multiplayer(0)
 	game_master._on_game_state_received(_state_update(4))
