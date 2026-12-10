@@ -166,6 +166,27 @@ func test_change_resource_rejects_invalid_input_without_changing_balance() -> vo
 	assert_eq(game_master.data_manager.get_player_resources(-1)["Iron Ore"], 9223372036854775807)
 
 
+func test_multiplayer_player_resources_hides_other_players_balances() -> void:
+	var update: Dictionary = DEBUG_prepare_network_game()
+	update["dev_console_revision"] = DeveloperConsoleRPC.REVISION
+	var manager: GameDataManager = game_master.data_manager
+	manager.get_game_defintion().resources = ["Iron Ore"]
+	game_master._on_game_state_received(update)
+	assert_true(console.is_multiplayer_session())
+	var own_id: int = manager.get_client_player_id()
+	var result: Dictionary = await console.DEBUG_execute("player_resources")
+	assert_true(result["ok"], result["message"])
+	var rows: Array = result["data"]["players"]
+	assert_eq(rows.size(), manager.get_players().size())
+	for row: Dictionary in rows:
+		if row["player_id"] == own_id:
+			assert_true(row["resources"].has("Iron Ore"), "Own balance is shown")
+			assert_false(row.get("private", false))
+		else:
+			assert_true(row["resources"].is_empty(), "Player %d's balance is private" % row["player_id"])
+			assert_true(row["private"])
+
+
 func test_absolute_resource_update_preserves_queued_action_and_turn() -> void:
 	var update: Dictionary = DEBUG_prepare_network_game()
 	update["dev_console_revision"] = DeveloperConsoleRPC.REVISION

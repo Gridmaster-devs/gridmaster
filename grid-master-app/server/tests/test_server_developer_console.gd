@@ -3,14 +3,39 @@ extends GutTest
 const Server = preload("res://server/server.gd")
 const GAME = preload("res://test_games/Production test.tres")
 
+## Records the RPCs the server sends instead of sending them.
+class RecordingMultiplayer extends MultiplayerAPIExtension:
+	var peer := OfflineMultiplayerPeer.new()
+	var sent: Array = []
+
+	func _get_multiplayer_peer() -> MultiplayerPeer:
+		return peer
+
+	func _get_unique_id() -> int:
+		return 1
+
+	func _rpc(target_peer: int, _object: Object, method: StringName, args: Array) -> Error:
+		sent.append({"peer": target_peer, "method": method, "args": args})
+		return OK
+
+	func calls_to(method: StringName) -> Array:
+		return sent.filter(func(call: Dictionary) -> bool: return call["method"] == method)
+
+
 var server: Node
 var state: ServerState
+var previous_multiplayer: MultiplayerAPI
 
 
 func before_each() -> void:
 	server = autofree(Server.new())
 	state = ServerState.new(GAME)
 	server.server_state = state
+	previous_multiplayer = get_tree().get_multiplayer()
+
+
+func after_each() -> void:
+	get_tree().set_multiplayer(previous_multiplayer)
 
 
 func test_console_requires_debug_loopback_server() -> void:
@@ -105,6 +130,54 @@ func test_two_joined_peers_competing_for_a_tile_create_one_unit() -> void:
 		assert_eq(first["data"]["unit_id"], spawned.getId())
 	assert_eq(manager.get_units().size(), original_count + 1)
 	assert_eq(manager.get_turn_number(), 0)
+
+
+func test_resource_change_reaches_only_the_owner_and_hides_the_amount_from_others() -> void:
+	var recorder := RecordingMultiplayer.new()
+	get_tree().set_multiplayer(recorder)
+	server._dev_console_enabled = true
+	state.data_manager.get_game_defintion().resources = ["Iron Ore"]
+	state.assign_peer_to_player(2, 1)
+	state.assign_peer_to_player(3, 2)
+
+	server._on_resource_change_requested(2, 7, "2", "Iron Ore", "5")
+	var balances: Array = recorder.calls_to(&"receive_resource_balance")
+	assert_eq(balances.size(), 1)
+	assert_eq(balances[0]["peer"], 3, "Only player 2's connection learns the new balance")
+	var replies: Array = recorder.calls_to(&"receive_command_reply")
+	assert_eq(replies.size(), 1)
+	assert_eq(replies[0]["peer"], 2)
+	var reply: Dictionary = replies[0]["args"][1]
+	assert_true(reply["ok"], reply["message"])
+	assert_false(reply["data"].has("amount"), "The requester doesn't own player 2")
+	assert_false(reply["message"].contains("5"))
+
+	recorder.sent.clear()
+	server._on_resource_change_requested(3, 8, "2", "Iron Ore", "1")
+	var own_reply: Dictionary = recorder.calls_to(&"receive_command_reply")[0]["args"][1]
+	assert_eq(own_reply["data"].get("amount"), 6, "The owner sees its own new balance")
+
+
+func test_spawned_unit_reaches_every_joined_peer_without_private_details() -> void:
+	var recorder := RecordingMultiplayer.new()
+	get_tree().set_multiplayer(recorder)
+	server._dev_console_enabled = true
+	state.assign_peer_to_player(2, 1)
+	state.assign_peer_to_player(3, 2)
+	var manager: GameDataManager = state.data_manager
+	var tile: Vector2i = DEBUG_find_empty_tile(manager)
+
+	server._on_spawn_requested(2, 9, manager.get_units().values()[0].type.unit_name, tile.x, tile.y, "2")
+	var spawned: Array = recorder.calls_to(&"receive_spawned_unit")
+	var peers: Array = spawned.map(func(call: Dictionary) -> int: return call["peer"])
+	peers.sort()
+	assert_eq(peers, [2, 3])
+	for call: Dictionary in spawned:
+		var snapshot: Dictionary = call["args"][0]
+		assert_eq(snapshot["player_id"], 2)
+		assert_eq(snapshot["position"], tile)
+		assert_false(snapshot["producing"])
+		assert_false(snapshot.has("production_type_id"))
 
 
 func test_resource_balance_goes_only_to_the_owners_connection() -> void:

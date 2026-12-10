@@ -46,13 +46,13 @@ Add `--player PLAYER_ID` after the coordinates to spawn for any registered playe
 
 Run `despawn 3 5` to remove the unit on that tile, regardless of which player owns it. If the tile is empty, the console reports that there is no unit there. In multiplayer, the server applies the removal immediately and updates all joined clients.
 
-Run `resources` to list the exact global resource names in game-definition order. Run `player_resources` to see each player's ID, name, and full balance, including zero amounts and neutral player `-1`. Both commands report when the game defines no resources.
+Run `resources` to list the exact global resource names in game-definition order. Run `player_resources` to see each player's ID, name, and full balance, including zero amounts and neutral player `-1`. In multiplayer, balances are private: the command shows your own player's balance and lists other players by ID and name only. Both commands report when the game defines no resources.
 
-Run `change_resource PLAYER_ID "Resource Name" DELTA` to adjust one balance. Use the exact resource name and a signed 64-bit integer delta. For example, `change_resource 2 "Iron Ore" -5` subtracts up to five. Balances stop at zero, a zero delta reports the current balance, and an edit that would exceed the integer limit is rejected. Edits are disabled after game over.
+Run `change_resource PLAYER_ID "Resource Name" DELTA` to adjust one balance. Use the exact resource name and a signed 64-bit integer delta. For example, `change_resource 2 "Iron Ore" -5` subtracts up to five. Balances stop at zero, a zero delta reports the current balance, and an edit that would exceed the integer limit is rejected. In multiplayer, the reply includes the new balance only when you change your own player's; for another player it only confirms the change. Edits are disabled after game over.
 
 Within double quotes, type `\"` for a quote and `\\` for a backslash in a unit or resource name.
 
-To check resource synchronization, join with two loopback clients and load a game that defines a global resource. Use `player_resources` to find the second client's player ID, then add to that player's balance from the first client's console. Balances are private, so the server sends the new amount only to the second client. Before either client ends the turn, check the second client's resource bar and `player_resources` for the new amount.
+To check resource synchronization, join with two loopback clients and load a game that defines a global resource. Use `player_resources` to find the second client's player ID, then add to that player's balance from the first client's console. Balances are private, so the server sends the new amount only to the second client. Before either client ends the turn, check the second client's resource bar and `player_resources` for the new amount. The first client's `player_resources` shows that player without balances.
 
 For an overlay check, open the console over a loaded game, verify the input has focus, and try clicking the board and **End Turn** while it is open. Close it with **Esc** and check that gameplay input works again. **F2** should leave the overlay closed in release builds and on servers without console support.
 
@@ -80,7 +80,7 @@ Each result has `ok` (boolean), `code` (string), `message` (display text), and `
 | `units` | `units`, an array of entries with `id`, `type`, `player_id`, `x`, `y`, and `hp` |
 | `types` | `types`, an array of exact registered names |
 | `resources` | `resources`, an array of exact global resource names in game-definition order |
-| `player_resources` | `players`, an array of rows with `player_id`, `player_name`, and `resources`, a map from resource names to integer balances |
+| `player_resources` | `players`, an array of rows with `player_id`, `player_name`, and `resources`, a map from resource names to integer balances. In multiplayer, other players' rows have an empty `resources` map and `private` set to `true` |
 | `change_resource PLAYER_ID "Resource Name" DELTA` | `player_id`, `resource_name`, and `amount`, the resulting integer balance |
 | `perf` | `fps` and `turn_processing_ms`. Headless FPS and the turn sample before the first completed turn are `null`, displayed as `N/A`. |
 
@@ -103,7 +103,7 @@ var starting_hp: int = targets[0]["hp"]
 
 After attacking through the normal gameplay path, run `units` again and look up `target_id` to check the remaining HP or confirm the unit was removed.
 
-Multiplayer permits one pending mutation per client across `spawn`, `despawn`, and `change_resource`. After a five-second timeout, an authoritative update can still arrive. Inspect `units` or `player_resources` before retrying the corresponding command.
+Multiplayer permits one pending mutation per client across `spawn`, `despawn`, and `change_resource`. After a five-second timeout, an authoritative update can still arrive. Inspect `units` before retrying `spawn` or `despawn`. For `change_resource`, only the owning client can see the result: check its resource bar or `player_resources` before retrying.
 
 ### Notes
 

@@ -271,7 +271,19 @@ func _on_resource_change_requested(peer_id: int, request_id: int, player_id_text
 		var balance: Dictionary = result["data"]
 		for owner_peer: int in _peers_of_player(balance["player_id"]):
 			rpc.receive_resource_balance.rpc_id(owner_peer, balance["player_id"], balance["resource_name"], balance["amount"])
-	rpc.receive_command_reply.rpc_id(peer_id, request_id, result)
+	rpc.receive_command_reply.rpc_id(peer_id, request_id, _resource_reply_for(peer_id, result))
+
+
+## The reply to a resource change, as the requesting connection may see it. A
+## balance is private to its owner, so a change to another player's balance is
+## confirmed without the new amount.
+func _resource_reply_for(peer_id: int, result: Dictionary) -> Dictionary:
+	if not result["ok"] or result["data"]["player_id"] == server_state.get_peer_player_id(peer_id):
+		return result
+	var data: Dictionary = result["data"]
+	return DeveloperCommands.result("ok", 'Changed player %d\'s "%s". Only that player sees the new balance.' % [
+		data["player_id"], data["resource_name"],
+	], {"player_id": data["player_id"], "resource_name": data["resource_name"]})
 
 
 ## Connections assigned to the player: the only ones that may see its private state.

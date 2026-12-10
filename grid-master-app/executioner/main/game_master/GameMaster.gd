@@ -483,7 +483,7 @@ func _apply_state_update(state_update: Dictionary, completed_round: bool = false
 	# Create units from the dictionary
 	if data_manager != null:
 		var previous_resources := data_manager.get_player_resources(data_manager.get_client_player_id())
-		data_manager.get_game_state()._turn_number = int(state_update.get("turn_number", data_manager.get_turn_number() + 1))
+		data_manager.sync_turn_number(int(state_update.get("turn_number", data_manager.get_turn_number() + 1)))
 
 		var alive_unit_ids = []
 		for u_state in state_update["units"]:
@@ -501,7 +501,7 @@ func _apply_state_update(state_update: Dictionary, completed_round: bool = false
 			var unit_id = u_state["id"]
 			var unit = data_manager.get_unit_by_id(unit_id)
 			if unit == null:
-				data_manager.addUnitWithId(data_manager.get_unit_type_by_id(u_state["type_id"]), u_state["position"], data_manager.get_player_by_id(u_state["player_id"]), unit_id)
+				data_manager.add_unit_from_snapshot(u_state)
 				unit = data_manager.get_unit_by_id(unit_id)
 			var owner = data_manager.get_player_by_id(u_state["player_id"])
 			if unit.player != owner:
