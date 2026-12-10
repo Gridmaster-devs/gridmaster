@@ -8,9 +8,11 @@ extends Node
 ## Constants
 const EXIT_FAILURE = 1
 
-## Port the server listens on unless overridden with --port or
+## Port an exported server listens on unless overridden with --port or
 ## GRIDMASTER_PORT. The Docker image sets GRIDMASTER_PORT=8080.
 const DEFAULT_PORT = 443
+const LOCAL_PORT = 8082
+const LOOPBACK_ADDRESS = "127.0.0.1"
 
 ## Most orders one client may send when ending a turn.
 const MAX_ACTIONS_PER_TURN = 4096
@@ -24,6 +26,9 @@ var server = WebSocketMultiplayerPeer.new()
 
 ## Server state object
 var server_state: ServerState = null
+
+## Whether developer console commands are accepted (debug build bound to loopback only).
+var _dev_console_enabled: bool = false
 
 ## Create and initialize the server object
 func start_server():
@@ -45,13 +50,14 @@ func start_server():
 		get_tree().quit(EXIT_FAILURE)
 		return
 	multiplayer.multiplayer_peer = server
+	_dev_console_enabled = allows_developer_console(OS.is_debug_build(), bind_address)
 
 	# Ensure user:// directory exists (may be absent on first Docker run).
 	DirAccess.make_dir_recursive_absolute(OS.get_user_data_dir())
 	GML.log("Server listening on port %d (address %s). Upload a game file to begin." % [port, bind_address], GML.LogLevel.INFO)
 
 ## Port to listen on: the `--port=N` user argument (after `--` on the Godot
-## command line), else the GRIDMASTER_PORT environment variable, else DEFAULT_PORT.
+## command line), else GRIDMASTER_PORT. Source runs use the client's local port.
 ## Returns -1 when the given value isn't a valid port.
 static func get_port() -> int:
 	var value := OS.get_environment("GRIDMASTER_PORT")
@@ -59,22 +65,30 @@ static func get_port() -> int:
 		if arg.begins_with("--port="):
 			value = arg.trim_prefix("--port=")
 	if value.is_empty():
-		return DEFAULT_PORT
+		return LOCAL_PORT if OS.has_feature("editor") else DEFAULT_PORT
 	if not value.is_valid_int() or int(value) < 1 or int(value) > 65535:
 		GML.log("Invalid server port \"%s\"; expected 1-65535." % value, GML.LogLevel.FATAL)
 		return -1
 	return int(value)
 
 ## Address to listen on: the `--bind=ADDR` user argument, else the
-## GRIDMASTER_BIND environment variable, else "*" (all interfaces, which the
-## container needs). Local runs should pass 127.0.0.1 so the server isn't
-## reachable from the network: anyone who can reach it can upload a game.
+## GRIDMASTER_BIND environment variable. Source runs bind to loopback by
+## default, so the server isn't reachable from the network: anyone who can
+## reach it can upload a game. Exported servers listen on all interfaces,
+## which the container needs.
 static func get_bind_address() -> String:
 	var value := OS.get_environment("GRIDMASTER_BIND")
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--bind="):
 			value = arg.trim_prefix("--bind=")
-	return "*" if value.is_empty() else value
+	if not value.is_empty():
+		return value
+	return LOOPBACK_ADDRESS if OS.has_feature("editor") else "*"
+
+
+static func allows_developer_console(debug_build: bool, bind_address: String) -> bool:
+	return debug_build and bind_address == LOOPBACK_ADDRESS
+
 
 func _ready():
 	multiplayer.peer_connected.connect(_peer_connected)
@@ -84,6 +98,9 @@ func _ready():
 	Networking.game_file_requested.connect(_on_game_file_requested)
 	Networking.game_state_requested.connect(_on_game_state_requested)
 	Networking.request_peer_turn_end.connect(_on_player_turn_end)
+	Networking.developer_console_rpc.spawn_requested.connect(_on_spawn_requested)
+	Networking.developer_console_rpc.despawn_requested.connect(_on_despawn_requested)
+	Networking.developer_console_rpc.resource_change_requested.connect(_on_resource_change_requested)
 
 	Networking.game_upload_requested.connect(_on_game_upload_requested)
 
@@ -189,32 +206,114 @@ func _on_game_state_requested(peer_id: int) -> void:
 		return
 	Networking.receive_game_state.rpc_id(peer_id, _create_state_update_dict(peer_id))
 
+
+func _get_joined_player(peer_id: int) -> Player:
+	if server_state == null:
+		return null
+	var player_id: int = server_state.get_peer_player_id(peer_id)
+	if player_id < 0:
+		return null
+	return server_state.data_manager.get_players().get(player_id)
+
+
+func _process_spawn_request(peer_id: int, type_name: String, x: int, y: int, player_id_text: Variant = null) -> Dictionary:
+	if not _dev_console_enabled:
+		return DeveloperCommands.result("unavailable", "The server has disabled developer commands.")
+	var player: Player = _get_joined_player(peer_id)
+	if player == null:
+		return DeveloperCommands.result("not_joined", "Join the match before spawning a unit.")
+	return DeveloperCommands.spawn(server_state.data_manager, server_state.game_over, player, type_name, x, y, player_id_text)
+
+
+func _on_spawn_requested(peer_id: int, request_id: int, type_name: String, x: int, y: int, player_id_text: Variant) -> void:
+	var result: Dictionary = _process_spawn_request(peer_id, type_name, x, y, player_id_text)
+	var rpc: DeveloperConsoleRPC = Networking.developer_console_rpc
+	if result["ok"]:
+		var unit: Unit = server_state.data_manager.get_unit_by_id(result["data"]["unit_id"])
+		for joined_peer: int in server_state.peer_player_ids:
+			if _get_joined_player(joined_peer) != null:
+				rpc.receive_spawned_unit.rpc_id(joined_peer, _unit_snapshot(unit, server_state.get_peer_player_id(joined_peer)))
+	rpc.receive_command_reply.rpc_id(peer_id, request_id, result)
+
+
+func _process_despawn_request(peer_id: int, x: int, y: int) -> Dictionary:
+	if not _dev_console_enabled:
+		return DeveloperCommands.result("unavailable", "The server has disabled developer commands.")
+	if _get_joined_player(peer_id) == null:
+		return DeveloperCommands.result("not_joined", "Join the match before despawning a unit.")
+	return DeveloperCommands.despawn(server_state.data_manager, server_state.game_over, x, y)
+
+
+func _on_despawn_requested(peer_id: int, request_id: int, x: int, y: int) -> void:
+	var result: Dictionary = _process_despawn_request(peer_id, x, y)
+	var rpc: DeveloperConsoleRPC = Networking.developer_console_rpc
+	if result["ok"]:
+		var unit_id: int = result["data"]["unit_id"]
+		for joined_peer: int in server_state.peer_player_ids:
+			if _get_joined_player(joined_peer) != null:
+				rpc.receive_despawned_unit.rpc_id(joined_peer, unit_id)
+	rpc.receive_command_reply.rpc_id(peer_id, request_id, result)
+
+
+func _process_change_resource_request(peer_id: int, player_id_text: String, resource_name: String, delta_text: String) -> Dictionary:
+	if not _dev_console_enabled:
+		return DeveloperCommands.result("unavailable", "The server has disabled developer commands.")
+	if _get_joined_player(peer_id) == null:
+		return DeveloperCommands.result("not_joined", "Join the match before changing resources.")
+	return DeveloperCommands.change_resource(server_state.data_manager, server_state.game_over, player_id_text, resource_name, delta_text)
+
+
+func _on_resource_change_requested(peer_id: int, request_id: int, player_id_text: String, resource_name: String, delta_text: String) -> void:
+	var result: Dictionary = _process_change_resource_request(peer_id, player_id_text, resource_name, delta_text)
+	var rpc: DeveloperConsoleRPC = Networking.developer_console_rpc
+	if result["ok"]:
+		# Balances are private: only the owner's connection is told the new amount.
+		var balance: Dictionary = result["data"]
+		for owner_peer: int in _peers_of_player(balance["player_id"]):
+			rpc.receive_resource_balance.rpc_id(owner_peer, balance["player_id"], balance["resource_name"], balance["amount"])
+	rpc.receive_command_reply.rpc_id(peer_id, request_id, result)
+
+
+## Connections assigned to the player: the only ones that may see its private state.
+func _peers_of_player(player_id: int) -> Array[int]:
+	var peers: Array[int] = []
+	for peer_id: int in server_state.peer_player_ids:
+		if server_state.peer_player_ids[peer_id] == player_id:
+			peers.append(peer_id)
+	return peers
+
+
+## A unit as the given player sees it in state updates. Production status and
+## details are private to the exact owner.
+func _unit_snapshot(unit: Unit, viewer_player_id: int) -> Dictionary:
+	var show_production: bool = viewer_player_id >= 0 and unit.get_player_id() == viewer_player_id \
+		and unit.current_action is ProductionAction
+	var unit_state := {
+		"id": unit.getId(),
+		"position": unit.grid_position,
+		"hp": unit.hp,
+		"player_id": unit.player.player_id,
+		"type_id": unit.type.type_id,
+		"producing": show_production
+	}
+	if show_production:
+		var action: ProductionAction = unit.current_action as ProductionAction
+		unit_state["production_type_id"] = action.producible_unit.type_id
+		unit_state["production_remaining_turns"] = action.remaining_turns
+	return unit_state
+
 # Returns the dictionary that is used to update
 # the game state within the client side.
 # Global resources and messages are player specific, so the peer only gets its own player's.
 func _create_state_update_dict(peer_id: int) -> Dictionary:
 	var player_id: int = server_state.get_peer_player_id(peer_id)
-	var units_state = []
-	for unit in server_state.data_manager.get_units().values():
-		# Production status and details are private to the exact owner.
-		var show_production: bool = player_id >= 0 and unit.get_player_id() == player_id and unit.current_action is ProductionAction
-		var unit_state := {
-			"id": unit.getId(),
-			"position": unit.grid_position,
-			"hp": unit.hp,
-			"player_id": unit.player.player_id,
-			"type_id": unit.type.type_id,
-			"producing": show_production
-		}
-		if show_production:
-			var action: ProductionAction = unit.current_action as ProductionAction
-			unit_state["production_type_id"] = action.producible_unit.type_id
-			unit_state["production_remaining_turns"] = action.remaining_turns
-		units_state.append(unit_state)
+	var units_state: Array[Dictionary] = []
+	for unit: Unit in server_state.data_manager.get_units().values():
+		units_state.append(_unit_snapshot(unit, player_id))
 	var resources_state = {}
 	if player_id >= 0:
 		resources_state[player_id] = server_state.data_manager.get_player_resources(player_id)
-	return {
+	var update: Dictionary = {
 		"turn_number": server_state.data_manager.get_turn_number(),
 		"turn_submitted": server_state.players_ended_turn.has(player_id),
 		"message_queue": server_state.get_message_queue(player_id),
@@ -224,6 +323,10 @@ func _create_state_update_dict(peer_id: int) -> Dictionary:
 		"units": units_state,
 		"player_resources": resources_state
 	}
+	if _dev_console_enabled:
+		update["dev_console_revision"] = DeveloperConsoleRPC.REVISION
+		update["turn_processing_ms"] = server_state.turn_processing_ms
+	return update
 
 # Accept only orders for living units owned by the authenticated player.
 func _accept_unit_action(order: Variant, player_id: int) -> void:
@@ -279,9 +382,13 @@ func _try_complete_round() -> void:
 		return
 
 	GML.log("All players have ended their turn. Processing actions..", GML.LogLevel.INFO)
+	var started_usec: int = Time.get_ticks_usec() if _dev_console_enabled else 0
 	
 	server_state.data_manager.process_turn()
 	server_state.process_eliminations_and_victory()
+
+	if _dev_console_enabled:
+		server_state.turn_processing_ms = (Time.get_ticks_usec() - started_usec) / 1000.0
 
 	server_state.clear_player_turns()
 

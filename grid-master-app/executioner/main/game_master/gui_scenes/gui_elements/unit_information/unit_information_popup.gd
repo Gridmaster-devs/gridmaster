@@ -40,6 +40,7 @@ const PRODUCTION_PROGRESS_ITEM_SCENE : PackedScene = preload("res://executioner/
 @onready var _resources_section : VBoxContainer = $Content/ResourcesSection
 @onready var _production_section : VBoxContainer = $Content/ProductionSection
 
+var unit_id: int
 
 func _init() -> void:
 	super.set_popup_name("unit information popup")
@@ -51,6 +52,7 @@ func _ready() -> void:
 
 ## Fills the card with the unit's information. Call after add_to_tree().
 func set_unit_info(unit: Unit, game_data_manager: GameDataManager, can_issue_orders: Callable) -> void:
+	unit_id = unit.getId()
 	_portrait.texture = unit.type.texture
 	_name_label.text = unit.get_unit_name()
 	_owner_label.text = unit.player.player_name if unit.player != null else "Neutral"

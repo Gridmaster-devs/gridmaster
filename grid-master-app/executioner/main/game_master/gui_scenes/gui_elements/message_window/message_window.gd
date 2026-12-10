@@ -36,12 +36,17 @@ func _enqueue_message(message: String) -> void:
 	message_container.add_child(label)
 	_scroll_to_newest.call_deferred()
 
-## Keeps the newest message in view
+## Keeps the newest message in view. Scrolls on the next frame, once the new label
+## has its size. A signal connection rather than await: if the window is freed
+## first (e.g. the screen changes), Godot drops the connection instead of
+## resuming a function on a freed object.
 func _scroll_to_newest() -> void:
-	if is_inside_tree():
-		await get_tree().process_frame
-		if is_instance_valid(_scroll_container):
-			_scroll_container.scroll_vertical = int(_scroll_container.get_v_scroll_bar().max_value)
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_apply_scroll_to_newest):
+		get_tree().process_frame.connect(_apply_scroll_to_newest, CONNECT_ONE_SHOT)
+
+func _apply_scroll_to_newest() -> void:
+	if is_instance_valid(_scroll_container):
+		_scroll_container.scroll_vertical = int(_scroll_container.get_v_scroll_bar().max_value)
 	
 func _dequeue_message():
 	var oldest_message = message_queue.pop_front()

@@ -218,6 +218,51 @@ func test_multiplayer_sync_uses_server_round():
 	assert_eq(messages.count("======= Round 4 started =========="), 1)
 
 
+## The server owns the production countdown and sends the remaining turns in every
+## state update, so a state refresh in the middle of a round must not count down.
+func test_multiplayer_state_refresh_keeps_server_production_countdown() -> void:
+	_start_multiplayer(3)
+	var manager: GameDataManager = game_master.data_manager
+	var producer: Unit = null
+	for unit: Unit in manager.get_units().values():
+		if unit.get_player_id() == manager.get_client_player_id():
+			producer = unit
+			break
+	assert_not_null(producer, "The client player needs a unit")
+	if producer == null:
+		return
+	var produced_type: UnitType = manager.get_game_defintion().unit_types.values()[0]
+
+	game_master._on_game_state_received(_with_production(_state_update(3), producer, produced_type, 2))
+	assert_eq(manager.get_turn_number(), 3)
+	assert_true(producer.current_action is ProductionAction)
+	assert_eq(producer.current_action.remaining_turns, 2)
+
+	game_master._on_turn_ended(_with_production(_state_update(4), producer, produced_type, 1))
+	assert_eq(manager.get_turn_number(), 4)
+	assert_true(producer.current_action is ProductionAction)
+	assert_eq(producer.current_action.remaining_turns, 1)
+
+
+func _with_production(update: Dictionary, producer: Unit, produced_type: UnitType, remaining_turns: int) -> Dictionary:
+	for unit_state: Dictionary in update["units"]:
+		if unit_state["id"] == producer.getId():
+			unit_state["producing"] = true
+			unit_state["production_type_id"] = produced_type.type_id
+			unit_state["production_remaining_turns"] = remaining_turns
+	return update
+
+
+func test_multiplayer_rejects_a_game_file_that_is_not_json() -> void:
+	# A .tres can carry script code, so the client only reads the JSON format
+	# (GameDefinitionCodec) and never loads received bytes as a resource.
+	Global.game_type = Global.GameType.MULTIPLAYER
+	game_master.ui_state = GameMaster.UIState.PLAYER_SELECT
+	game_master._on_game_file_received(FileAccess.get_file_as_bytes("res://test_games/Production test.tres"), 1)
+	assert_null(game_master.data_manager, "A .tres file from the server should not be loaded")
+	assert_eq(game_master.ui_state, GameMaster.UIState.LOAD_GAME, "An unreadable game file ends the connection")
+
+
 func test_multiplayer_rejoin_announces_current_round_in_recreated_log():
 	_start_multiplayer(0)
 	game_master._on_game_state_received(_state_update(4))
