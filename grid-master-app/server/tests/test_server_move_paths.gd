@@ -93,6 +93,17 @@ func test_rejects_paths_longer_than_the_unit_can_move():
 	assert_false(_is_valid(long_path), "A very long path that walks back and forth")
 
 
+func test_rejects_overlong_paths_whatever_the_unit_speed():
+	# The speed comes from the game file, so it can't be the only limit.
+	unit.type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED] = 1000000
+	var path: Array = []
+	for i in MoveAction.MAX_PATH_LENGTH:
+		path.append(Vector2i(1, 1) if i % 2 == 0 else Vector2i(2, 1))
+	assert_true(_is_valid(path), "A path of exactly the longest length")
+	path.append(Vector2i(1, 1))
+	assert_false(_is_valid(path), "One tile more than the longest length")
+
+
 func test_uploaded_tile_movement_cost_is_capped():
 	var tile_type: TileType = server_node.server_state.data_manager.get_grid().strategic_tile_types.values()[0]
 	assert_eq(tile_type.attributes[TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT], 1)

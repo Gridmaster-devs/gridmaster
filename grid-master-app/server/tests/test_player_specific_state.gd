@@ -623,3 +623,15 @@ func test_single_player_and_server_simulate_identical_orders() -> void:
 		unit.current_action = null
 	master.free()
 	GameArgs.args[GameArgs.ArgType.UNIT_INITIATIVE_FUNC] = saved
+
+
+func test_a_turn_with_too_many_orders_applies_none_of_them() -> void:
+	GameArgs.initialize(server_state.data_manager, {})
+	var unit := add_test_unit(player_id, Vector2i(0, 0), 3)
+	add_test_unit(other_player_id, Vector2i(2, 2))
+	var orders: Array = []
+	orders.resize(server_node.MAX_ACTIONS_PER_TURN)
+	orders.append(move_order(unit, [Vector2i(0, 0), Vector2i(1, 0)]))
+	server_node._on_player_turn_end(PEER_ID, server_state.data_manager.get_turn_number(), orders)
+	assert_null(unit.current_action, "A queue over the limit is ignored as a whole")
+	assert_true(server_state.players_ended_turn.has(player_id), "The turn still counts as ended")

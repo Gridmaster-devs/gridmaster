@@ -7,9 +7,14 @@ extends UnitAction
 ## and the last item is always the final position of the unit.
 var path : Array[Vector2i]
 
+## Longest path a move order may have, in tiles. The unit's movement speed
+## limits the path too, but that value comes from the game file; without this
+## cap a game with a huge speed would let one order keep the turn loop busy.
+const MAX_PATH_LENGTH := 4096
+
 ## Validates the submitted path against the authoritative unit and terrain.
 static func is_valid_path(raw_path: Variant, unit: Unit, grid: GameGrid) -> bool:
-	if not raw_path is Array or raw_path.size() < 2:
+	if not raw_path is Array or raw_path.size() < 2 or raw_path.size() > MAX_PATH_LENGTH:
 		return false
 	var remaining: int = unit.get_move_speed()
 	var previous: Vector2i
