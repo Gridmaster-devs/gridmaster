@@ -36,7 +36,7 @@ func reset():
 			node.text = ""
 		PanelType.CHECKBOX:
 			var node : CheckBox = get_content() as CheckBox
-			node.set_pressed(false)
+			node.set_pressed_no_signal(false)
 		PanelType.DROPDOWN:
 			var node : OptionButton = get_content() as OptionButton
 			node.selected = 0
@@ -58,8 +58,10 @@ func get_value():
 			return index
 		PanelType.SPINBOX:
 			var node : SpinBox = get_content() as SpinBox
-			node.apply()
-			return node.get_line_edit().text as float
+			# The line edit can still show the previous unit's value until redraw.
+			if node.get_line_edit().is_editing():
+				node.apply()
+			return node.value
 			
 func set_value(val): 
 	match type:
@@ -68,7 +70,7 @@ func set_value(val):
 			node.text = val
 		PanelType.CHECKBOX:
 			var node : CheckBox = get_content() as CheckBox
-			node.set_pressed(val)
+			node.set_pressed_no_signal(val)
 		PanelType.DROPDOWN:
 			var node : OptionButton = get_content() as OptionButton
 			node.selected = val

@@ -48,6 +48,9 @@ func is_in_bounds(pos: Vector2i) -> bool:
 	return 0 <= pos.x and pos.x < getWidth() and 0 <= pos.y and pos.y < getHeight()
 
 
+## Highest movement cost a tile can have.
+const MAX_MOVEMENT_COST = 1000
+
 func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 	for x in attribute_grid.width: 
 		for y in attribute_grid.height: 
@@ -56,7 +59,9 @@ func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 			if strategic_tile_types.has(id):
 				continue
 			var grid_tile : TileType = TileType.new()
-			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, tile["movement"])
+			# The cost comes from a game file. MoveAction loops once per point
+			# of cost, so an absurd value would stall the turn.
+			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, clampi(int(tile["movement"]), 0, MAX_MOVEMENT_COST))
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.HIDING, tile["hiding"])
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION, tile["protection"])
 			grid_tile.type_id = id

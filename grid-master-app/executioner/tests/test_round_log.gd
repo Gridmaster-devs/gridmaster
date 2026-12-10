@@ -78,8 +78,9 @@ func _state_update(completed_turns: int) -> Dictionary:
 
 func _start_multiplayer(completed_turns: int) -> void:
 	Global.game_type = Global.GameType.MULTIPLAYER
+	game_master.ui_state = GameMaster.UIState.TEAM_SELECT
 	# Exercise the real file-received -> state-received sequence, including GUI replacement.
-	game_master._on_game_file_received(FileAccess.get_file_as_bytes("res://test_games/Production test.tres"), 1)
+	game_master._on_game_file_received(GameDefinitionCodec.encode(GAME)["bytes"], 1)
 	game_master._on_game_state_received(_state_update(completed_turns))
 
 
@@ -109,19 +110,29 @@ func test_local_completed_turns_announce_sequential_rounds_once():
 	assert_eq(messages, _log_text())
 
 
-func test_local_action_messages_precede_next_round():
+func test_local_action_messages_precede_next_round() -> void:
 	game_master.local_init_game(GAME)
 	var producer: Unit = game_master.data_manager.get_units().values()[0]
-	var produced_type := UnitType.new()
-	produced_type.unit_name = "Test unit"
-	produced_type.production_cost = 2
-	producer.current_action = ProductionAction.new(producer.get_player_id(), producer, game_master.data_manager, produced_type)
+	var produced_type: UnitType = producer.type.producible_units[0]
+	var same_name := UnitType.new()
+	same_name.unit_name = produced_type.unit_name
+	same_name.is_producible_unit = true
+	producer.type.producible_units = [produced_type, same_name]
+	var control: ProductionControlItem = load("res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/production_control_item.tscn").instantiate()
+	add_child_autofree(control)
+	control.setup(producer.getId(), game_master.data_manager)
+	control._selector.select(-1)
+	control._button.pressed.emit()
+	assert_null(producer.current_action)
+	control._selector.select(0)
+	control._button.pressed.emit()
+	assert_same((producer.current_action as ProductionAction).producible_unit, produced_type)
 	messages.clear()
 	game_master.end_turn()
 	# Turn processing copies units; release the action on the original unit too.
 	producer.current_action = null
 	assert_eq(messages, [
-		"[Unit %s] producing [Test unit] (1 turns remaining)" % producer.getId(),
+		"[Unit %s] producing [%s] (1 turns remaining)" % [producer.getId(), produced_type.unit_name],
 		"======= Round 2 started ==========",
 	])
 
@@ -175,20 +186,21 @@ func test_multiplayer_state_refresh_preserves_production_countdown() -> void:
 	assert_eq(production.remaining_turns, 1)
 
 
-func test_multiplayer_game_file_uses_and_removes_process_local_path() -> void:
-	var local_path: String = "user://server_game_%d.tres" % OS.get_process_id()
-	var file := FileAccess.open(local_path, FileAccess.WRITE)
-	assert_not_null(file)
-	if file == null:
-		return
-	file.store_string("Previous partial download")
-	file.close()
+func test_multiplayer_rejects_a_game_file_that_is_not_json() -> void:
+	# A .tres can carry script code, so the client only reads the JSON format
+	# (GameDefinitionCodec) and never loads received bytes as a resource.
+	Global.game_type = Global.GameType.MULTIPLAYER
+	game_master.ui_state = GameMaster.UIState.TEAM_SELECT
+	game_master._on_game_file_received(FileAccess.get_file_as_bytes("res://test_games/Production test.tres"), 1)
+	assert_null(game_master.data_manager, "A .tres file from the server should not be loaded")
+	assert_eq(game_master.ui_state, GameMaster.UIState.TEAM_SELECT)
 
+
+func test_multiplayer_ignores_a_game_file_outside_team_selection() -> void:
 	_start_multiplayer(0)
-	assert_eq(game_master.data_manager.get_game_name(), GAME.game_name)
-	assert_false(FileAccess.file_exists(local_path), "Remove the process-local file after loading it")
-	if FileAccess.file_exists(local_path):
-		DirAccess.remove_absolute(local_path)
+	var manager: GameDataManager = game_master.data_manager
+	game_master._on_game_file_received(GameDefinitionCodec.encode(GAME)["bytes"], 1)
+	assert_same(game_master.data_manager, manager, "A game file sent during a match should not replace the game")
 
 
 func test_multiplayer_rejoin_announces_current_round_in_recreated_log():

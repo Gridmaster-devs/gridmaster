@@ -49,6 +49,8 @@ func self_destruct():
 	queue_free()
 	
 func save_action_to_array(action_array : Array[Action]):
+	if is_queued_for_deletion():
+		return
 	var action : Action
 	if (child_panel != null):
 		action = child_panel.save_to_action()

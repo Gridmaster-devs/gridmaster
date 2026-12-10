@@ -2404,7 +2404,7 @@ attribute_value = 50.0
 script = ExtResource("9_8wdj3")
 attribute_name = "id"
 type = 1
-attribute_value = 0
+attribute_value = 6
 
 [sub_resource type="Resource" id="Resource_4wygq"]
 script = ExtResource("9_8wdj3")
@@ -2568,7 +2568,7 @@ attribute_value = 100.0
 script = ExtResource("9_8wdj3")
 attribute_name = "id"
 type = 1
-attribute_value = 1
+attribute_value = 7
 
 [sub_resource type="Resource" id="Resource_agcyj"]
 script = ExtResource("9_8wdj3")
@@ -2732,7 +2732,7 @@ attribute_value = 50.0
 script = ExtResource("9_8wdj3")
 attribute_name = "id"
 type = 1
-attribute_value = 2
+attribute_value = 8
 
 [sub_resource type="Resource" id="Resource_s0w80"]
 script = ExtResource("9_8wdj3")
@@ -2896,7 +2896,7 @@ attribute_value = 25.0
 script = ExtResource("9_8wdj3")
 attribute_name = "id"
 type = 1
-attribute_value = 3
+attribute_value = 9
 
 [sub_resource type="Resource" id="Resource_0g3kk"]
 script = ExtResource("9_8wdj3")
@@ -3060,7 +3060,7 @@ attribute_value = 100.0
 script = ExtResource("9_8wdj3")
 attribute_name = "id"
 type = 1
-attribute_value = 4
+attribute_value = 10
 
 [sub_resource type="Resource" id="Resource_mm1oh"]
 script = ExtResource("9_8wdj3")
@@ -3224,7 +3224,7 @@ attribute_value = 50.0
 script = ExtResource("9_8wdj3")
 attribute_name = "id"
 type = 1
-attribute_value = 5
+attribute_value = 11
 
 [sub_resource type="Resource" id="Resource_ogoym"]
 script = ExtResource("9_8wdj3")

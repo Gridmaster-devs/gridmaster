@@ -107,10 +107,12 @@ Multiplayer permits one pending mutation per client across `spawn`, `despawn`, a
 
 ### Notes
 
-- Source runs use port 8082. Server exports use port 443 for Docker and Azure. Override the port with `-- --port=N` after the scene path or set `GRIDMASTER_PORT`.
-- Source runs bind to `127.0.0.1`. The server accepts game uploads from anyone without authentication, and a game file can contain code, so don't expose it on a network you don't trust. To test from another device, set `GRIDMASTER_BIND=0.0.0.0` or pass `-- --bind=0.0.0.0` when running the server by hand.
-- **Old game files:** `game.tres`, `orcs_humans_elves.tres` and `game_cats_dogs*.tres` were saved before units had IDs, and the server rejects them. Re-saving them in the editor doesn't add the IDs, so use `test_games/Production test.tres` or a game made in the current editor.
-- **File size:** uploads and game file downloads are limited to 10 MB, the WebSocket buffer size. `game editor test.tres` is 25 MB and doesn't fit.
+- **Port:** source runs use port 8082, which is the client's local server preset. An exported server listens on port 443 unless told otherwise. On Linux, including WSL, ports below 1024 need root. Override the port with `-- --port=N` after the scene path, or set `GRIDMASTER_PORT`. The Docker image runs the server as a non-root user on port 8080 (`GRIDMASTER_PORT=8080` in `server.Dockerfile`); compose maps it to 8082 and the Azure ingress forwards to it.
+- **Network access:** source runs listen on `127.0.0.1` only; an exported server listens on all interfaces. Anyone who can reach the server can upload a game and replace the one being played; no password is needed. An uploaded game is plain data and can't run code (see [game-file-format.md](game-file-format.md)). To test from another device, set `GRIDMASTER_BIND=0.0.0.0` (or pass `-- --bind=0.0.0.0` when running the server by hand). The developer console is then switched off on that server.
+- **One connection per team:** the server gives a team to the first client that picks it and ignores later requests for the same team until that client disconnects.
+- **Game file format on the network:** the client converts the selected `.tres` to a JSON game file before uploading, and the server and joining clients only read that JSON format. See [game-file-format.md](game-file-format.md).
+- **Old game files:** `game_cats_dogs*.tres` were saved before units had IDs. They upload and play; unit types get IDs in file order. The game editor gives such units IDs when it imports the game.
+- **File size:** an encoded game can be at most 9 MB (the WebSocket buffers are 10 MB). The JSON file is about a third of the size of the `.tres`.
 
 ## Docker compose
 

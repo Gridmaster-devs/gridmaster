@@ -49,7 +49,8 @@ func _update_none_warning(_changed = null) -> void:
 # EVERY TYPE OF ACTION SUBPANEL MUST HAVE THIS FUNCTION
 func save_to_action() -> MoveCost:
 	var mc := MoveCost.new()
-	resource_amount.apply()
+	if resource_amount.get_line_edit().is_editing():
+		resource_amount.apply()
 	mc.cost_resource = HelperFuncs.get_text_selected(resource_box)
 	mc.amount = int(resource_amount.value)
 	mc.mode = mode_box.get_selected_id() as MoveCost.Mode

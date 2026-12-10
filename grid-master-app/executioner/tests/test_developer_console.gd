@@ -668,7 +668,10 @@ func DEBUG_click(position: Vector2) -> void:
 func DEBUG_prepare_network_game() -> Dictionary:
 	Global.game_type = Global.GameType.MULTIPLAYER
 	Networking._server_endpoint = "ws://127.0.0.1:8082"
-	game_master._on_game_file_received(FileAccess.get_file_as_bytes("res://test_games/Production test.tres"), 1)
+	# The client only accepts a game file while choosing a team, and only in
+	# the JSON format the server sends (see GameDefinitionCodec).
+	game_master.ui_state = GameMaster.UIState.TEAM_SELECT
+	game_master._on_game_file_received(GameDefinitionCodec.encode(GAME)["bytes"], 1)
 	var units: Array[Dictionary] = []
 	for unit: Unit in game_master.data_manager.get_units().values():
 		units.append({

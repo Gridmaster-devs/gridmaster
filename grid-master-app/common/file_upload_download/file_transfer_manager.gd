@@ -103,7 +103,8 @@ func upload_data(filetypes : String, resource : bool) -> void:
 		dialog.display_mode = FileDialog.DISPLAY_LIST # Files will be shown as a list and not as thumbnails
 		dialog.add_filter(filetypes) # Filter which filetypes can be uploaded
 		
-		dialog.file_selected.connect(_finish_local_upload) # If the user selects a file
+		# FileDialog emits file_selected before hiding. Upload handlers may open another exclusive window.
+		dialog.file_selected.connect(_finish_local_upload, CONNECT_DEFERRED)
 		dialog.close_requested.connect(_local_upload_cancelled) # If the user closes the dialog window
 		dialog.get_cancel_button().pressed.connect(_local_upload_cancelled) # If the user presses "cancel"
 		current_dialog = dialog
@@ -129,14 +130,11 @@ func _finish_local_download(path : String) -> void:
 func _finish_web_upload(_file_name : String, _file_type : String, file_data : String) -> void:
 	if (is_type_resource == true):
 		
-		var dir := DirAccess.create_temp("temp", false)
-		var path : String = dir.get_current_dir() + "res.tres"
-		
-		var file = FileAccess.open(path, FileAccess.WRITE)
-		file.store_buffer(Marshalls.base64_to_raw(file_data))
-		file.close()
-		
-		var resource = ResourceLoader.load(path)
+		var resource := load_checked_tres(Marshalls.base64_to_raw(file_data))
+		if resource == null:
+			file_upload_cancelled.emit()
+			_process_done()
+			return
 		resource_uploaded.emit(resource)
 	else:
 		file_uploaded.emit(var_to_bytes(file_data))
@@ -158,7 +156,7 @@ func _web_upload_cancelled() -> void:
 ## Called by the dialog window if the user selects a file.
 func _finish_local_upload(path : String) -> void:
 	if (is_type_resource == true):
-		var data = ResourceLoader.load(path)
+		var data = load_checked_tres(FileAccess.get_file_as_bytes(path))
 		if (data == null):
 			file_upload_cancelled.emit()
 		else:
@@ -182,6 +180,31 @@ func _local_upload_cancelled() -> void:
 	
 	_process_done()
 	
+
+## Loads a .tres file that a user picked. Returns null, after telling the
+## user why, when the file isn't one of the project's own data files.
+##
+## Never call ResourceLoader.load() directly on a file the user chose: a
+## resource file can carry script code that Godot runs while loading it.
+## TresValidator rejects such files and returns a cleaned copy of the text.
+static func load_checked_tres(file_data: PackedByteArray) -> Resource:
+	const CHECKED_PATH := "user://checked_upload.tres"
+	var checked := TresValidator.sanitize_bytes(file_data)
+	if not checked["valid"]:
+		GML.log("Refused to open a file: %s" % checked["reason"], GML.LogLevel.ERROR)
+		OS.alert("This file can't be opened.\n\n%s" % checked["reason"], "Unsupported file")
+		return null
+	var file := FileAccess.open(CHECKED_PATH, FileAccess.WRITE)
+	if file == null:
+		GML.log("Couldn't write %s (error %s)." % [CHECKED_PATH, FileAccess.get_open_error()], GML.LogLevel.ERROR)
+		return null
+	file.store_string(checked["text"])
+	file.close()
+	# CACHE_MODE_IGNORE: read the file again even if this path was loaded before.
+	var resource := ResourceLoader.load(CHECKED_PATH, "", ResourceLoader.CACHE_MODE_IGNORE)
+	DirAccess.remove_absolute(CHECKED_PATH)
+	return resource
+
 
 ## Frees resources and sets the FTM object to a neutral state.
 ##
