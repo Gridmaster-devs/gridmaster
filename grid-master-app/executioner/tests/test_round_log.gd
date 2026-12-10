@@ -78,8 +78,9 @@ func _state_update(completed_turns: int) -> Dictionary:
 
 func _start_multiplayer(completed_turns: int) -> void:
 	Global.game_type = Global.GameType.MULTIPLAYER
+	game_master.ui_state = GameMaster.UIState.TEAM_SELECT
 	# Exercise the real file-received -> state-received sequence, including GUI replacement.
-	game_master._on_game_file_received(FileAccess.get_file_as_bytes("res://test_games/Production test.tres"), 1)
+	game_master._on_game_file_received(GameDefinitionCodec.encode(GAME)["bytes"], 1)
 	game_master._on_game_state_received(_state_update(completed_turns))
 
 

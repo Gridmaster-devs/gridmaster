@@ -51,12 +51,19 @@ func _start_upload() -> void:
 		_done(false, "game file not found: %s" % upload_path)
 		return
 	net.connected_for_upload_signal.connect(_send_upload)
-	net.game_upload_result_received.connect(func(ok: bool): _done(ok, "server %s the upload" % ("accepted" if ok else "rejected")))
+	net.game_upload_result_received.connect(func(ok: bool): _done(ok, "server accepted the upload" if ok else "server rejected the upload: %s" % net.last_upload_reason))
 	net.connect_for_upload(url)
 
 
 func _send_upload() -> void:
-	var bytes := FileAccess.get_file_as_bytes(upload_path)
+	# The game file in the repo is trusted, so it can be loaded as a resource.
+	# The server only accepts the JSON game file format.
+	var game := load(upload_path) as GameDefinitionResource
+	var encoded := GameDefinitionCodec.encode(game)
+	if not encoded["ok"]:
+		_done(false, "can't encode %s: %s" % [upload_path.get_file(), encoded["reason"]])
+		return
+	var bytes: PackedByteArray = encoded["bytes"]
 	_log("uploading %s (%d bytes)" % [upload_path.get_file(), bytes.size()])
 	net.upload_game_file.rpc_id(net.SERVER_PEER_ID, bytes)
 

@@ -276,7 +276,9 @@ func get_layer(layer_id: int) -> Array2D:
 #imports a map from a "MapPainterRes" resource
 #The resource has to be exported from the same type of MapPainter
 func import(path: String) -> void:
-	var res: MapPainterRes = ResourceLoader.load(path) as MapPainterRes
+	var res := FileTransferManager.load_checked_tres(FileAccess.get_file_as_bytes(path)) as MapPainterRes
+	if res == null:
+		return
 	import_from_resource(res)
 
 func import_from_resource(res: MapPainterRes) -> void: 
