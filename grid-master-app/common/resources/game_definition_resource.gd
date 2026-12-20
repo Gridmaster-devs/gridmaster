@@ -100,10 +100,10 @@ func load_resource_visibility() -> Dictionary[String, bool]:
 func save_winning_unit_ids(ids: Array[int]) -> void:
 	winning_unit_ids = ids.duplicate()
 
-## Returns the winning unit IDs, including the units that older games mark with the unit attribute.
-func load_winning_unit_ids() -> Array[int]:
-	var ids: Array[int] = winning_unit_ids.duplicate()
-	for unit in units:
-		if unit != null and unit.get_attribute_value(LEGACY_WINS_WHEN_PRODUCED) == true and unit.id >= 0 and not ids.has(unit.id):
-			ids.append(unit.id)
-	return ids
+## Whether an older game or unit file marks the unit as winning with the unit attribute.
+## true, or a number other than 0, counts as winning.
+static func is_legacy_winning_unit(unit: UnitResource) -> bool:
+	var value: Variant = unit.get_attribute_value(LEGACY_WINS_WHEN_PRODUCED)
+	if value is bool:
+		return value
+	return (value is int or value is float) and value != 0

@@ -148,7 +148,6 @@ func test_old_games_with_the_unit_attribute_still_win_by_production() -> void:
 
 	assert_true(game_def.unit_types[5].wins_when_produced)
 	assert_false(game_def.unit_types[6].wins_when_produced)
-	assert_eq(game_resource.load_winning_unit_ids(), [5] as Array[int])
 
 
 func test_bundled_game_with_unit_attribute_keeps_its_winning_unit() -> void:
@@ -157,4 +156,3 @@ func test_bundled_game_with_unit_attribute_keeps_its_winning_unit() -> void:
 	game_def.initUnitTypesFromResource(game_resource, ids)
 	var winners: Array = game_def.unit_types.values().filter(func(type: UnitType) -> bool: return type.wins_when_produced)
 	assert_eq(winners.size(), 1)
-	assert_eq(game_resource.load_winning_unit_ids().size(), 1)

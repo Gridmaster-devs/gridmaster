@@ -257,7 +257,7 @@ func sync_winning_units(units: Array[UnitResource]) -> void:
 		child.queue_free()
 	_winning_unit_order.clear()
 	for unit in units:
-		if unit.get_attribute_value(GameDefinitionResource.LEGACY_WINS_WHEN_PRODUCED) == true and not _winning_unit_ids.has(unit.id):
+		if GameDefinitionResource.is_legacy_winning_unit(unit) and not _winning_unit_ids.has(unit.id):
 			_winning_unit_ids.append(unit.id)
 		unit.remove_attribute(GameDefinitionResource.LEGACY_WINS_WHEN_PRODUCED)
 		if _winning_unit_order.has(unit.id):
@@ -289,14 +289,13 @@ func import_winning_unit_ids(ids: Array[int]) -> void:
 
 ## Returns the IDs that the units of a loaded game get in the editor for the game's winning unit IDs.
 ## Units can get a new ID when they are installed (see EditorMain.prepare_units()), so each
-## unit is matched by the ID it had in the file.
+## unit is matched by the ID it had in the file, read the same way as the executioner reads it.
 static func plan_winning_unit_ids(game: GameDefinitionResource, planned_ids: Dictionary[UnitResource, int]) -> Array[int]:
-	var file_ids := game.load_winning_unit_ids()
 	var out: Array[int] = []
 	for unit: UnitResource in planned_ids:
-		var file_id: Variant = unit.get_attribute_value("id")
-		var wins: bool = unit.get_attribute_value(GameDefinitionResource.LEGACY_WINS_WHEN_PRODUCED) == true \
-			or (file_id is int and file_ids.has(file_id))
+		var file_id: Variant = UnitType.parse_type_id(unit.get_attribute_value("id"))
+		var wins: bool = GameDefinitionResource.is_legacy_winning_unit(unit) \
+			or (file_id != null and game.winning_unit_ids.has(file_id))
 		if wins and not out.has(planned_ids[unit]):
 			out.append(planned_ids[unit])
 	return out

@@ -1014,6 +1014,26 @@ func test_winning_unit_follows_the_new_id_its_unit_gets_on_load() -> void:
 	assert_eq(GameRules.plan_winning_unit_ids(game, planned), [8] as Array[int])
 
 
+func test_old_attribute_on_one_of_two_same_id_units_marks_only_that_unit() -> void:
+	var castle: UnitResource = _make_unit("Castle", 3)
+	castle.set_attribute("wins_when_produced", true)
+	var copy: UnitResource = _make_unit("Castle copy", 3)
+	var game := GameDefinitionResource.new()
+	var planned: Dictionary[UnitResource, int] = {castle: 3, copy: 8}
+	assert_eq(GameRules.plan_winning_unit_ids(game, planned), [3] as Array[int])
+
+
+func test_winning_units_are_read_like_the_executioner_reads_them() -> void:
+	var float_id: UnitResource = _make_unit("Float ID", 0)
+	float_id.set_attribute("id", 3.0)
+	var numeric_flag: UnitResource = _make_unit("Numeric flag", 4)
+	numeric_flag.set_attribute("wins_when_produced", 1)
+	var game := GameDefinitionResource.new()
+	game.save_winning_unit_ids([3] as Array[int])
+	var planned: Dictionary[UnitResource, int] = {float_id: 3, numeric_flag: 4}
+	assert_eq(GameRules.plan_winning_unit_ids(game, planned), [3, 4] as Array[int])
+
+
 func test_unit_editor_no_longer_has_the_winning_checkbox() -> void:
 	assert_null(unit_editor.find_child("Wins when produced", true, false))
 
