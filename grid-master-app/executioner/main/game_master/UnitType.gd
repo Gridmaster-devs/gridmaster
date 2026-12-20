@@ -46,6 +46,9 @@ const attribute_conversion_table : Dictionary[String, UNIT_ATTRIBUTE_TYPE] = {
 	"morale" : UNIT_ATTRIBUTE_TYPE.INITIAL_MORALE
 }
 
+## Largest allowed value of any numeric attribute, so values stay far from integer overflow
+const _ATTRIBUTE_MAX_VALUE : int = 1_000_000_000
+
 ## Smallest allowed value of each numeric attribute. Attributes not listed have no lower limit.
 const _ATTRIBUTE_MIN_VALUES : Dictionary[UNIT_ATTRIBUTE_TYPE, float] = {
 	UNIT_ATTRIBUTE_TYPE.ATTACK: 0,
@@ -158,17 +161,19 @@ static func _init_attributes(unit_type: UnitType, unit_resource: UnitResource) -
 	# Only combat attributes are stored here, the others are read above
 	for key: String in attribute_conversion_table:
 		var attr_type: UNIT_ATTRIBUTE_TYPE = attribute_conversion_table[key]
-		var value: Variant = _parse_attribute(attr_type, unit_resource.get_attribute_value(key))
+		var raw_value: Variant = unit_resource.get_attribute_value(key)
+		var value: Variant = _parse_attribute(attr_type, raw_value)
 		if value == null:
 			value = _default_attribute(attr_type)
-			GML.log("Unit type %s: attribute %s is missing or invalid (%s), using %s." % [unit_type.unit_name, key, str(unit_resource.get_attribute_value(key)), str(value)], GML.LogLevel.WARN)
+			GML.log("Unit type %s: attribute %s is missing or invalid (%s), using %s." % [unit_type.unit_name, key, str(raw_value), str(value)], GML.LogLevel.WARN)
 		unit_type.attributes[attr_type] = value
 
 
 ## Checks a combat attribute value read from a game file and returns it in the form the game uses,
 ## or null if it is missing or can't be used.
 ## CAPTURABLE becomes a CAPTURABLE_TYPE (true/false are accepted), MOVEMENT_TYPE a UNIT_MOVEMENT_TYPE.
-## Numbers keep their int or float type and are raised to the attribute's minimum (see _ATTRIBUTE_MIN_VALUES).
+## Numbers keep their int or float type and are clamped to the attribute's minimum (see _ATTRIBUTE_MIN_VALUES)
+## and to +-_ATTRIBUTE_MAX_VALUE.
 static func _parse_attribute(attr_type: UNIT_ATTRIBUTE_TYPE, raw_value: Variant) -> Variant:
 	if raw_value is bool:
 		if attr_type == UNIT_ATTRIBUTE_TYPE.CAPTURABLE:
@@ -181,13 +186,12 @@ static func _parse_attribute(attr_type: UNIT_ATTRIBUTE_TYPE, raw_value: Variant)
 			return _parse_enum_value(CAPTURABLE_TYPE, raw_value)
 		UNIT_ATTRIBUTE_TYPE.MOVEMENT_TYPE:
 			return _parse_enum_value(UNIT_MOVEMENT_TYPE, raw_value)
-	if not _ATTRIBUTE_MIN_VALUES.has(attr_type):
+	var min_value: float = _ATTRIBUTE_MIN_VALUES.get(attr_type, -_ATTRIBUTE_MAX_VALUE)
+	if raw_value >= min_value and raw_value <= _ATTRIBUTE_MAX_VALUE:
 		return raw_value
-	var min_value: float = _ATTRIBUTE_MIN_VALUES[attr_type]
-	if raw_value >= min_value:
-		return raw_value
-	GML.log("Attribute %s is %s, below its minimum %s." % [UNIT_ATTRIBUTE_TYPE.find_key(attr_type), str(raw_value), str(min_value)], GML.LogLevel.WARN)
-	return int(min_value) if raw_value is int else min_value
+	var clamped: float = clampf(raw_value, min_value, _ATTRIBUTE_MAX_VALUE)
+	GML.log("Attribute %s is %s, outside %s..%d. Using %s." % [UNIT_ATTRIBUTE_TYPE.find_key(attr_type), str(raw_value), str(min_value), _ATTRIBUTE_MAX_VALUE, str(clamped)], GML.LogLevel.WARN)
+	return int(clamped) if raw_value is int else clamped
 
 
 ## Returns the number as an int if it is a whole number that is one of the enum's values, otherwise null
@@ -212,7 +216,8 @@ static func _get_int(unit_resource: UnitResource, key: String, default: int) -> 
 	var value: Variant = unit_resource.get_attribute_value(key)
 	if value is int:
 		return value
-	if value is float and is_finite(value):
+	# Larger floats would overflow when turned into an int
+	if value is float and absf(value) <= UnitResource.MAX_ID:
 		return int(value)
 	if value is String and value.is_valid_int():
 		return value.to_int()

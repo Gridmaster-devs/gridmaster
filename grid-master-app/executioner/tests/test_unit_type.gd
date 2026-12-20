@@ -175,3 +175,14 @@ func test_wrong_type_numbers_use_default() -> void:
 	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MAX_HP], 1)
 	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.ATTACK], 0)
 	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.ARMOR], 0)
+
+
+func test_huge_numbers_are_clamped_instead_of_overflowing() -> void:
+	unit_resource.set_attribute("id", 1e20)
+	unit_resource.set_attribute("health", 1e300)
+	unit_resource.set_attribute("victory_points", -1e300)
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource, 5)
+	assert_eq(unit_type.type_id, 5)
+	var unit := Unit.new(unit_type, 1, Player.DEBUG_new_player(), Vector2i.ZERO)
+	assert_eq(unit.hp, 1_000_000_000)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.VICTORY_POINTS], -1e9)
