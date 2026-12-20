@@ -115,3 +115,23 @@ func test_producible_unit_ids_from_json_floats_resolve() -> void:
 	producer.producible_units_ids = [5.0, "5", null]
 	producer.populate_producible_units({5: target})
 	assert_eq(producer.producible_units, [target])
+
+
+func test_json_style_values_load() -> void:
+	unit_resource.set_attribute("id", 7.0)
+	unit_resource.set_attribute("production_cost", 3.0)
+	unit_resource.set_attribute("is_producible_unit", 1.0)
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_eq(unit_type.type_id, 7)
+	assert_eq(unit_type.production_turns, 3)
+	assert_true(unit_type.is_producible_unit)
+
+
+func test_wrong_type_metadata_falls_back() -> void:
+	unit_resource.set_attribute("id", [1])
+	unit_resource.set_attribute("is_production_unit", "yes")
+	unit_resource.set_attribute("texture", "not a texture")
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource, 42)
+	assert_eq(unit_type.type_id, 42)
+	assert_false(unit_type.is_production_unit)
+	assert_null(unit_type.texture)

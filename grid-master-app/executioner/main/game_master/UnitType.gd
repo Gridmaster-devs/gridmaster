@@ -99,30 +99,35 @@ func checkAttributes() -> void:
 ## Combat attribute values are taken as they are; checkAttributes() fills in missing ones.
 static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int = 0) -> UnitType:
 	var unit_type = UnitType.new()
-	var raw_id = unit_resource.get_attribute_value("id")
-	unit_type.type_id = int(raw_id) if raw_id != null else fallback_id
+	_init_metadata(unit_type, unit_resource, fallback_id)
+	_init_production(unit_type, unit_resource)
+	_init_actions(unit_type, unit_resource)
+	_init_attributes(unit_type, unit_resource)
+	unit_type.checkAttributes()
+	return unit_type
 
-	var raw_name = unit_resource.get_attribute_value("name")
-	unit_type.unit_name = str(raw_name) if raw_name != null else ""
-	var raw_desc = unit_resource.get_attribute_value("description")
-	unit_type.description = str(raw_desc) if raw_desc != null else ""
-	unit_type.texture = unit_resource.get_attribute_value("texture")
 
-	var is_production_unit: Variant = unit_resource.get_attribute_value("is_production_unit")
-	unit_type.is_production_unit = bool(is_production_unit) if is_production_unit != null else false
-	unit_type.is_producible_unit = unit_resource.get_attribute_value("is_producible_unit") == true
-	var wins_when_produced: Variant = unit_resource.get_attribute_value("wins_when_produced")
-	unit_type.wins_when_produced = bool(wins_when_produced) if wins_when_produced != null else false
+static func _init_metadata(unit_type: UnitType, unit_resource: UnitResource, fallback_id: int) -> void:
+	unit_type.type_id = _get_int(unit_resource, "id", fallback_id)
+	unit_type.unit_name = _get_string(unit_resource, "name")
+	unit_type.description = _get_string(unit_resource, "description")
+	var texture: Variant = unit_resource.get_attribute_value("texture")
+	unit_type.texture = texture if texture is Texture2D else null
 
-	var turns: Variant = unit_resource.get_attribute_value("production_cost")
+
+static func _init_production(unit_type: UnitType, unit_resource: UnitResource) -> void:
+	unit_type.is_production_unit = _get_bool(unit_resource, "is_production_unit")
+	unit_type.is_producible_unit = _get_bool(unit_resource, "is_producible_unit")
+	unit_type.wins_when_produced = _get_bool(unit_resource, "wins_when_produced")
 	# Producing takes at least one turn. Games made with older editors can have 0, which never finished.
-	unit_type.production_turns = maxi(1, int(turns)) if turns != null else 1
+	unit_type.production_turns = maxi(1, _get_int(unit_resource, "production_cost", 1))
 	unit_type.production_costs = unit_resource.get_production_costs()
+	var producible_ids: Variant = unit_resource.get_attribute_value("producible_units")
+	if producible_ids is Array:
+		unit_type.producible_units_ids = producible_ids
 
-	var producible_units_from_resource = unit_resource.get_attribute_value("producible_units")
-	if producible_units_from_resource is Array:
-		unit_type.producible_units_ids = producible_units_from_resource
 
+static func _init_actions(unit_type: UnitType, unit_resource: UnitResource) -> void:
 	for action in unit_resource.load_actions():
 		if action is ConsumeProduce:
 			unit_type.consume_produce_actions.append(action)
@@ -132,6 +137,8 @@ static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int 
 			else:
 				GML.log("Unit type %s has more than one move cost, only the first one is used." % unit_type.unit_name, GML.LogLevel.WARN)
 
+
+static func _init_attributes(unit_type: UnitType, unit_resource: UnitResource) -> void:
 	# Only combat attributes are stored here, the others are read above.
 	# Missing ones are left out and filled in by checkAttributes().
 	for key: String in attribute_conversion_table:
@@ -139,8 +146,38 @@ static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int 
 		if value != null:
 			unit_type.attributes[attribute_conversion_table[key]] = value
 
-	unit_type.checkAttributes()
-	return unit_type
+
+## Reads a whole number attribute. Floats (as in JSON) are truncated. Missing or not a number gives the default.
+static func _get_int(unit_resource: UnitResource, key: String, default: int) -> int:
+	var value: Variant = unit_resource.get_attribute_value(key)
+	if value is int:
+		return value
+	if value is float and is_finite(value):
+		return int(value)
+	if value is String and value.is_valid_int():
+		return value.to_int()
+	if value != null:
+		GML.log("Unit attribute %s should be a whole number, got %s. Using %d." % [key, str(value), default], GML.LogLevel.WARN)
+	return default
+
+
+## Reads a yes/no attribute. Numbers count as true when not 0. Missing or anything else gives false.
+static func _get_bool(unit_resource: UnitResource, key: String) -> bool:
+	var value: Variant = unit_resource.get_attribute_value(key)
+	if value is bool:
+		return value
+	if value is int or value is float:
+		return value != 0
+	if value != null:
+		GML.log("Unit attribute %s should be true or false, got %s. Using false." % [key, str(value)], GML.LogLevel.WARN)
+	return false
+
+
+## Reads a text attribute. Missing gives an empty string, anything else is turned into text.
+static func _get_string(unit_resource: UnitResource, key: String) -> String:
+	var value: Variant = unit_resource.get_attribute_value(key)
+	return str(value) if value != null else ""
+
 
 func populate_producible_units(unit_types_dict: Dictionary[int, UnitType]) -> void:
 	producible_units.clear()
