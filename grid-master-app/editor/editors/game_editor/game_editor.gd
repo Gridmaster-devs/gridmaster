@@ -83,6 +83,7 @@ func _reload() -> void:
 
 func _sync_ui() -> void: 
 	_sync_team_uis()
+	_game_rules.sync_winning_units(editor_main.get_units())
 	_sync_player_uis()
 	_sync_player_key_units()
 
@@ -349,6 +350,8 @@ func _on_player_name_changed(new_player_name: String, sender: PlayerUi) -> void:
 func _on_tab_changed(tab_id: int) -> void:
 	if tab_id == MAP_TAB_ID:
 		_sync_player_libraries()
+	elif tab_id == GAME_RULES_TAB_ID:
+		_game_rules.sync_winning_units(editor_main.get_units())
 
 #resources#
 func _on_resources_changed(resources: Array[String], old_name: String, new_name: String) -> void:
@@ -373,6 +376,7 @@ func save_to_file():
 		dialog.popup_centered()
 		return
 	var units = editor_main.get_units()
+	_game_rules.sync_winning_units(units)
 	var map = editor_main.getMap()
 	
 	var game_name = get_game_name()
@@ -390,6 +394,7 @@ func save_to_file():
 	game_resource.save_resource_icons(_game_rules.get_resource_icons())
 	game_resource.save_resource_abbreviations(_game_rules.get_resource_abbreviations())
 	game_resource.save_resource_visibility(_game_rules.get_resource_visibility())
+	game_resource.save_winning_unit_ids(_game_rules.get_winning_unit_ids())
 	ftm.download_data(game_resource, game_name + ".tres", "*.tres", true)
 
 func load_from_file() -> void:
@@ -401,6 +406,7 @@ func load_from_resource(resource : GameDefinitionResource) -> void:
 	if planned_ids.is_empty() and not incoming_units.is_empty():
 		return
 
+	_game_rules.import_winning_unit_ids(GameRules.plan_winning_unit_ids(resource, planned_ids))
 	# Action panels need the incoming resource names when units are installed.
 	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons(), resource.load_resource_abbreviations(), resource.load_resource_visibility())
 	editor_main.install_units(planned_ids)

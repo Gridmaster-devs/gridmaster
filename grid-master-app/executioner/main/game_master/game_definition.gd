@@ -54,7 +54,12 @@ func initUnitTypesFromResource(game_definition : GameDefinitionResource,
 	var next_free_id: int = 0
 	for unit in gd_units:
 		var cur_unit_type: UnitType = UnitType.initFromUnitResource(unit)
-		var has_explicit_id: bool = UnitType.parse_type_id(unit.get_attribute_value("id")) != null
+		var explicit_id: Variant = UnitType.parse_type_id(unit.get_attribute_value("id"))
+		var has_explicit_id: bool = explicit_id != null
+		# Matched by the ID in the file, so a unit that gets a new ID below still wins.
+		# UnitType has already read the unit attribute that older games use.
+		if has_explicit_id and game_definition.winning_unit_ids.has(explicit_id):
+			cur_unit_type.wins_when_produced = true
 		if not has_explicit_id or unit_types.has(cur_unit_type.type_id):
 			# Ascending IDs keep the server and clients in agreement.
 			while reserved_ids.has(next_free_id):

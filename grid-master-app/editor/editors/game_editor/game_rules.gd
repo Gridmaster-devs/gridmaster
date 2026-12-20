@@ -4,6 +4,7 @@ class_name GameRules
 
 @onready var _combat_speed_ui: LineEdit = $"EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Combat speed/LineEdit"
 @onready var _resources_box: VBoxContainer = $"EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Resources"
+@onready var _winning_units_box: VBoxContainer = $"EditorPanel/TopVBox/ScrollContainer/ContentsVBox/WinningConditions/Units"
 
 #constants
 const MAX_RESOURCES = 10
@@ -19,6 +20,10 @@ var _resource_icon_uis: Array[TextureRect] = []
 var _resource_visibility_uis: Array[CheckBox] = []
 var _resource_abbreviation_is_default: Array[bool] = []
 var _setting_abbreviation: bool = false
+## IDs of the unit types whose production wins the game
+var _winning_unit_ids: Array[int] = []
+## Unit IDs in the order the winning unit checkboxes are shown
+var _winning_unit_order: Array[int] = []
 var _abbreviation_regex := RegEx.new()
 
 signal rules_changed(rules: Dictionary[String, Variant])
@@ -33,6 +38,7 @@ func _ready() -> void:
 	#resources
 	_abbreviation_regex.compile("^[A-Za-z]{1,4}$")
 	_init_resource_uis()
+	TooltipHelper.apply($"EditorPanel/TopVBox/ScrollContainer/ContentsVBox/WinningConditions/Label", "game", "winning_units")
 
 #adds name, abbreviation and icon controls for each resource slot.
 func _init_resource_uis() -> void:
@@ -241,6 +247,59 @@ func validate_resource_abbreviations() -> String:
 		if _abbreviation_regex.search(abbreviation) == null:
 			return "Resource '%s' needs a 1–4 letter ASCII abbreviation." % resource_name
 	return ""
+
+## Shows a checkbox for each unit type: producing a checked one wins the game.
+## A unit marked with the old "wins_when_produced" attribute (from an old game or unit file) is
+## checked and the attribute removed, so the game editor is the only place the setting lives.
+func sync_winning_units(units: Array[UnitResource]) -> void:
+	for child in _winning_units_box.get_children():
+		_winning_units_box.remove_child(child)
+		child.queue_free()
+	_winning_unit_order.clear()
+	for unit in units:
+		if unit.get_attribute_value(GameDefinitionResource.LEGACY_WINS_WHEN_PRODUCED) == true and not _winning_unit_ids.has(unit.id):
+			_winning_unit_ids.append(unit.id)
+		unit.remove_attribute(GameDefinitionResource.LEGACY_WINS_WHEN_PRODUCED)
+		if _winning_unit_order.has(unit.id):
+			continue
+		_winning_unit_order.append(unit.id)
+		var checkbox := CheckBox.new()
+		checkbox.text = unit.name if unit.name != "" else "Unnamed unit"
+		checkbox.button_pressed = _winning_unit_ids.has(unit.id)
+		checkbox.toggled.connect(_on_winning_unit_toggled.bind(unit.id))
+		_winning_units_box.add_child(checkbox)
+
+func _on_winning_unit_toggled(pressed: bool, unit_id: int) -> void:
+	if pressed and not _winning_unit_ids.has(unit_id):
+		_winning_unit_ids.append(unit_id)
+	elif not pressed:
+		_winning_unit_ids.erase(unit_id)
+
+## Returns the IDs of the checked unit types that still exist, in the order they are shown
+func get_winning_unit_ids() -> Array[int]:
+	var out: Array[int] = []
+	for unit_id in _winning_unit_order:
+		if _winning_unit_ids.has(unit_id):
+			out.append(unit_id)
+	return out
+
+## Sets the checked unit types. Call sync_winning_units() afterwards to show them.
+func import_winning_unit_ids(ids: Array[int]) -> void:
+	_winning_unit_ids = ids.duplicate()
+
+## Returns the IDs that the units of a loaded game get in the editor for the game's winning unit IDs.
+## Units can get a new ID when they are installed (see EditorMain.prepare_units()), so each
+## unit is matched by the ID it had in the file.
+static func plan_winning_unit_ids(game: GameDefinitionResource, planned_ids: Dictionary[UnitResource, int]) -> Array[int]:
+	var file_ids := game.load_winning_unit_ids()
+	var out: Array[int] = []
+	for unit: UnitResource in planned_ids:
+		var file_id: Variant = unit.get_attribute_value("id")
+		var wins: bool = unit.get_attribute_value(GameDefinitionResource.LEGACY_WINS_WHEN_PRODUCED) == true \
+			or (file_id is int and file_ids.has(file_id))
+		if wins and not out.has(planned_ids[unit]):
+			out.append(planned_ids[unit])
+	return out
 
 ## Fills the resource slots in order. Slots without a resource are left as None.
 ## Games made before resource icons existed have no icons.

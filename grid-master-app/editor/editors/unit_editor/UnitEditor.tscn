@@ -215,21 +215,6 @@ text = "Production unit"
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="Wins when produced" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production" instance=ExtResource("3_ad1yx")]
-layout_mode = 2
-attribute_name = "wins_when_produced"
-text = "Wins when produced"
-type = 1
-
-[node name="Label" type="Label" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Wins when produced"]
-layout_mode = 2
-size_flags_horizontal = 3
-text = "Wins when produced"
-
-[node name="CheckBox" type="CheckBox" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Wins when produced"]
-layout_mode = 2
-size_flags_horizontal = 3
-
 [node name="Producible units" parent="HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production" node_paths=PackedStringArray("options_list_provider") instance=ExtResource("8_8onv2")]
 visible = false
 layout_mode = 2

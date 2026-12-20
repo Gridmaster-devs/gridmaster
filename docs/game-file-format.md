@@ -66,7 +66,8 @@ Loading files that ship inside the project (`res://...`, `preload`) with `load()
     "resources": ["ore", "iron"],
     "resource_icons": {"ore": {"$type": "texture", "index": 0}},
     "resource_abbreviations": {"ore": "Ore", "iron": "Fe"},
-    "resource_visibility": {"ore": true, "iron": false}
+    "resource_visibility": {"ore": true, "iron": false},
+    "winning_unit_ids": [12345]
   }
 }
 ```

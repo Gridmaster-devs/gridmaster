@@ -144,6 +144,7 @@ func _enc_game(game: GameDefinitionResource) -> Dictionary:
 		"resource_icons": _enc_dictionary(game.resource_icons, 0, "resource_icons"),
 		"resource_abbreviations": _enc_typed_dictionary(game.resource_abbreviations, TYPE_STRING, "resource_abbreviations"),
 		"resource_visibility": _enc_typed_dictionary(game.resource_visibility, TYPE_BOOL, "resource_visibility"),
+		"winning_unit_ids": Array(game.winning_unit_ids),
 	}
 
 
@@ -469,7 +470,7 @@ static func _is_base64(text: String) -> bool:
 func _dec_game(value: Variant) -> GameDefinitionResource:
 	var data := _object(value, "game",
 		["game_name", "units", "map", "unit_layer", "team_uis", "player_uis", "game_rules", "resources", "resource_icons",
-		"resource_abbreviations", "resource_visibility"], [])
+		"resource_abbreviations", "resource_visibility", "winning_unit_ids"], [])
 	if _error != "":
 		return null
 	var game := GameDefinitionResource.new()
@@ -528,6 +529,12 @@ func _dec_game(value: Variant) -> GameDefinitionResource:
 	if visibility_data.size() > MAX_RESOURCES:
 		_fail("resource_visibility: too many entries.")
 	game.resource_visibility = _dec_bool_dictionary(visibility_data, "resource_visibility")
+
+	var winning_unit_ids: Array[int] = []
+	var winning_list := _array(data.get("winning_unit_ids", []), "winning_unit_ids", MAX_UNITS)
+	for i in winning_list.size():
+		winning_unit_ids.append(_int(winning_list[i], "winning_unit_ids[%d]" % i, -MAX_SAFE_INT, MAX_SAFE_INT))
+	game.winning_unit_ids = winning_unit_ids
 	return game if _error == "" else null
 
 

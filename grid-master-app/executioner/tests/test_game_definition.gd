@@ -115,3 +115,46 @@ func test_unit_type_loads_production_attributes_and_resource_actions() -> void:
 	assert_eq(unit_type.producible_units_ids, [9])
 	assert_eq(unit_type.consume_produce_actions, [trade])
 	assert_same(unit_type.move_cost, move_cost)
+
+
+func test_winning_unit_ids_in_the_game_make_unit_types_win() -> void:
+	var castle: UnitResource = create_unit_resource("Castle", 5)
+	var castle_copy: UnitResource = create_unit_resource("Castle copy", 5)
+	var farm: UnitResource = create_unit_resource("Farm", 6)
+	var game_resource := GameDefinitionResource.new()
+	game_resource.save_units([castle, castle_copy, farm] as Array[UnitResource])
+	game_resource.save_winning_unit_ids([5, 999] as Array[int])
+
+	var ids: Dictionary[String, int] = {}
+	game_def.initUnitTypesFromResource(game_resource, ids)
+
+	assert_true(game_def.unit_types[ids["Castle"]].wins_when_produced)
+	# Gets a new ID because 5 is taken, but is still the unit the game editor checked
+	assert_ne(ids["Castle copy"], 5)
+	assert_true(game_def.unit_types[ids["Castle copy"]].wins_when_produced)
+	assert_false(game_def.unit_types[ids["Farm"]].wins_when_produced)
+
+
+func test_old_games_with_the_unit_attribute_still_win_by_production() -> void:
+	var castle: UnitResource = create_unit_resource("Castle", 5)
+	castle.set_attribute("wins_when_produced", true)
+	var farm: UnitResource = create_unit_resource("Farm", 6)
+	farm.set_attribute("wins_when_produced", false)
+	var game_resource := GameDefinitionResource.new()
+	game_resource.save_units([castle, farm] as Array[UnitResource])
+
+	var ids: Dictionary[String, int] = {}
+	game_def.initUnitTypesFromResource(game_resource, ids)
+
+	assert_true(game_def.unit_types[5].wins_when_produced)
+	assert_false(game_def.unit_types[6].wins_when_produced)
+	assert_eq(game_resource.load_winning_unit_ids(), [5] as Array[int])
+
+
+func test_bundled_game_with_unit_attribute_keeps_its_winning_unit() -> void:
+	var game_resource: GameDefinitionResource = load("res://test_games/The-AI-Race.tres")
+	var ids: Dictionary[String, int] = {}
+	game_def.initUnitTypesFromResource(game_resource, ids)
+	var winners: Array = game_def.unit_types.values().filter(func(type: UnitType) -> bool: return type.wins_when_produced)
+	assert_eq(winners.size(), 1)
+	assert_eq(game_resource.load_winning_unit_ids().size(), 1)

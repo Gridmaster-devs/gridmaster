@@ -953,3 +953,81 @@ func test_rename_updates_all_units_and_active_save_round_trip() -> void:
 	for unit in unit_editor.get_units():
 		assert_eq(unit.load_actions()[0].consumed_resource, "Silver")
 		assert_eq(unit.load_actions()[1].cost_resource, "Silver")
+
+
+func test_winning_units_are_set_in_the_game_editor_and_saved_with_the_game() -> void:
+	assert_true(editor.set_units([_make_unit("Castle", 3), _make_unit("Farm", 4)] as Array[UnitResource]))
+	game_editor._tab_container.current_tab = GameEditor.GAME_RULES_TAB_ID
+	var checkboxes: Array[Node] = game_editor._game_rules._winning_units_box.get_children()
+	assert_eq(checkboxes.map(func(box: CheckBox) -> String: return box.text), ["Castle", "Farm"])
+	assert_false(checkboxes.any(func(box: CheckBox) -> bool: return box.button_pressed))
+
+	(checkboxes[0] as CheckBox).button_pressed = true
+	var saved: GameDefinitionResource = await _save_and_reload_game("winning_units_test")
+	assert_eq(saved.winning_unit_ids, [3] as Array[int])
+	assert_eq(game_editor._game_rules.get_winning_unit_ids(), [3] as Array[int])
+
+	game_editor._on_tab_changed(GameEditor.GAME_RULES_TAB_ID)
+	var reloaded: Array[Node] = game_editor._game_rules._winning_units_box.get_children()
+	assert_eq(reloaded.map(func(box: CheckBox) -> bool: return box.button_pressed), [true, false])
+	(reloaded[0] as CheckBox).button_pressed = false
+	saved = await _save_and_reload_game("winning_units_unchecked_test")
+	assert_eq(saved.winning_unit_ids, [] as Array[int])
+	await wait_process_frames(1)
+
+
+func test_old_game_with_unit_attribute_opens_with_the_unit_checked_and_saves_it_in_the_game() -> void:
+	var castle: UnitResource = _make_unit("Castle", 3)
+	castle.set_attribute("wins_when_produced", true)
+	var farm: UnitResource = _make_unit("Farm", 4)
+	farm.set_attribute("wins_when_produced", false)
+	var old_game := GameDefinitionResource.new()
+	old_game.save_name("Old game")
+	old_game.save_units([castle, farm] as Array[UnitResource])
+	old_game.saveMap(editor.getMap())
+	old_game.save_unit_layer(game_editor._unit_painter.get_layer(game_editor._unit_layer_id))
+	game_editor.ftm.resource_uploaded.emit(old_game)
+
+	assert_eq(game_editor._game_rules.get_winning_unit_ids(), [3] as Array[int])
+	for unit in unit_editor.tree_panel.get_units():
+		assert_null(unit.get_attribute_value("wins_when_produced"), "%s still has the unit attribute" % unit.name)
+	var saved: GameDefinitionResource = await _save_and_reload_game("old_winning_unit_test")
+	assert_eq(saved.winning_unit_ids, [3] as Array[int])
+	for unit in saved.units:
+		assert_null(unit.get_attribute_value("wins_when_produced"))
+	await wait_process_frames(1)
+
+
+func test_winning_unit_follows_the_new_id_its_unit_gets_on_load() -> void:
+	var first: UnitResource = _make_unit("First", 3)
+	var castle: UnitResource = _make_unit("Castle", 3)
+	var game := GameDefinitionResource.new()
+	game.save_units([first, castle] as Array[UnitResource])
+	var units := game.load_units()
+	# The planned IDs as the unit editor gives them: the second unit with ID 3 gets a new one
+	var planned: Dictionary[UnitResource, int] = {units[0]: 3, units[1]: 8}
+	game.save_winning_unit_ids([3] as Array[int])
+	assert_eq(GameRules.plan_winning_unit_ids(game, planned), [3, 8] as Array[int])
+	units[1].set_attribute("id", 9)
+	units[1].set_attribute("wins_when_produced", true)
+	game.save_winning_unit_ids([] as Array[int])
+	assert_eq(GameRules.plan_winning_unit_ids(game, planned), [8] as Array[int])
+
+
+func test_unit_editor_no_longer_has_the_winning_checkbox() -> void:
+	assert_null(unit_editor.find_child("Wins when produced", true, false))
+
+
+## Saves the game through the save dialog, loads the saved file back into the editor and returns it
+func _save_and_reload_game(file_name: String) -> GameDefinitionResource:
+	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+	game_editor.save_to_file()
+	var path: String = "user://%s.tres" % file_name
+	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
+	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	assert_not_null(saved)
+	if saved != null:
+		game_editor.ftm.resource_uploaded.emit(saved)
+	await wait_process_frames(1)
+	return saved

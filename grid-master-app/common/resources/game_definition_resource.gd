@@ -14,6 +14,12 @@ extends Resource
 @export var resource_icons: Dictionary[String, Texture2D] = {}
 @export var resource_abbreviations: Dictionary[String, String] = {}
 @export var resource_visibility: Dictionary[String, bool] = {}
+## IDs of the unit types whose production wins the game. Set in the game editor.
+## Games made before this existed mark such units with the "wins_when_produced" unit attribute instead.
+@export var winning_unit_ids: Array[int] = []
+
+## Unit attribute that marked a winning unit before winning_unit_ids existed. Read, never written.
+const LEGACY_WINS_WHEN_PRODUCED: String = "wins_when_produced"
 
 func save_units(unit_array : Array[UnitResource]):
 	if (unit_array != null):
@@ -90,3 +96,14 @@ func save_resource_visibility(visibility: Dictionary[String, bool]) -> void:
 
 func load_resource_visibility() -> Dictionary[String, bool]:
 	return resource_visibility.duplicate()
+
+func save_winning_unit_ids(ids: Array[int]) -> void:
+	winning_unit_ids = ids.duplicate()
+
+## Returns the winning unit IDs, including the units that older games mark with the unit attribute.
+func load_winning_unit_ids() -> Array[int]:
+	var ids: Array[int] = winning_unit_ids.duplicate()
+	for unit in units:
+		if unit != null and unit.get_attribute_value(LEGACY_WINS_WHEN_PRODUCED) == true and unit.id >= 0 and not ids.has(unit.id):
+			ids.append(unit.id)
+	return ids
