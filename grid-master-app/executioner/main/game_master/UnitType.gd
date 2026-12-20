@@ -46,6 +46,21 @@ const attribute_conversion_table : Dictionary[String, UNIT_ATTRIBUTE_TYPE] = {
 	"morale" : UNIT_ATTRIBUTE_TYPE.INITIAL_MORALE
 }
 
+## Smallest allowed value of each numeric attribute. Attributes not listed have no lower limit.
+const _ATTRIBUTE_MIN_VALUES : Dictionary[UNIT_ATTRIBUTE_TYPE, float] = {
+	UNIT_ATTRIBUTE_TYPE.ATTACK: 0,
+	UNIT_ATTRIBUTE_TYPE.ARMOR_PIERCING: 0,
+	UNIT_ATTRIBUTE_TYPE.ACCURACY: 0,
+	UNIT_ATTRIBUTE_TYPE.ATTACK_RANGE: 0,
+	UNIT_ATTRIBUTE_TYPE.MAX_HP: 1,
+	UNIT_ATTRIBUTE_TYPE.ARMOR: 0,
+	UNIT_ATTRIBUTE_TYPE.DODGE: 0,
+	UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED: 0,
+	UNIT_ATTRIBUTE_TYPE.VISION_RANGE: 0,
+	UNIT_ATTRIBUTE_TYPE.PERCEPTION: 0,
+	UNIT_ATTRIBUTE_TYPE.INITIAL_MORALE: 0,
+}
+
 
 # info
 # assigned by the gamestate object on creation
@@ -87,16 +102,17 @@ var percentage_modifiers : Dictionary[UNIT_ATTRIBUTE_TYPE, float]
 
 
 ## Makes sure all attributes are present after loading from resource.
-## A missing attribute is logged and set to 0, so a broken game file can't crash the game later.
+## A missing attribute is logged and set to its default, so a broken game file can't crash the game later.
 func checkAttributes() -> void:
 	for type in UNIT_ATTRIBUTE_TYPE.values():
 		if attributes.get(type) == null:
-			GML.log("Unit type %s is missing attribute %s, using 0." % [unit_name, UNIT_ATTRIBUTE_TYPE.find_key(type)], GML.LogLevel.ERROR)
-			attributes[type] = 0
+			var default: Variant = _default_attribute(type)
+			GML.log("Unit type %s is missing attribute %s, using %s." % [unit_name, UNIT_ATTRIBUTE_TYPE.find_key(type), str(default)], GML.LogLevel.ERROR)
+			attributes[type] = default
 
 
 ## Initializes a unit type from a unit resource.
-## Combat attribute values are taken as they are; checkAttributes() fills in missing ones.
+## Combat attribute values are checked by _parse_attribute(), which replaces bad ones with defaults.
 static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int = 0) -> UnitType:
 	var unit_type = UnitType.new()
 	_init_metadata(unit_type, unit_resource, fallback_id)
@@ -139,12 +155,56 @@ static func _init_actions(unit_type: UnitType, unit_resource: UnitResource) -> v
 
 
 static func _init_attributes(unit_type: UnitType, unit_resource: UnitResource) -> void:
-	# Only combat attributes are stored here, the others are read above.
-	# Missing ones are left out and filled in by checkAttributes().
+	# Only combat attributes are stored here, the others are read above
 	for key: String in attribute_conversion_table:
-		var value: Variant = unit_resource.get_attribute_value(key)
-		if value != null:
-			unit_type.attributes[attribute_conversion_table[key]] = value
+		var attr_type: UNIT_ATTRIBUTE_TYPE = attribute_conversion_table[key]
+		var value: Variant = _parse_attribute(attr_type, unit_resource.get_attribute_value(key))
+		if value == null:
+			value = _default_attribute(attr_type)
+			GML.log("Unit type %s: attribute %s is missing or invalid (%s), using %s." % [unit_type.unit_name, key, str(unit_resource.get_attribute_value(key)), str(value)], GML.LogLevel.WARN)
+		unit_type.attributes[attr_type] = value
+
+
+## Checks a combat attribute value read from a game file and returns it in the form the game uses,
+## or null if it is missing or can't be used.
+## CAPTURABLE becomes a CAPTURABLE_TYPE (true/false are accepted), MOVEMENT_TYPE a UNIT_MOVEMENT_TYPE.
+## Numbers keep their int or float type and are raised to the attribute's minimum (see _ATTRIBUTE_MIN_VALUES).
+static func _parse_attribute(attr_type: UNIT_ATTRIBUTE_TYPE, raw_value: Variant) -> Variant:
+	if raw_value is bool:
+		if attr_type == UNIT_ATTRIBUTE_TYPE.CAPTURABLE:
+			return CAPTURABLE_TYPE.YES if raw_value else CAPTURABLE_TYPE.NO
+		return null
+	if not (raw_value is int or (raw_value is float and is_finite(raw_value))):
+		return null
+	match attr_type:
+		UNIT_ATTRIBUTE_TYPE.CAPTURABLE:
+			return _parse_enum_value(CAPTURABLE_TYPE, raw_value)
+		UNIT_ATTRIBUTE_TYPE.MOVEMENT_TYPE:
+			return _parse_enum_value(UNIT_MOVEMENT_TYPE, raw_value)
+	if not _ATTRIBUTE_MIN_VALUES.has(attr_type):
+		return raw_value
+	var min_value: float = _ATTRIBUTE_MIN_VALUES[attr_type]
+	if raw_value >= min_value:
+		return raw_value
+	GML.log("Attribute %s is %s, below its minimum %s." % [UNIT_ATTRIBUTE_TYPE.find_key(attr_type), str(raw_value), str(min_value)], GML.LogLevel.WARN)
+	return int(min_value) if raw_value is int else min_value
+
+
+## Returns the number as an int if it is a whole number that is one of the enum's values, otherwise null
+static func _parse_enum_value(enum_dict: Dictionary, number: Variant) -> Variant:
+	if number != floor(number) or enum_dict.find_key(int(number)) == null:
+		return null
+	return int(number)
+
+
+## Value used when an attribute is missing or invalid
+static func _default_attribute(attr_type: UNIT_ATTRIBUTE_TYPE) -> Variant:
+	match attr_type:
+		UNIT_ATTRIBUTE_TYPE.CAPTURABLE:
+			return CAPTURABLE_TYPE.NO
+		UNIT_ATTRIBUTE_TYPE.MOVEMENT_TYPE:
+			return UNIT_MOVEMENT_TYPE.WALKING
+	return int(_ATTRIBUTE_MIN_VALUES.get(attr_type, 0))
 
 
 ## Reads a whole number attribute. Floats (as in JSON) are truncated. Missing or not a number gives the default.

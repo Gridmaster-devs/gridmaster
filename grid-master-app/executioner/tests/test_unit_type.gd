@@ -135,3 +135,43 @@ func test_wrong_type_metadata_falls_back() -> void:
 	assert_eq(unit_type.type_id, 42)
 	assert_false(unit_type.is_production_unit)
 	assert_null(unit_type.texture)
+
+
+func test_capturable_bool_becomes_capturable_type() -> void:
+	unit_resource.set_attribute("capturable", true)
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.CAPTURABLE], UnitType.CAPTURABLE_TYPE.YES)
+	unit_resource.set_attribute("capturable", false)
+	unit_type = UnitType.initFromUnitResource(unit_resource)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.CAPTURABLE], UnitType.CAPTURABLE_TYPE.NO)
+
+
+func test_movement_type_from_json_float_and_invalid_values() -> void:
+	unit_resource.set_attribute("movement_type", 6.0)
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_TYPE], UnitType.UNIT_MOVEMENT_TYPE.FLYING)
+	assert_true(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_TYPE] is int)
+	for bad: Variant in [42, 1.5, "walking", true]:
+		unit_resource.set_attribute("movement_type", bad)
+		unit_type = UnitType.initFromUnitResource(unit_resource)
+		assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_TYPE], UnitType.UNIT_MOVEMENT_TYPE.WALKING, "movement_type %s" % str(bad))
+
+
+func test_out_of_range_numbers_are_raised_to_minimum() -> void:
+	unit_resource.set_attribute("health", 0)
+	unit_resource.set_attribute("movement_speed", -2.5)
+	unit_resource.set_attribute("victory_points", -3)
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MAX_HP], 1)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_SPEED], 0.0)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.VICTORY_POINTS], -3)
+
+
+func test_wrong_type_numbers_use_default() -> void:
+	unit_resource.set_attribute("health", "lots")
+	unit_resource.set_attribute("attack", NAN)
+	unit_resource.set_attribute("armor", true)
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MAX_HP], 1)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.ATTACK], 0)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.ARMOR], 0)
