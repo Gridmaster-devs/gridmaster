@@ -24,7 +24,8 @@ const MAX_PRODUCTION_COST: int = 1_000_000_000
 var id: int:
 	get:
 		var val = get_attribute_value("id")
-		return int(val) if val != null else -1
+		# Anything but a number (e.g. from a hand-edited file) counts as missing
+		return int(val) if val is int or (val is float and absf(val) <= MAX_ID) else -1
 	set(v): return
 
 var name: String:

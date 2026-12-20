@@ -127,7 +127,11 @@ static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int 
 
 
 static func _init_metadata(unit_type: UnitType, unit_resource: UnitResource, fallback_id: int) -> void:
-	unit_type.type_id = _get_int(unit_resource, "id", fallback_id)
+	var raw_id: Variant = unit_resource.get_attribute_value("id")
+	var id: Variant = parse_type_id(raw_id)
+	if id == null and raw_id != null:
+		GML.log("Unit type ID should be a whole number, got %s. Using %d." % [str(raw_id), fallback_id], GML.LogLevel.WARN)
+	unit_type.type_id = id if id != null else fallback_id
 	unit_type.unit_name = _get_string(unit_resource, "name")
 	unit_type.description = _get_string(unit_resource, "description")
 	var texture: Variant = unit_resource.get_attribute_value("texture")
@@ -211,6 +215,16 @@ static func _default_attribute(attr_type: UNIT_ATTRIBUTE_TYPE) -> Variant:
 	return int(_ATTRIBUTE_MIN_VALUES.get(attr_type, 0))
 
 
+## Returns a unit type ID read from a game file as an int, or null if it isn't one.
+## IDs read from JSON are floats, so whole floats in the signed 32-bit range are accepted.
+static func parse_type_id(value: Variant) -> Variant:
+	if value is int:
+		return value
+	if value is float and absf(value) <= UnitResource.MAX_ID and value == floorf(value):
+		return int(value)
+	return null
+
+
 ## Reads a whole number attribute. Floats (as in JSON) are truncated. Missing or not a number gives the default.
 static func _get_int(unit_resource: UnitResource, key: String, default: int) -> int:
 	var value: Variant = unit_resource.get_attribute_value(key)
@@ -247,10 +261,8 @@ static func _get_string(unit_resource: UnitResource, key: String) -> String:
 func populate_producible_units(unit_types_dict: Dictionary[int, UnitType]) -> void:
 	producible_units.clear()
 	for unit_id in producible_units_ids:
-		# IDs read from JSON are floats
-		var target: UnitType = null
-		if unit_id is int or (unit_id is float and is_finite(unit_id)):
-			target = unit_types_dict.get(int(unit_id))
+		var id: Variant = parse_type_id(unit_id)
+		var target: UnitType = unit_types_dict.get(id) if id != null else null
 		if target == null:
 			GML.log("Unit type %s can produce unit type ID %s, which doesn't exist." % [unit_name, str(unit_id)], GML.LogLevel.WARN)
 		elif target.is_producible_unit:

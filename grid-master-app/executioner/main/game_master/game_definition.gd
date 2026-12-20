@@ -38,20 +38,23 @@ func initUnitTypesFromResource(game_definition : GameDefinitionResource,
 	var gd_units : Array[UnitResource] = game_definition.load_units()
 
 	# Leave unresolved production references unresolved when assigning legacy IDs.
+	# An ID that isn't a whole number counts as missing, the same way UnitType reads it.
 	var reserved_ids: Dictionary[int, bool] = {}
 	for unit in gd_units:
-		if unit.get_attribute_value("id") != null:
-			reserved_ids[unit.id] = true
+		var id: Variant = UnitType.parse_type_id(unit.get_attribute_value("id"))
+		if id != null:
+			reserved_ids[id] = true
 		var references: Variant = unit.get_attribute_value("producible_units")
 		if references is Array:
 			for reference in references:
-				if reference is int:
-					reserved_ids[reference] = true
+				var reference_id: Variant = UnitType.parse_type_id(reference)
+				if reference_id != null:
+					reserved_ids[reference_id] = true
 
 	var next_free_id: int = 0
 	for unit in gd_units:
 		var cur_unit_type: UnitType = UnitType.initFromUnitResource(unit)
-		var has_explicit_id: bool = unit.get_attribute_value("id") != null
+		var has_explicit_id: bool = UnitType.parse_type_id(unit.get_attribute_value("id")) != null
 		if not has_explicit_id or unit_types.has(cur_unit_type.type_id):
 			# Ascending IDs keep the server and clients in agreement.
 			while reserved_ids.has(next_free_id):

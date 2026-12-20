@@ -72,6 +72,26 @@ func test_runtime_fallback_ids_reserve_explicit_ids_and_production_references() 
 	assert_eq(producer_type.producible_units, [game_def.unit_types[UnitResource.MAX_ID]])
 
 
+func test_invalid_ids_count_as_missing_and_float_ids_as_explicit() -> void:
+	var list_id: UnitResource = create_unit_resource("List ID", 0)
+	list_id.set_attribute("id", [1])
+	var text_id: UnitResource = create_unit_resource("Text ID", 0)
+	text_id.set_attribute("id", "abc")
+	var zero: UnitResource = create_unit_resource("Zero", 0)
+	var json_id: UnitResource = create_unit_resource("JSON ID", 0)
+	json_id.set_attribute("id", 2.0)
+	json_id.set_attribute("producible_units", [3.0])
+	var game_resource := GameDefinitionResource.new()
+	game_resource.save_units([list_id, text_id, zero, json_id])
+
+	var ids: Dictionary[String, int] = {}
+	game_def.initUnitTypesFromResource(game_resource, ids)
+
+	# 0 and 2 are explicit, 3 is reserved by the float reference
+	assert_eq(ids, {"List ID": 1, "Text ID": 4, "Zero": 0, "JSON ID": 2})
+	assert_eq(list_id.id, -1)
+
+
 func test_unit_type_loads_production_attributes_and_resource_actions() -> void:
 	var resource: UnitResource = create_unit_resource("Factory", 7)
 	resource.set_attribute("is_production_unit", true)
