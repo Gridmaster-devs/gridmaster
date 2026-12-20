@@ -86,14 +86,17 @@ var flat_modifiers : Dictionary[UNIT_ATTRIBUTE_TYPE, float]
 var percentage_modifiers : Dictionary[UNIT_ATTRIBUTE_TYPE, float]
 
 
-## Makes sure all attributes are present after loading from resource
+## Makes sure all attributes are present after loading from resource.
+## A missing attribute is logged and set to 0, so a broken game file can't crash the game later.
 func checkAttributes() -> void:
 	for type in UNIT_ATTRIBUTE_TYPE.values():
-		assert(attributes.get(type) != null, "Attribute %s missing after loading from resource!" % UNIT_ATTRIBUTE_TYPE.keys()[type])
+		if attributes.get(type) == null:
+			GML.log("Unit type %s is missing attribute %s, using 0." % [unit_name, UNIT_ATTRIBUTE_TYPE.find_key(type)], GML.LogLevel.ERROR)
+			attributes[type] = 0
 
 
 ## Initializes a unit type from a unit resource.
-## Combat attribute values are taken as they are; checkAttributes() only checks that each one exists.
+## Combat attribute values are taken as they are; checkAttributes() fills in missing ones.
 static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int = 0) -> UnitType:
 	var unit_type = UnitType.new()
 	var raw_id = unit_resource.get_attribute_value("id")
@@ -129,13 +132,12 @@ static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int 
 			else:
 				GML.log("Unit type %s has more than one move cost, only the first one is used." % unit_type.unit_name, GML.LogLevel.WARN)
 
-	for key in unit_resource.getAttributes().keys():
-		# Only combat attributes are stored here, the others are read above
-		if not attribute_conversion_table.has(key):
-			continue
-		var value = unit_resource.get_attribute_value(key)
-		assert(value != null, "Attribute %s value in unit resource should not be null!" % key)
-		unit_type.attributes.set(attribute_conversion_table[key], value)
+	# Only combat attributes are stored here, the others are read above.
+	# Missing ones are left out and filled in by checkAttributes().
+	for key: String in attribute_conversion_table:
+		var value: Variant = unit_resource.get_attribute_value(key)
+		if value != null:
+			unit_type.attributes[attribute_conversion_table[key]] = value
 
 	unit_type.checkAttributes()
 	return unit_type
@@ -143,9 +145,12 @@ static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int 
 func populate_producible_units(unit_types_dict: Dictionary[int, UnitType]) -> void:
 	producible_units.clear()
 	for unit_id in producible_units_ids:
-		var target: UnitType = unit_types_dict.get(unit_id) if unit_id is int else null
+		# IDs read from JSON are floats
+		var target: UnitType = null
+		if unit_id is int or (unit_id is float and is_finite(unit_id)):
+			target = unit_types_dict.get(int(unit_id))
 		if target == null:
-			print("UnitType with ID %s not found in unit_types_dict!" % str(unit_id))
+			GML.log("Unit type %s can produce unit type ID %s, which doesn't exist." % [unit_name, str(unit_id)], GML.LogLevel.WARN)
 		elif target.is_producible_unit:
 			producible_units.append(target)
 

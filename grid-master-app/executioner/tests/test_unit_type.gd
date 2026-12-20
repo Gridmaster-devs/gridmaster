@@ -101,3 +101,17 @@ func test_load_cats_and_dogs_with_vision_game():
 	assert_not_null(data_mgr, "GameDataManager should initialize successfully from game_cats_dogs_with_vision.tres")
 	assert_eq(data_mgr.get_game_name(), "Cats and Dogs (Vision)")
 
+
+
+func test_missing_combat_attribute_gets_default_instead_of_null() -> void:
+	unit_resource.remove_attribute("attack")
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_eq(unit_type.attributes.get(UnitType.UNIT_ATTRIBUTE_TYPE.ATTACK), 0)
+
+
+func test_producible_unit_ids_from_json_floats_resolve() -> void:
+	var producer: UnitType = UnitType.initFromUnitResource(unit_resource)
+	var target: UnitType = UnitType.initFromUnitResource(unit_resource)
+	producer.producible_units_ids = [5.0, "5", null]
+	producer.populate_producible_units({5: target})
+	assert_eq(producer.producible_units, [target])
