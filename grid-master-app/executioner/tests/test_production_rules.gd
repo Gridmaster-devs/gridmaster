@@ -33,9 +33,8 @@ func after_each():
 func create_produced_type(unit_name: String, resource_name: String, amount: int, turns: int = 1) -> UnitType:
 	var unit_type: UnitType = UnitType.debugType()
 	unit_type.unit_name = unit_name
-	unit_type.production_cost = turns
-	unit_type.production_cost_resource = resource_name
-	unit_type.production_cost_amount = amount
+	unit_type.production_turns = turns
+	unit_type.production_costs[resource_name] = amount
 	return unit_type
 
 #Helper function to add a unit that has been ordered to produce the unit type this turn
@@ -136,8 +135,8 @@ func test_production_hint_counts_ordered_productions():
 	game_manager.set_resource_amount(player_id, "Gold", 6)
 	assert_true(game_manager.can_afford_production(second_producer, knight))
 
-#Test that the production cost and the win setting are read from the unit resource
-func test_unit_type_reads_production_cost_and_win_setting():
+#Test that the single production cost of older games and the win setting are read from the unit resource
+func test_unit_type_reads_legacy_production_cost_and_win_setting():
 	var unit_resource: UnitResource = UnitResource.new()
 	unit_resource.set_attribute("name", "Castle")
 	for a : String in UnitType.attribute_conversion_table.keys():
@@ -148,8 +147,7 @@ func test_unit_type_reads_production_cost_and_win_setting():
 
 	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
 	assert_true(unit_type.wins_when_produced)
-	assert_eq(unit_type.production_cost_amount, 10)
-	assert_eq(unit_type.production_cost_resource, "Gold")
+	assert_eq(unit_type.production_costs, {"Gold": 10} as Dictionary[String, int])
 
 #Test that games made before these settings existed have free productions that don't win
 func test_old_unit_type_has_no_production_cost_and_does_not_win():
@@ -159,8 +157,8 @@ func test_old_unit_type_has_no_production_cost_and_does_not_win():
 		unit_resource.set_attribute(a, 1)
 	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
 	assert_false(unit_type.wins_when_produced)
-	assert_eq(unit_type.production_cost_resource, ConsumeProduce.NO_RESOURCE)
-	assert_eq(unit_type.production_cost_amount, 0)
+	assert_eq(unit_type.production_costs, {} as Dictionary[String, int])
+	assert_false(unit_type.has_production_costs())
 
 
 #Test that a production set to take 0 turns (possible in older editors) takes one turn instead of never finishing
@@ -171,7 +169,7 @@ func test_production_of_zero_turns_takes_one_turn():
 		unit_resource.set_attribute(a, 1)
 	unit_resource.set_attribute("production_cost", 0)
 	var quick_type: UnitType = UnitType.initFromUnitResource(unit_resource)
-	assert_eq(quick_type.production_cost, 1)
+	assert_eq(quick_type.production_turns, 1)
 
 	var producer: Unit = add_producer(quick_type, player_id, Vector2i(2, 2))
 	var action: ProductionAction = producer.current_action as ProductionAction
@@ -308,8 +306,8 @@ func test_ai_race_costs_and_durations_load() -> void:
 			costs.append(int(amount))
 			assert_eq(unit.get_attribute_value("production_cost_resource"), "Agent")
 			var type: UnitType = UnitType.initFromUnitResource(unit)
-			assert_eq(type.production_cost, maxi(1, int(unit.get_attribute_value("production_cost"))))
-			assert_eq(type.production_cost_amount, int(amount))
+			assert_eq(type.production_turns, maxi(1, int(unit.get_attribute_value("production_cost"))))
+			assert_eq(type.production_costs, {"Agent": int(amount)} as Dictionary[String, int])
 	costs.sort()
 	assert_eq(costs, [10, 20, 40, 70, 100, 500] as Array[int])
 
@@ -350,3 +348,77 @@ func test_producing_label_only_visible_to_owner():
 	add_child_autofree(unassigned)
 	unassigned.initialize(own, Vector2.ZERO, -1)
 	assert_false(unassigned.get_node("ProducingLabel").visible)
+
+
+#multiple production costs
+func create_multi_cost_type(costs: Dictionary[String, int]) -> UnitType:
+	var unit_type: UnitType = UnitType.debugType()
+	unit_type.unit_name = "Knight"
+	unit_type.production_costs = costs
+	return unit_type
+
+#Test that a production costing several resources pays all of them
+func test_production_with_several_costs_pays_all():
+	game_manager.set_resource_amount(player_id, "Gold", 5)
+	game_manager.set_resource_amount(player_id, "Wood", 4)
+	var producer: Unit = add_producer(create_multi_cost_type({"Gold": 3, "Wood": 2}))
+	watch_signals(MessageDispatcher)
+	assert_eq(game_manager.settle_order_costs(), [] as Array[Unit])
+	assert_eq(game_manager.get_player_resources(player_id), {"Gold": 2, "Wood": 2} as Dictionary[String, int])
+	assert_true(producer.current_action is ProductionAction)
+	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [player_id, "Barracks started producing Knight for 3 Gold + 2 Wood."])
+
+#Test that if one resource is short, nothing is paid
+func test_production_with_one_short_cost_pays_nothing():
+	game_manager.set_resource_amount(player_id, "Gold", 5)
+	game_manager.set_resource_amount(player_id, "Wood", 1)
+	var producer: Unit = add_producer(create_multi_cost_type({"Gold": 3, "Wood": 2}))
+	watch_signals(MessageDispatcher)
+	assert_eq(game_manager.settle_order_costs(), [producer] as Array[Unit])
+	assert_null(producer.current_action)
+	assert_eq(game_manager.get_player_resources(player_id), {"Gold": 5, "Wood": 1} as Dictionary[String, int])
+	assert_signal_emitted_with_parameters(MessageDispatcher, "player_message_broadcast", [player_id, "Barracks can't produce Knight: needs 3 Gold + 2 Wood."])
+
+#Test that a refused production doesn't use up resources later orders of the same turn need
+func test_refused_multi_cost_production_leaves_resources_for_later_orders():
+	game_manager.set_resource_amount(player_id, "Gold", 3)
+	game_manager.set_resource_amount(player_id, "Wood", 1)
+	var first: Unit = add_producer(create_multi_cost_type({"Gold": 3, "Wood": 2}))
+	var second: Unit = add_producer(create_produced_type("Archer", "Gold", 3), player_id, Vector2i(2, 2))
+	assert_eq(game_manager.settle_order_costs(), [first] as Array[Unit])
+	assert_true(second.current_action is ProductionAction)
+	assert_eq(game_manager.get_player_resources(player_id), {"Gold": 0, "Wood": 1} as Dictionary[String, int])
+
+#Test that the client hint counts every resource of the productions already ordered this turn
+func test_production_hint_counts_every_resource_of_ordered_productions():
+	game_manager.set_resource_amount(player_id, "Gold", 10)
+	game_manager.set_resource_amount(player_id, "Wood", 3)
+	var knight: UnitType = create_multi_cost_type({"Gold": 3, "Wood": 2})
+	add_producer(knight)
+	var second_producer: Unit = game_state.addUnit(UnitType.debugType(), Vector2i(1, 1), game_def.players.get(player_id))
+	assert_false(game_manager.can_afford_production(second_producer, knight), "Wood runs out, though Gold suffices")
+	game_manager.set_resource_amount(player_id, "Wood", 4)
+	assert_true(game_manager.can_afford_production(second_producer, knight))
+
+#Test that the costs are read from the unit resource in their order, and override the single cost of older games
+func test_unit_type_reads_several_production_costs():
+	var unit_resource: UnitResource = UnitResource.new()
+	for a : String in UnitType.attribute_conversion_table.keys():
+		unit_resource.set_attribute(a, 1)
+	unit_resource.set_attribute("production_cost_resource", "Stone")
+	unit_resource.set_attribute("production_cost_amount", 9)
+	unit_resource.set_attribute(UnitResource.PRODUCTION_COSTS, {"Wood": 2, "Gold": 3.0})
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_eq(unit_type.production_costs, {"Wood": 2, "Gold": 3} as Dictionary[String, int])
+	assert_eq(unit_type.production_costs.keys(), ["Wood", "Gold"])
+	assert_eq(unit_type.attributes.size(), UnitType.UNIT_ATTRIBUTE_TYPE.size(), "Production costs aren't read as combat attributes")
+
+#Test that malformed costs from an untrusted file are skipped instead of breaking the game
+func test_malformed_production_costs_are_skipped():
+	var unit_resource: UnitResource = UnitResource.new()
+	unit_resource.set_attribute(UnitResource.PRODUCTION_COSTS, {
+		"Gold": 2, "Free": 0, "Negative": -5, "None": 4, "": 4, "Text": "7", "List": [1], "Huge": 1e300, "NaN": NAN, 3: 4,
+	})
+	assert_eq(unit_resource.get_production_costs(), {"Gold": 2, "Huge": UnitResource.MAX_PRODUCTION_COST} as Dictionary[String, int])
+	unit_resource.set_attribute(UnitResource.PRODUCTION_COSTS, "Gold")
+	assert_eq(unit_resource.get_production_costs(), {} as Dictionary[String, int], "A value that isn't a dictionary is no cost, not the legacy cost")

@@ -435,6 +435,22 @@ func test_global_resources_icons_and_move_costs_survive_a_round_trip():
 	assert_eq(action.charge, MoveCost.Charge.PER_ORDER)
 
 
+func test_production_costs_survive_a_round_trip():
+	var unit := UnitResource.new()
+	unit.attributes = {}
+	unit.set_production_costs({"Wood": 2, "Gold": 30} as Dictionary[String, int])
+	var game := GameDefinitionResource.new()
+	game.units = [unit] as Array[UnitResource]
+	game.resources = ["Gold", "Wood"] as Array[String]
+	var encoded := GameDefinitionCodec.encode(game)
+	assert_true(encoded["ok"], encoded["reason"])
+	var result := GameDefinitionCodec.decode(encoded["bytes"])
+	assert_true(result["ok"], result["reason"])
+	var decoded: UnitResource = (result["game"] as GameDefinitionResource).units[0]
+	assert_eq(decoded.get_production_costs(), {"Wood": 2, "Gold": 30} as Dictionary[String, int])
+	assert_eq(decoded.get_production_costs().keys(), ["Wood", "Gold"])
+
+
 func test_rejects_bad_resources_and_move_costs():
 	var game := GameDefinitionResource.new()
 	var data: Dictionary = JSON.parse_string(GameDefinitionCodec.encode(game)["bytes"].get_string_from_utf8())

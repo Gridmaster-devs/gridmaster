@@ -92,9 +92,8 @@ func create_castle(turns: int, gold: int) -> UnitType:
 	var castle: UnitType = add_unit_type(50, "Castle")
 	castle.is_producible_unit = true
 	castle.wins_when_produced = true
-	castle.production_cost = turns
-	castle.production_cost_resource = "Gold"
-	castle.production_cost_amount = gold
+	castle.production_turns = turns
+	castle.production_costs = {"Gold": gold}
 	return castle
 
 #Helper function to count the messages in the queue

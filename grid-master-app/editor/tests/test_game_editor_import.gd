@@ -555,8 +555,7 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	if not saved.player_uis.is_empty():
 		assert_eq(saved.player_uis[0].get_starting_resources(), {"Wood": 11, "Gold": 23})
 	assert_eq(saved.units[0].get_attribute_value("producible_units"), [1, 2])
-	assert_eq(saved.units[0].get_attribute_value("production_cost_resource"), "Gold")
-	assert_eq(saved.units[0].get_attribute_value("production_cost_amount"), 37.0)
+	assert_eq(saved.units[0].get_production_costs(), {"Gold": 37} as Dictionary[String, int])
 	assert_eq(saved.units[1].load_actions().size(), 0)
 	assert_eq(saved.units[1].get_attribute_value("production_cost"), 2.0)
 	assert_eq(saved.units[2].id, units[2].id)
@@ -909,6 +908,7 @@ func test_rename_updates_all_units_and_active_save_round_trip() -> void:
 	var second := _make_unit("Second", 101)
 	for unit in [first, second]:
 		unit.set_attribute("production_cost_resource", "Gold")
+		unit.set_attribute("production_cost_amount", 4)
 		var cp := ConsumeProduce.new()
 		cp.action_name = "Trade"
 		cp.consumed_resource = "Gold"
@@ -930,7 +930,7 @@ func test_rename_updates_all_units_and_active_save_round_trip() -> void:
 	game_editor.save_to_file()
 	assert_eq(first.get_attribute_value("description"), "Pending edit")
 	for unit in [first, second]:
-		assert_eq(unit.get_attribute_value("production_cost_resource"), "Silver")
+		assert_eq(unit.get_production_costs(), {"Silver": 4} as Dictionary[String, int])
 		assert_eq(unit.load_actions()[0].consumed_resource, "Silver")
 		assert_eq(unit.load_actions()[0].produced_resource, "Silver" if unit == second else "Wood")
 		assert_eq(unit.load_actions()[0].action_name, "Trade")

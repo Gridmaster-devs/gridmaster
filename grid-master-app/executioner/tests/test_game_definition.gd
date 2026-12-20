@@ -91,7 +91,7 @@ func test_unit_type_loads_production_attributes_and_resource_actions() -> void:
 
 	assert_true(unit_type.is_production_unit)
 	assert_true(unit_type.is_producible_unit)
-	assert_eq(unit_type.production_cost, 3)
+	assert_eq(unit_type.production_turns, 3)
 	assert_eq(unit_type.producible_units_ids, [9])
 	assert_eq(unit_type.consume_produce_actions, [trade])
 	assert_same(unit_type.move_cost, move_cost)

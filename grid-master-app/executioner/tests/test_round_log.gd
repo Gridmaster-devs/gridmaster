@@ -379,7 +379,7 @@ func test_same_round_production_winner_receives_win_result() -> void:
 	var producer: Unit = manager.get_units().values()[0]
 	var winner: UnitType = producer.type.producible_units[0]
 	winner.wins_when_produced = true
-	winner.production_cost = 1
+	winner.production_turns = 1
 	var key := UnitType.debugType()
 	key.unit_name = "Missing key"
 	manager.get_player_by_id(manager.get_client_player_id()).key_unit_type = key
