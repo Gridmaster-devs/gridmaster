@@ -38,27 +38,25 @@ func initUnitTypesFromResource(game_definition : GameDefinitionResource,
 	var gd_units : Array[UnitResource] = game_definition.load_units()
 
 	# Leave unresolved production references unresolved when assigning legacy IDs.
-	# An ID that isn't a whole number counts as missing, the same way UnitType reads it.
+	# An invalid ID counts as missing, see UnitResource.parse_id().
 	var reserved_ids: Dictionary[int, bool] = {}
 	for unit in gd_units:
-		var id: Variant = UnitType.parse_type_id(unit.get_attribute_value("id"))
-		if id != null:
-			reserved_ids[id] = true
+		if unit.id != UnitResource.MISSING_ID:
+			reserved_ids[unit.id] = true
 		var references: Variant = unit.get_attribute_value("producible_units")
 		if references is Array:
 			for reference in references:
-				var reference_id: Variant = UnitType.parse_type_id(reference)
-				if reference_id != null:
+				var reference_id: int = UnitResource.parse_id(reference)
+				if reference_id != UnitResource.MISSING_ID:
 					reserved_ids[reference_id] = true
 
 	var next_free_id: int = 0
 	for unit in gd_units:
 		var cur_unit_type: UnitType = UnitType.initFromUnitResource(unit)
-		var explicit_id: Variant = UnitType.parse_type_id(unit.get_attribute_value("id"))
-		var has_explicit_id: bool = explicit_id != null
+		var has_explicit_id: bool = unit.id != UnitResource.MISSING_ID
 		# Matched by the ID in the file, so a unit that gets a new ID below still wins.
 		# UnitType has already read the unit attribute that older games use.
-		if has_explicit_id and game_definition.winning_unit_ids.has(explicit_id):
+		if has_explicit_id and game_definition.winning_unit_ids.has(unit.id):
 			cur_unit_type.wins_when_produced = true
 		if not has_explicit_id or unit_types.has(cur_unit_type.type_id):
 			# Ascending IDs keep the server and clients in agreement.
@@ -68,7 +66,7 @@ func initUnitTypesFromResource(game_definition : GameDefinitionResource,
 				push_error("GameDefinition.initUnitTypesFromResource: No available unit type IDs in the signed 32-bit range.")
 				return
 			if has_explicit_id:
-				GML.log("Unit type %s has a duplicate ID %d, using ID %d instead." % [cur_unit_type.unit_name, cur_unit_type.type_id, next_free_id], GML.LogLevel.WARN)
+				GML.log("Unit type %s has a duplicate ID %d, using ID %d instead." % [GML.log_safe(cur_unit_type.unit_name), cur_unit_type.type_id, next_free_id], GML.LogLevel.WARN)
 			cur_unit_type.type_id = next_free_id
 			next_free_id += 1
 		unit_types.set(cur_unit_type.type_id, cur_unit_type)

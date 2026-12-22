@@ -104,16 +104,6 @@ var flat_modifiers : Dictionary[UNIT_ATTRIBUTE_TYPE, float]
 var percentage_modifiers : Dictionary[UNIT_ATTRIBUTE_TYPE, float]
 
 
-## Makes sure all attributes are present after loading from resource.
-## A missing attribute is logged and set to its default, so a broken game file can't crash the game later.
-func checkAttributes() -> void:
-	for type in UNIT_ATTRIBUTE_TYPE.values():
-		if attributes.get(type) == null:
-			var default: Variant = _default_attribute(type)
-			GML.log("Unit type %s is missing attribute %s, using %s." % [unit_name, UNIT_ATTRIBUTE_TYPE.find_key(type), str(default)], GML.LogLevel.ERROR)
-			attributes[type] = default
-
-
 ## Initializes a unit type from a unit resource.
 ## Combat attribute values are checked by _parse_attribute(), which replaces bad ones with defaults.
 static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int = 0) -> UnitType:
@@ -122,16 +112,16 @@ static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int 
 	_init_production(unit_type, unit_resource)
 	_init_actions(unit_type, unit_resource)
 	_init_attributes(unit_type, unit_resource)
-	unit_type.checkAttributes()
 	return unit_type
 
 
 static func _init_metadata(unit_type: UnitType, unit_resource: UnitResource, fallback_id: int) -> void:
-	var raw_id: Variant = unit_resource.get_attribute_value("id")
-	var id: Variant = parse_type_id(raw_id)
-	if id == null and raw_id != null:
-		GML.log("Unit type ID should be a whole number, got %s. Using %d." % [str(raw_id), fallback_id], GML.LogLevel.WARN)
-	unit_type.type_id = id if id != null else fallback_id
+	unit_type.type_id = unit_resource.id
+	if unit_type.type_id == UnitResource.MISSING_ID:
+		unit_type.type_id = fallback_id
+		var raw_id: Variant = unit_resource.get_attribute_value("id")
+		if raw_id != null:
+			GML.log("Unit type ID should be a whole number from 0 to %d, got %s." % [GameDefinitionCodec.MAX_SAFE_INT, GML.log_safe(raw_id)], GML.LogLevel.WARN)
 	unit_type.unit_name = _get_string(unit_resource, "name")
 	unit_type.description = _get_string(unit_resource, "description")
 	var texture: Variant = unit_resource.get_attribute_value("texture")
@@ -143,14 +133,19 @@ static func _init_production(unit_type: UnitType, unit_resource: UnitResource) -
 	unit_type.is_producible_unit = _get_bool(unit_resource, "is_producible_unit")
 	unit_type.wins_when_produced = GameDefinitionResource.is_legacy_winning_unit(unit_resource)
 	# Producing takes at least one turn. Games made with older editors can have 0, which never finished.
-	unit_type.production_turns = maxi(1, _get_int(unit_resource, "production_cost", 1))
+	unit_type.production_turns = clampi(_get_int(unit_resource, "production_cost", 1), 1, UnitResource.MAX_PRODUCTION_TURNS)
 	unit_type.production_costs = unit_resource.get_production_costs()
+	var stored_costs: Variant = unit_resource.get_attribute_value(UnitResource.PRODUCTION_COSTS)
+	if stored_costs is Dictionary and stored_costs.size() > unit_type.production_costs.size():
+		GML.log("Unit type %s: %d of its production costs can't be used and were skipped." % [GML.log_safe(unit_type.unit_name), stored_costs.size() - unit_type.production_costs.size()], GML.LogLevel.WARN)
 	var producible_ids: Variant = unit_resource.get_attribute_value("producible_units")
 	if producible_ids is Array:
-		unit_type.producible_units_ids = producible_ids
+		# A game can't have more units than this, so a longer list is broken or crafted
+		unit_type.producible_units_ids = producible_ids.slice(0, GameDefinitionCodec.MAX_UNITS)
 
 
 static func _init_actions(unit_type: UnitType, unit_resource: UnitResource) -> void:
+	var ignored_move_costs: int = 0
 	for action in unit_resource.load_actions():
 		if action is ConsumeProduce:
 			unit_type.consume_produce_actions.append(action)
@@ -158,7 +153,9 @@ static func _init_actions(unit_type: UnitType, unit_resource: UnitResource) -> v
 			if unit_type.move_cost == null:
 				unit_type.move_cost = action
 			else:
-				GML.log("Unit type %s has more than one move cost, only the first one is used." % unit_type.unit_name, GML.LogLevel.WARN)
+				ignored_move_costs += 1
+	if ignored_move_costs > 0:
+		GML.log("Unit type %s has more than one move cost, only the first one is used." % GML.log_safe(unit_type.unit_name), GML.LogLevel.WARN)
 
 
 static func _init_attributes(unit_type: UnitType, unit_resource: UnitResource) -> void:
@@ -169,7 +166,7 @@ static func _init_attributes(unit_type: UnitType, unit_resource: UnitResource) -
 		var value: Variant = _parse_attribute(attr_type, raw_value)
 		if value == null:
 			value = _default_attribute(attr_type)
-			GML.log("Unit type %s: attribute %s is missing or invalid (%s), using %s." % [unit_type.unit_name, key, str(raw_value), str(value)], GML.LogLevel.WARN)
+			GML.log("Unit type %s: attribute %s is missing or invalid (%s), using %s." % [GML.log_safe(unit_type.unit_name), key, GML.log_safe(raw_value), str(value)], GML.LogLevel.WARN)
 		unit_type.attributes[attr_type] = value
 
 
@@ -200,7 +197,8 @@ static func _parse_attribute(attr_type: UNIT_ATTRIBUTE_TYPE, raw_value: Variant)
 
 ## Returns the number as an int if it is a whole number that is one of the enum's values, otherwise null
 static func _parse_enum_value(enum_dict: Dictionary, number: Variant) -> Variant:
-	if number != floor(number) or enum_dict.find_key(int(number)) == null:
+	# Larger floats would overflow when turned into an int
+	if absf(number) > _ATTRIBUTE_MAX_VALUE or number != floorf(number) or enum_dict.find_key(int(number)) == null:
 		return null
 	return int(number)
 
@@ -215,28 +213,19 @@ static func _default_attribute(attr_type: UNIT_ATTRIBUTE_TYPE) -> Variant:
 	return int(_ATTRIBUTE_MIN_VALUES.get(attr_type, 0))
 
 
-## Returns a unit type ID read from a game file as an int, or null if it isn't one.
-## IDs read from JSON are floats, so whole floats in the signed 32-bit range are accepted.
-static func parse_type_id(value: Variant) -> Variant:
-	if value is int:
-		return value
-	if value is float and absf(value) <= UnitResource.MAX_ID and value == floorf(value):
-		return int(value)
-	return null
-
-
-## Reads a whole number attribute. Floats (as in JSON) are truncated. Missing or not a number gives the default.
+## Reads a whole number attribute. Floats (as in JSON) are truncated, whole numbers stored as text are accepted and everything is clamped to
+## +-_ATTRIBUTE_MAX_VALUE. Missing or not a number gives the default.
 static func _get_int(unit_resource: UnitResource, key: String, default: int) -> int:
 	var value: Variant = unit_resource.get_attribute_value(key)
 	if value is int:
-		return value
+		return clampi(value, -_ATTRIBUTE_MAX_VALUE, _ATTRIBUTE_MAX_VALUE)
 	# Larger floats would overflow when turned into an int
-	if value is float and absf(value) <= UnitResource.MAX_ID:
-		return int(value)
+	if value is float and is_finite(value):
+		return int(clampf(value, -_ATTRIBUTE_MAX_VALUE, _ATTRIBUTE_MAX_VALUE))
 	if value is String and value.is_valid_int():
-		return value.to_int()
+		return clampi(value.to_int(), -_ATTRIBUTE_MAX_VALUE, _ATTRIBUTE_MAX_VALUE)
 	if value != null:
-		GML.log("Unit attribute %s should be a whole number, got %s. Using %d." % [key, str(value), default], GML.LogLevel.WARN)
+		GML.log("Unit attribute %s should be a whole number, got %s. Using %d." % [key, GML.log_safe(value), default], GML.LogLevel.WARN)
 	return default
 
 
@@ -248,25 +237,29 @@ static func _get_bool(unit_resource: UnitResource, key: String) -> bool:
 	if value is int or value is float:
 		return value != 0
 	if value != null:
-		GML.log("Unit attribute %s should be true or false, got %s. Using false." % [key, str(value)], GML.LogLevel.WARN)
+		GML.log("Unit attribute %s should be true or false, got %s. Using false." % [key, GML.log_safe(value)], GML.LogLevel.WARN)
 	return false
 
 
-## Reads a text attribute. Missing gives an empty string, anything else is turned into text.
+## Reads a text attribute. Missing or not text gives an empty string. Other types aren't turned into
+## text, because a list could become far longer than GameDefinitionCodec.MAX_STRING_LENGTH.
 static func _get_string(unit_resource: UnitResource, key: String) -> String:
 	var value: Variant = unit_resource.get_attribute_value(key)
-	return str(value) if value != null else ""
+	return value if value is String else ""
 
 
 func populate_producible_units(unit_types_dict: Dictionary[int, UnitType]) -> void:
 	producible_units.clear()
+	var missing: int = 0
 	for unit_id in producible_units_ids:
-		var id: Variant = parse_type_id(unit_id)
-		var target: UnitType = unit_types_dict.get(id) if id != null else null
+		var id: int = UnitResource.parse_id(unit_id)
+		var target: UnitType = unit_types_dict.get(id) if id != UnitResource.MISSING_ID else null
 		if target == null:
-			GML.log("Unit type %s can produce unit type ID %s, which doesn't exist." % [unit_name, str(unit_id)], GML.LogLevel.WARN)
+			missing += 1
 		elif target.is_producible_unit:
 			producible_units.append(target)
+	if missing > 0:
+		GML.log("Unit type %s can produce %d unit type IDs that don't exist." % [GML.log_safe(unit_name), missing], GML.LogLevel.WARN)
 
 static func debugType() -> UnitType:
 	var type = UnitType.new()
@@ -284,7 +277,7 @@ func debugInit() -> void:
 
 ## Whether producing this unit costs any global resource
 func has_production_costs() -> bool:
-	return not production_costs.is_empty()
+	return production_costs.values().any(func(amount: int) -> bool: return amount > 0)
 
 
 ## Returns a string with info about the unit type

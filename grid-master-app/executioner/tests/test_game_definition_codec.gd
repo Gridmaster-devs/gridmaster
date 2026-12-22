@@ -296,6 +296,12 @@ func test_rejects_fractional_untagged_numbers():
 	_assert_rejected(_file(_unit_with_value(1.5)), "whole number", "untagged fraction")
 
 
+func test_rejects_action_amounts_out_of_range():
+	for field: Array in [["ConsumeProduce", "consumed_amount"], ["ConsumeProduce", "produced_amount"], ["MoveCost", "amount"]]:
+		for amount: int in [-1, GameDefinitionCodec.MAX_ACTION_AMOUNT + 1]:
+			_assert_rejected(_file({"units": [{"actions": [{"kind": field[0], field[1]: amount}]}]}), "out of range", "%s %d" % [field[1], amount])
+
+
 func test_rejects_unknown_action_kinds():
 	for kind in ["GDScript", "Node", "res://evil.gd", 5]:
 		_assert_rejected(_file({"units": [{"actions": [{"kind": kind}]}]}), "unknown action kind", "kind %s" % str(kind))

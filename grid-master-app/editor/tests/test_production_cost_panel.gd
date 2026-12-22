@@ -73,6 +73,50 @@ func test_remove_button_and_duplicate_rows() -> void:
 	assert_eq(unit.get_production_costs(), {"Gold": 5} as Dictionary[String, int])
 
 
+func test_large_costs_survive_a_round_trip() -> void:
+	var editor: UnitEditor = UNIT_EDITOR_SCENE.instantiate()
+	add_child_autofree(editor)
+	editor.set_resources(["Gold", "Wood"] as Array[String])
+	var unit := UnitResource.new()
+	var expected: Dictionary[String, int] = {"Gold": 15000, "Wood": UnitResource.MAX_PRODUCTION_COST - 1}
+	unit.set_production_costs(expected)
+	unit.set_attribute("production_cost", UnitResource.MAX_PRODUCTION_TURNS - 1)
+	editor.new_unit_resource(unit)
+	assert_eq(editor.production_costs.get_costs(), expected)
+	editor.save_to_resource.emit(unit)
+	assert_eq(unit.get_production_costs(), expected)
+	assert_eq(int(unit.get_attribute_value("production_cost")), UnitResource.MAX_PRODUCTION_TURNS - 1)
+
+	# Merged rows can add up to more than was typed into any of them
+	editor.production_costs.load_costs({"Gold": 6000} as Dictionary[String, int])
+	editor.production_costs.add_cost("Gold", 5000)
+	editor.save_to_resource.emit(unit)
+	editor.new_unit_resource(unit)
+	editor.save_to_resource.emit(unit)
+	assert_eq(unit.get_production_costs(), {"Gold": 11000} as Dictionary[String, int])
+
+
+func test_add_button_starts_on_the_first_resource() -> void:
+	var editor: UnitEditor = UNIT_EDITOR_SCENE.instantiate()
+	add_child_autofree(editor)
+	var costs: ProductionCostList = editor.production_costs
+	var add_button: Button = costs.get_node("AddButton")
+	add_button.pressed.emit()
+	assert_eq(costs.get_row_resource(costs.get_rows()[0]), ConsumeProduce.NO_RESOURCE)
+	editor.set_resources(["Gold", "Wood"] as Array[String])
+	add_button.pressed.emit()
+	assert_eq(costs.get_row_resource(costs.get_rows()[1]), "Gold")
+
+
+func test_production_list_that_is_not_a_list_loads_as_empty() -> void:
+	var editor: UnitEditor = UNIT_EDITOR_SCENE.instantiate()
+	add_child_autofree(editor)
+	var unit := UnitResource.new()
+	unit.set_attribute("producible_units", 5)
+	editor.new_unit_resource(unit)
+	assert_eq(editor.production_options.chosen_list, [])
+
+
 func test_legacy_single_cost_loads_into_one_row() -> void:
 	var editor: UnitEditor = UNIT_EDITOR_SCENE.instantiate()
 	add_child_autofree(editor)

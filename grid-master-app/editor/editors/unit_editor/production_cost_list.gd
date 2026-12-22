@@ -5,7 +5,6 @@ extends VBoxContainer
 ##
 ## The unit editor loads and saves the costs, see UnitResource.get_production_costs().
 
-const MAX_AMOUNT: float = 9999.0
 const MISSING_SUFFIX: String = " (missing resource)"
 
 ## The resources defined in the game editor, in their order
@@ -16,7 +15,7 @@ var _resources: Array[String] = []
 
 
 func _ready() -> void:
-	_add_button.pressed.connect(func() -> void: add_cost())
+	_add_button.pressed.connect(_on_add_pressed)
 	TooltipHelper.apply($Label, "unit", UnitResource.PRODUCTION_COSTS)
 	TooltipHelper.apply(_add_button, "unit", UnitResource.PRODUCTION_COSTS, false)
 
@@ -54,6 +53,11 @@ func reset() -> void:
 		row.queue_free()
 
 
+## Starts the row on a real resource. A row left on "None" isn't saved, so its amount would be lost.
+func _on_add_pressed() -> void:
+	add_cost(ConsumeProduce.NO_RESOURCE if _resources.is_empty() else _resources[0])
+
+
 ## Adds a row and returns it
 func add_cost(resource_name: String = ConsumeProduce.NO_RESOURCE, amount: int = 0) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -66,7 +70,7 @@ func add_cost(resource_name: String = ConsumeProduce.NO_RESOURCE, amount: int = 
 	var amount_box := SpinBox.new()
 	amount_box.name = "Amount"
 	amount_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	amount_box.max_value = MAX_AMOUNT
+	amount_box.max_value = UnitResource.MAX_PRODUCTION_COST
 	amount_box.value = amount
 	TooltipHelper.apply(amount_box, "unit", "production_cost_amount", false)
 	row.add_child(amount_box)

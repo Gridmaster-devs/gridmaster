@@ -293,9 +293,8 @@ func import_winning_unit_ids(ids: Array[int]) -> void:
 static func plan_winning_unit_ids(game: GameDefinitionResource, planned_ids: Dictionary[UnitResource, int]) -> Array[int]:
 	var out: Array[int] = []
 	for unit: UnitResource in planned_ids:
-		var file_id: Variant = UnitType.parse_type_id(unit.get_attribute_value("id"))
 		var wins: bool = GameDefinitionResource.is_legacy_winning_unit(unit) \
-			or (file_id != null and game.winning_unit_ids.has(file_id))
+			or (unit.id != UnitResource.MISSING_ID and game.winning_unit_ids.has(unit.id))
 		if wins and not out.has(planned_ids[unit]):
 			out.append(planned_ids[unit])
 	return out

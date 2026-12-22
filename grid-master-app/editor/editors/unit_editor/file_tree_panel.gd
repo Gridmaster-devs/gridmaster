@@ -72,7 +72,7 @@ func add_unit_from_resource(
 
 	var installed_unit: UnitResource = incoming_unit
 	var planned_id: int = planned_ids[incoming_unit]
-	if incoming_unit.get_attribute_value("id") == null or incoming_unit.id != planned_id:
+	if incoming_unit.id != planned_id:
 		installed_unit = incoming_unit.duplicate_deep()
 		installed_unit.set_attribute("id", planned_id)
 	unit_resources.append(installed_unit)
@@ -89,8 +89,8 @@ func remove_unit():
 		unit_resources.remove_at(index) # this does not check for out of bounds
 		for unit in unit_resources:
 			var saved_ids: Variant = unit.get_attribute_value("producible_units")
-			if saved_ids is Array and deleted_id in saved_ids:
-				unit.set_attribute("producible_units", saved_ids.filter(func(id: Variant) -> bool: return id != deleted_id))
+			if saved_ids is Array:
+				unit.set_attribute("producible_units", saved_ids.filter(func(id: Variant) -> bool: return UnitResource.parse_id(id) != deleted_id))
 		unit_editor.unit_resource_removed()
 		units_changed.emit()
 
@@ -133,7 +133,7 @@ func prepare_units(incoming_units: Array[UnitResource]) -> Dictionary[UnitResour
 func install_units(planned_ids: Dictionary[UnitResource, int]) -> void:
 	for unit: UnitResource in planned_ids:
 		var id: int = planned_ids[unit]
-		if unit.get_attribute_value("id") == null or unit.id != id:
+		if unit.id != id:
 			# Distinct units can share the attribute dictionary after a shallow copy.
 			unit.attributes = unit.attributes.duplicate()
 			unit.set_attribute("id", id)
@@ -180,7 +180,7 @@ func _plan_unit_ids(
 			return {}
 		var id: int = unit.id
 		planned_ids[unit] = id
-		if unit.get_attribute_value("id") != null:
+		if id != UnitResource.MISSING_ID:
 			explicit_id_counts[id] = explicit_id_counts.get(id, 0) + 1
 		var references: Variant = (
 			pending_production_ids if unit == selected_unit
@@ -188,8 +188,9 @@ func _plan_unit_ids(
 		)
 		if references is Array:
 			for reference: Variant in references:
-				if reference is int:
-					production_ids[reference] = true
+				var reference_id: int = UnitResource.parse_id(reference)
+				if reference_id != UnitResource.MISSING_ID:
+					production_ids[reference_id] = true
 
 	var reserved_ids: Array[int] = []
 	reserved_ids.assign(explicit_id_counts.keys())
@@ -205,7 +206,7 @@ func _plan_unit_ids(
 	var kept_ids: Dictionary[int, bool] = {}
 	for unit: UnitResource in planned_ids:
 		var id: int = planned_ids[unit]
-		if unit.get_attribute_value("id") != null and not kept_ids.has(id):
+		if id != UnitResource.MISSING_ID and not kept_ids.has(id):
 			kept_ids[id] = true
 			continue
 		var new_id: int = _new_unit_with_unused_id(reserved_ids).id
@@ -217,11 +218,11 @@ func _plan_unit_ids(
 func _reserved_ids(resources: Array[UnitResource]) -> Array:
 	var ids: Array = []
 	for unit: UnitResource in resources:
-		if unit.get_attribute_value("id") != null:
+		if unit.id != UnitResource.MISSING_ID:
 			ids.append(unit.id)
 		var saved_ids: Variant = unit.get_attribute_value("producible_units")
 		if saved_ids is Array:
-			ids.append_array(saved_ids)
+			ids.append_array(saved_ids.map(UnitResource.parse_id))
 	return ids
 
 
