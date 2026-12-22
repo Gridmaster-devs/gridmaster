@@ -66,6 +66,19 @@ func test_standalone_file_can_import_unique_ids_above_int32_max() -> void:
 	await wait_process_frames(1)
 
 
+func test_units_with_invalid_ids_get_new_ids() -> void:
+	var fraction: UnitResource = _make_unit("Fraction", 0)
+	fraction.set_attribute("id", 1.5)
+	var negative: UnitResource = _make_unit("Negative", -1)
+	var valid: UnitResource = _make_unit("Valid", 1)
+	assert_true(editor.set_units([fraction, negative, valid]))
+	assert_between(fraction.id, 0, UnitResource.MAX_ID)
+	assert_between(negative.id, 0, UnitResource.MAX_ID)
+	assert_eq(valid.id, 1)
+	assert_ne(fraction.id, negative.id)
+	await wait_process_frames(1)
+
+
 func test_standalone_import_uses_empty_pending_production_list() -> void:
 	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
 	var producer: UnitResource = _make_unit("Producer", 1)

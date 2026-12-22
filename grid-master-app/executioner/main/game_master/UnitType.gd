@@ -127,11 +127,12 @@ static func initFromUnitResource(unit_resource : UnitResource, fallback_id: int 
 
 
 static func _init_metadata(unit_type: UnitType, unit_resource: UnitResource, fallback_id: int) -> void:
-	var raw_id: Variant = unit_resource.get_attribute_value("id")
-	var id: Variant = parse_type_id(raw_id)
-	if id == null and raw_id != null:
-		GML.log("Unit type ID should be a whole number, got %s. Using %d." % [str(raw_id), fallback_id], GML.LogLevel.WARN)
-	unit_type.type_id = id if id != null else fallback_id
+	unit_type.type_id = unit_resource.id
+	if unit_type.type_id == UnitResource.MISSING_ID:
+		unit_type.type_id = fallback_id
+		var raw_id: Variant = unit_resource.get_attribute_value("id")
+		if raw_id != null:
+			GML.log("Unit type ID should be a whole number from 0 to %d, got %s. Using %d." % [GameDefinitionCodec.MAX_SAFE_INT, str(raw_id), fallback_id], GML.LogLevel.WARN)
 	unit_type.unit_name = _get_string(unit_resource, "name")
 	unit_type.description = _get_string(unit_resource, "description")
 	var texture: Variant = unit_resource.get_attribute_value("texture")
@@ -200,7 +201,8 @@ static func _parse_attribute(attr_type: UNIT_ATTRIBUTE_TYPE, raw_value: Variant)
 
 ## Returns the number as an int if it is a whole number that is one of the enum's values, otherwise null
 static func _parse_enum_value(enum_dict: Dictionary, number: Variant) -> Variant:
-	if number != floor(number) or enum_dict.find_key(int(number)) == null:
+	# Larger floats would overflow when turned into an int
+	if absf(number) > _ATTRIBUTE_MAX_VALUE or number != floorf(number) or enum_dict.find_key(int(number)) == null:
 		return null
 	return int(number)
 
@@ -215,26 +217,17 @@ static func _default_attribute(attr_type: UNIT_ATTRIBUTE_TYPE) -> Variant:
 	return int(_ATTRIBUTE_MIN_VALUES.get(attr_type, 0))
 
 
-## Returns a unit type ID read from a game file as an int, or null if it isn't one.
-## IDs read from JSON are floats, so whole floats in the signed 32-bit range are accepted.
-static func parse_type_id(value: Variant) -> Variant:
-	if value is int:
-		return value
-	if value is float and absf(value) <= UnitResource.MAX_ID and value == floorf(value):
-		return int(value)
-	return null
-
-
-## Reads a whole number attribute. Floats (as in JSON) are truncated. Missing or not a number gives the default.
+## Reads a whole number attribute. Floats (as in JSON) are truncated and everything is clamped to
+## +-_ATTRIBUTE_MAX_VALUE. Missing or not a number gives the default.
 static func _get_int(unit_resource: UnitResource, key: String, default: int) -> int:
 	var value: Variant = unit_resource.get_attribute_value(key)
 	if value is int:
-		return value
+		return clampi(value, -_ATTRIBUTE_MAX_VALUE, _ATTRIBUTE_MAX_VALUE)
 	# Larger floats would overflow when turned into an int
-	if value is float and absf(value) <= UnitResource.MAX_ID:
-		return int(value)
+	if value is float and is_finite(value):
+		return int(clampf(value, -_ATTRIBUTE_MAX_VALUE, _ATTRIBUTE_MAX_VALUE))
 	if value is String and value.is_valid_int():
-		return value.to_int()
+		return clampi(value.to_int(), -_ATTRIBUTE_MAX_VALUE, _ATTRIBUTE_MAX_VALUE)
 	if value != null:
 		GML.log("Unit attribute %s should be a whole number, got %s. Using %d." % [key, str(value), default], GML.LogLevel.WARN)
 	return default
@@ -261,8 +254,8 @@ static func _get_string(unit_resource: UnitResource, key: String) -> String:
 func populate_producible_units(unit_types_dict: Dictionary[int, UnitType]) -> void:
 	producible_units.clear()
 	for unit_id in producible_units_ids:
-		var id: Variant = parse_type_id(unit_id)
-		var target: UnitType = unit_types_dict.get(id) if id != null else null
+		var id: int = UnitResource.parse_id(unit_id)
+		var target: UnitType = unit_types_dict.get(id) if id != UnitResource.MISSING_ID else null
 		if target == null:
 			GML.log("Unit type %s can produce unit type ID %s, which doesn't exist." % [unit_name, str(unit_id)], GML.LogLevel.WARN)
 		elif target.is_producible_unit:
@@ -284,7 +277,7 @@ func debugInit() -> void:
 
 ## Whether producing this unit costs any global resource
 func has_production_costs() -> bool:
-	return not production_costs.is_empty()
+	return production_costs.values().any(func(amount: int) -> bool: return amount > 0)
 
 
 ## Returns a string with info about the unit type

@@ -5,7 +5,6 @@ extends VBoxContainer
 ##
 ## The unit editor loads and saves the costs, see UnitResource.get_production_costs().
 
-const MAX_AMOUNT: float = 9999.0
 const MISSING_SUFFIX: String = " (missing resource)"
 
 ## The resources defined in the game editor, in their order
@@ -66,7 +65,7 @@ func add_cost(resource_name: String = ConsumeProduce.NO_RESOURCE, amount: int = 
 	var amount_box := SpinBox.new()
 	amount_box.name = "Amount"
 	amount_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	amount_box.max_value = MAX_AMOUNT
+	amount_box.max_value = UnitResource.MAX_PRODUCTION_COST
 	amount_box.value = amount
 	TooltipHelper.apply(amount_box, "unit", "production_cost_amount", false)
 	row.add_child(amount_box)

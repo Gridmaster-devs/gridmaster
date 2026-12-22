@@ -7,6 +7,10 @@ extends RefCounted
 ## references.
 ## Mutating methods are supposed to be called only by GameMaster.
 
+## Longest text format_amounts() returns. Resource names come from untrusted game files and
+## one message can be queued per unit each turn, so unlimited texts could fill the server's memory.
+const MAX_AMOUNTS_TEXT_LENGTH: int = 1000
+
 var _game_state: GameState
 var _game_definition: GameDefinition
 var _client_attributes: ClientAttributes
@@ -371,12 +375,17 @@ func _send_resource_summary(summary: Dictionary[String, Dictionary]) -> void:
 			continue
 		MessageDispatcher.send_player_message(entry["player_id"], "%s x%d: %s." % [entry["unit_name"], entry["units"], ", ".join(parts)])
 
-## Formats amounts of resources, e.g. "4 Wood + 2 Stone"
+## Formats amounts of resources, e.g. "4 Wood + 2 Stone".
+## Cut to MAX_AMOUNTS_TEXT_LENGTH characters, ending in "...", if it would be longer.
 static func format_amounts(amounts: Dictionary) -> String:
-	var parts: Array[String] = []
+	var text: String = ""
 	for resource_name in amounts:
-		parts.append("%d %s" % [amounts[resource_name], resource_name])
-	return " + ".join(parts)
+		if text != "":
+			text += " + "
+		text += "%d %s" % [amounts[resource_name], resource_name]
+		if text.length() > MAX_AMOUNTS_TEXT_LENGTH:
+			return text.left(MAX_AMOUNTS_TEXT_LENGTH - 3) + "..."
+	return text
 
 ## Whether the player holds at least the given amount of a resource.
 ##
@@ -477,7 +486,7 @@ func _evaluate_order_cost(unit: Unit, costs: Dictionary[String, int], consume: b
 			pay(player_id, resource_name, costs[resource_name])
 		else:
 			player_spent[resource_name] = player_spent.get(resource_name, 0) + costs[resource_name]
-	spent[player_id] = player_spent
+			spent[player_id] = player_spent
 	return true
 
 ## Whether production starts this turn, and has not yet been paid for.

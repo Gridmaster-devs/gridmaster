@@ -73,6 +73,27 @@ func test_remove_button_and_duplicate_rows() -> void:
 	assert_eq(unit.get_production_costs(), {"Gold": 5} as Dictionary[String, int])
 
 
+func test_large_costs_survive_a_round_trip() -> void:
+	var editor: UnitEditor = UNIT_EDITOR_SCENE.instantiate()
+	add_child_autofree(editor)
+	editor.set_resources(["Gold", "Wood"] as Array[String])
+	var unit := UnitResource.new()
+	var expected: Dictionary[String, int] = {"Gold": 15000, "Wood": UnitResource.MAX_PRODUCTION_COST - 1}
+	unit.set_production_costs(expected)
+	editor.new_unit_resource(unit)
+	assert_eq(editor.production_costs.get_costs(), expected)
+	editor.save_to_resource.emit(unit)
+	assert_eq(unit.get_production_costs(), expected)
+
+	# Merged rows can add up to more than was typed into any of them
+	editor.production_costs.load_costs({"Gold": 6000} as Dictionary[String, int])
+	editor.production_costs.add_cost("Gold", 5000)
+	editor.save_to_resource.emit(unit)
+	editor.new_unit_resource(unit)
+	editor.save_to_resource.emit(unit)
+	assert_eq(unit.get_production_costs(), {"Gold": 11000} as Dictionary[String, int])
+
+
 func test_legacy_single_cost_loads_into_one_row() -> void:
 	var editor: UnitEditor = UNIT_EDITOR_SCENE.instantiate()
 	add_child_autofree(editor)

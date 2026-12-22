@@ -181,8 +181,28 @@ func test_huge_numbers_are_clamped_instead_of_overflowing() -> void:
 	unit_resource.set_attribute("id", 1e20)
 	unit_resource.set_attribute("health", 1e300)
 	unit_resource.set_attribute("victory_points", -1e300)
+	unit_resource.set_attribute("movement_type", 1e300)
+	unit_resource.set_attribute("capturable", 1e300)
+	unit_resource.set_attribute("production_cost", 1e300)
 	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource, 5)
 	assert_eq(unit_type.type_id, 5)
 	var unit := Unit.new(unit_type, 1, Player.DEBUG_new_player(), Vector2i.ZERO)
 	assert_eq(unit.hp, 1_000_000_000)
 	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.VICTORY_POINTS], -1e9)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.MOVEMENT_TYPE], UnitType.UNIT_MOVEMENT_TYPE.WALKING)
+	assert_eq(unit_type.attributes[UnitType.UNIT_ATTRIBUTE_TYPE.CAPTURABLE], UnitType.CAPTURABLE_TYPE.NO)
+	assert_eq(unit_type.production_turns, 1_000_000_000)
+	for not_finite: float in [NAN, INF]:
+		unit_resource.set_attribute("production_cost", not_finite)
+		assert_eq(UnitType.initFromUnitResource(unit_resource).production_turns, 1)
+
+
+func test_ids_are_read_the_same_way_in_editor_and_game() -> void:
+	for valid: Variant in [0, 7, 7.0, UnitResource.MAX_ID + 1, float(UnitResource.MAX_ID + 1), GameDefinitionCodec.MAX_SAFE_INT]:
+		unit_resource.set_attribute("id", valid)
+		assert_eq(unit_resource.id, int(valid))
+		assert_eq(UnitType.initFromUnitResource(unit_resource, 42).type_id, int(valid))
+	for invalid: Variant in [1.5, -1, -1.0, GameDefinitionCodec.MAX_SAFE_INT + 1, 1e300, NAN, INF, "7", true, [1]]:
+		unit_resource.set_attribute("id", invalid)
+		assert_eq(unit_resource.id, UnitResource.MISSING_ID, "id %s" % str(invalid))
+		assert_eq(UnitType.initFromUnitResource(unit_resource, 42).type_id, 42, "id %s" % str(invalid))

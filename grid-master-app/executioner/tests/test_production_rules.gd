@@ -417,8 +417,35 @@ func test_unit_type_reads_several_production_costs():
 func test_malformed_production_costs_are_skipped():
 	var unit_resource: UnitResource = UnitResource.new()
 	unit_resource.set_attribute(UnitResource.PRODUCTION_COSTS, {
-		"Gold": 2, "Free": 0, "Negative": -5, "None": 4, "": 4, "Text": "7", "List": [1], "Huge": 1e300, "NaN": NAN, 3: 4,
+		"Gold": 2, "Free": 0, "Negative": -5, "None": 4, "": 4, "Text": "7", "List": [1], "Huge": 1e300, "NaN": NAN, "Infinite": INF, "Fraction": 2.9, 3: 4,
 	})
 	assert_eq(unit_resource.get_production_costs(), {"Gold": 2, "Huge": UnitResource.MAX_PRODUCTION_COST} as Dictionary[String, int])
 	unit_resource.set_attribute(UnitResource.PRODUCTION_COSTS, "Gold")
 	assert_eq(unit_resource.get_production_costs(), {} as Dictionary[String, int], "A value that isn't a dictionary is no cost, not the legacy cost")
+
+#Test that a crafted file can't list more costs than a game can have resources
+func test_production_costs_beyond_resource_limit_are_dropped():
+	var stored: Dictionary = {}
+	for i in 100_000:
+		stored["r%d" % i] = 1
+	var unit_resource: UnitResource = UnitResource.new()
+	unit_resource.set_attribute(UnitResource.PRODUCTION_COSTS, stored)
+	var costs: Dictionary[String, int] = unit_resource.get_production_costs()
+	assert_eq(costs.size(), GameDefinitionCodec.MAX_RESOURCES)
+	assert_eq(costs.keys(), stored.keys().slice(0, GameDefinitionCodec.MAX_RESOURCES))
+
+#Test that long resource names can't blow up the messages, which are sent for every unit
+func test_formatted_amounts_have_a_length_limit():
+	assert_eq(GameDataManager.format_amounts({}), "")
+	assert_eq(GameDataManager.format_amounts({"Gold": 3, "Wood": 2}), "3 Gold + 2 Wood")
+	var costs: Dictionary[String, int] = {}
+	for i in GameDefinitionCodec.MAX_RESOURCES:
+		costs["%d" % i + "x".repeat(GameDefinitionCodec.MAX_STRING_LENGTH - 2)] = 1
+	var text: String = GameDataManager.format_amounts(costs)
+	assert_eq(text.length(), GameDataManager.MAX_AMOUNTS_TEXT_LENGTH)
+	assert_true(text.ends_with("..."))
+
+#Test that a cost of 0 counts as no cost
+func test_zero_production_cost_is_free():
+	assert_false(create_multi_cost_type({"Gold": 0}).has_production_costs())
+	assert_true(create_multi_cost_type({"Gold": 0, "Wood": 1}).has_production_costs())

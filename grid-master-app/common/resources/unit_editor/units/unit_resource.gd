@@ -2,8 +2,10 @@ class_name UnitResource
 extends Resource
 ## Resource that describes a unit as defined by the unit editor
 
-## Inclusive upper bound for newly assigned unit IDs.
+## Inclusive upper bound for newly assigned unit IDs. IDs read from files can be larger, see parse_id().
 const MAX_ID: int = 0x7fffffff
+## The ID of a unit whose "id" attribute is missing or isn't a valid ID.
+const MISSING_ID: int = -1
 
 ## Attribute holding the resources paid once when production of this unit starts,
 ## as a resource name -> amount dictionary.
@@ -23,9 +25,7 @@ const MAX_PRODUCTION_COST: int = 1_000_000_000
 
 var id: int:
 	get:
-		var val = get_attribute_value("id")
-		# Anything but a number (e.g. from a hand-edited file) counts as missing
-		return int(val) if val is int or (val is float and absf(val) <= MAX_ID) else -1
+		return parse_id(get_attribute_value("id"))
 	set(v): return
 
 var name: String:
@@ -39,6 +39,15 @@ var name: String:
 	
 func _init():
 	set_attribute("id", randi() & MAX_ID)
+
+## Returns a unit ID read from a file, or MISSING_ID if it isn't a whole number
+## from 0 to GameDefinitionCodec.MAX_SAFE_INT, the largest whole number JSON holds exactly.
+## Whole floats are accepted, because numbers read from JSON are floats.
+static func parse_id(value: Variant) -> int:
+	if (value is int or value is float) and value >= 0 and value <= GameDefinitionCodec.MAX_SAFE_INT and value == floorf(value):
+		return int(value)
+	return MISSING_ID
+
 
 ## Takes an attribute of a certain name and puts its value in the dictionary.
 ## A null value is ignored, use remove_attribute() to delete an attribute.
@@ -73,7 +82,8 @@ func remove_attribute(name_p : String) -> void:
 ## Entries that cost nothing ("None", an empty name, an amount of 0 or less) are left out.
 ## Games saved before multiple costs existed store a single resource and amount, which is
 ## returned as a one-entry dictionary. The values can come from an untrusted file, so
-## anything that isn't a name -> whole number pair is skipped.
+## anything that isn't a name -> whole number pair is skipped, and so is every resource
+## after the first GameDefinitionCodec.MAX_RESOURCES, which is all a game can define.
 func get_production_costs() -> Dictionary[String, int]:
 	var costs: Dictionary[String, int] = {}
 	var stored: Variant = get_attribute_value(PRODUCTION_COSTS)
@@ -110,10 +120,12 @@ func rename_production_cost_resource(old_name: String, new_name: String) -> void
 static func _add_production_cost(costs: Dictionary[String, int], resource_name: Variant, amount: Variant) -> void:
 	if not (resource_name is String) or resource_name == "" or resource_name == ConsumeProduce.NO_RESOURCE:
 		return
+	if costs.size() >= GameDefinitionCodec.MAX_RESOURCES and not costs.has(resource_name):
+		return
 	var whole: int = 0
 	if amount is int:
 		whole = clampi(amount, 0, MAX_PRODUCTION_COST)
-	elif amount is float and is_finite(amount):
+	elif amount is float and is_finite(amount) and amount == floorf(amount):
 		whole = int(clampf(amount, 0.0, MAX_PRODUCTION_COST))
 	if whole > 0:
 		costs[resource_name] = mini(costs.get(resource_name, 0) + whole, MAX_PRODUCTION_COST)
