@@ -7,8 +7,8 @@ extends RefCounted
 ## references.
 ## Mutating methods are supposed to be called only by GameMaster.
 
-## Longest text format_amounts() returns. Resource names come from untrusted game files and
-## one message can be queued per unit each turn, so unlimited texts could fill the server's memory.
+## Longest text format_amounts() returns. Resource names come from untrusted game files, so this
+## keeps huge texts from being built. ServerState.MAX_MESSAGE_LENGTH limits the whole message.
 const MAX_AMOUNTS_TEXT_LENGTH: int = 1000
 
 var _game_state: GameState

@@ -62,7 +62,7 @@ func initUnitTypesFromResource(game_definition : GameDefinitionResource,
 				push_error("GameDefinition.initUnitTypesFromResource: No available unit type IDs in the signed 32-bit range.")
 				return
 			if has_explicit_id:
-				GML.log("Unit type %s has a duplicate ID %d, using ID %d instead." % [cur_unit_type.unit_name, cur_unit_type.type_id, next_free_id], GML.LogLevel.WARN)
+				GML.log("Unit type %s has a duplicate ID %d, using ID %d instead." % [GML.log_safe(cur_unit_type.unit_name), cur_unit_type.type_id, next_free_id], GML.LogLevel.WARN)
 			cur_unit_type.type_id = next_free_id
 			next_free_id += 1
 		unit_types.set(cur_unit_type.type_id, cur_unit_type)

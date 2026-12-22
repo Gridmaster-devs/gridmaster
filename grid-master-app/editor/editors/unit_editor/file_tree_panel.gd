@@ -89,8 +89,8 @@ func remove_unit():
 		unit_resources.remove_at(index) # this does not check for out of bounds
 		for unit in unit_resources:
 			var saved_ids: Variant = unit.get_attribute_value("producible_units")
-			if saved_ids is Array and deleted_id in saved_ids:
-				unit.set_attribute("producible_units", saved_ids.filter(func(id: Variant) -> bool: return id != deleted_id))
+			if saved_ids is Array:
+				unit.set_attribute("producible_units", saved_ids.filter(func(id: Variant) -> bool: return UnitResource.parse_id(id) != deleted_id))
 		unit_editor.unit_resource_removed()
 		units_changed.emit()
 
@@ -188,8 +188,9 @@ func _plan_unit_ids(
 		)
 		if references is Array:
 			for reference: Variant in references:
-				if reference is int:
-					production_ids[reference] = true
+				var reference_id: int = UnitResource.parse_id(reference)
+				if reference_id != UnitResource.MISSING_ID:
+					production_ids[reference_id] = true
 
 	var reserved_ids: Array[int] = []
 	reserved_ids.assign(explicit_id_counts.keys())
@@ -221,7 +222,7 @@ func _reserved_ids(resources: Array[UnitResource]) -> Array:
 			ids.append(unit.id)
 		var saved_ids: Variant = unit.get_attribute_value("producible_units")
 		if saved_ids is Array:
-			ids.append_array(saved_ids)
+			ids.append_array(saved_ids.map(UnitResource.parse_id))
 	return ids
 
 

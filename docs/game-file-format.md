@@ -92,7 +92,7 @@ Images are stored as raw pixels (base64) with their size and one of the formats 
 | `MAX_TOTAL_IMAGE_BYTES` | 32 MB | Pixel data of all images together. The file size limit is reached first today. |
 | `MAX_GRID_SIDE` | 256 | Width and height of a map grid |
 | `MAX_UNITS` | 1024 | Unit types |
-| `MAX_RESOURCES` | 64 | Global resources, and the entries of each per-resource table (icons excepted): abbreviations, visibility, a player's starting amounts |
+| `MAX_RESOURCES` | 64 | Global resources, and the entries of each per-resource table (icons excepted): abbreviations, visibility, a player's starting amounts. Also the production costs of a unit, where extra entries are dropped when the game loads |
 | `MAX_ABBREVIATION_LENGTH` | 16 | A resource abbreviation. The game editor asks for 1 to 4 letters. |
 | `MAX_STARTING_RESOURCE` | 2 147 483 647 | Amount of one resource a player starts with: the game editor's own limit |
 | `MAX_LIST_LENGTH` | 4096 | Other lists: teams, players, attributes of a unit, actions, libraries |

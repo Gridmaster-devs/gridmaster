@@ -31,10 +31,7 @@ var id: int:
 var name: String:
 	get:
 		var name_attribute = get_attribute_value("name")
-		if name_attribute == null:
-			return ""
-		else:
-			return name_attribute
+		return name_attribute if name_attribute is String else ""
 	set(v): return
 	
 func _init():

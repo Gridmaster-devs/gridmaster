@@ -142,7 +142,8 @@ func _load_from_unit_resource(resource_p : UnitResource) -> void:
 			# won't be compatible with each other
 			clear_chosen()
 			for unit_type_id: Variant in value:
-				if unit_type_id is int:
-					add_chosen(unit_type_id)
+				var id: int = UnitResource.parse_id(unit_type_id)
+				if id != UnitResource.MISSING_ID:
+					add_chosen(id)
 			return
 	clear_chosen()

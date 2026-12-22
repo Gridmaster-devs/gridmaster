@@ -79,6 +79,22 @@ func test_units_with_invalid_ids_get_new_ids() -> void:
 	await wait_process_frames(1)
 
 
+func test_float_production_references_survive_selection_and_deletion() -> void:
+	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
+	var producer: UnitResource = _make_unit("Producer", 1)
+	producer.set_attribute("is_production_unit", true)
+	producer.set_attribute("producible_units", [2.0, 3.0])
+	assert_true(editor.set_units([producer, _make_unit("Two", 2), _make_unit("Three", 3)]))
+	var tree_panel: FileTreePanel = unit_editor.tree_panel
+	tree_panel.tree_root.get_child(1).select(0)
+	tree_panel.remove_unit()
+	assert_eq(producer.get_attribute_value("producible_units"), [3.0])
+	tree_panel.tree_root.get_child(0).select(0)
+	unit_editor.save_to_resource.emit(unit_editor.unit_resource)
+	assert_eq(producer.get_attribute_value("producible_units"), [3])
+	await wait_process_frames(1)
+
+
 func test_standalone_import_uses_empty_pending_production_list() -> void:
 	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
 	var producer: UnitResource = _make_unit("Producer", 1)

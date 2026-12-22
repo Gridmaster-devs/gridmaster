@@ -51,6 +51,19 @@ func test_message_queue_is_filtered_per_player() -> void:
 	assert_eq(server_state.get_message_queue(other_player_id), ["For everyone", "For player 2"] as Array[String])
 	assert_eq(server_state.get_message_queue(), ["For everyone"] as Array[String])
 
+#Test that long names from a crafted game file can't fill the memory through the queue
+func test_queued_messages_have_a_length_limit() -> void:
+	var long_name: String = "x".repeat(GameDefinitionCodec.MAX_STRING_LENGTH)
+	var producer: UnitType = UnitType.debugType()
+	producer.unit_name = long_name
+	var produced: UnitType = UnitType.debugType()
+	produced.unit_name = long_name
+	produced.production_costs = {long_name: 1}
+	MessageDispatcher.send_player_message(player_id, GameDataManager.production_refused_message(producer, produced))
+	var messages: Array[String] = server_state.get_message_queue(player_id)
+	assert_eq(messages.size(), 1)
+	assert_eq(messages[0].length(), ServerState.MAX_MESSAGE_LENGTH)
+
 #Test that a peer's state update only has its own player's resources and messages
 func test_state_update_only_has_own_resources_and_messages() -> void:
 	server_state.data_manager.set_resource_amount(player_id, "Gold", 3)

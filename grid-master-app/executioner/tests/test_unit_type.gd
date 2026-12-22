@@ -197,6 +197,27 @@ func test_huge_numbers_are_clamped_instead_of_overflowing() -> void:
 		assert_eq(UnitType.initFromUnitResource(unit_resource).production_turns, 1)
 
 
+func test_every_combat_attribute_is_read_from_the_unit_resource() -> void:
+	assert_eq(UnitType.attribute_conversion_table.size(), UnitType.UNIT_ATTRIBUTE_TYPE.size())
+
+
+func test_crafted_name_and_production_list_are_limited() -> void:
+	var references: Array = []
+	references.resize(100_000)
+	references.fill(-1)
+	unit_resource.set_attribute("producible_units", references)
+	unit_resource.set_attribute("name", ["x".repeat(GameDefinitionCodec.MAX_STRING_LENGTH), "y"])
+	var unit_type: UnitType = UnitType.initFromUnitResource(unit_resource)
+	assert_eq(unit_type.producible_units_ids.size(), GameDefinitionCodec.MAX_UNITS)
+	assert_eq(unit_type.unit_name, "")
+	assert_eq(unit_resource.name, "")
+
+
+func test_log_safe_shortens_and_escapes() -> void:
+	assert_eq(GML.log_safe("a\nb"), "a\\nb")
+	assert_eq(GML.log_safe("x".repeat(5000)).length(), 200)
+
+
 func test_ids_are_read_the_same_way_in_editor_and_game() -> void:
 	for valid: Variant in [0, 7, 7.0, UnitResource.MAX_ID + 1, float(UnitResource.MAX_ID + 1), GameDefinitionCodec.MAX_SAFE_INT]:
 		unit_resource.set_attribute("id", valid)

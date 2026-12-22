@@ -26,6 +26,10 @@ var game_over: bool = false
 var winner_player_id: int = -1
 var turn_processing_ms: Variant = null
 
+## Longest message kept in the queue. Unit and resource names come from untrusted game files and
+## every unit can queue a message each turn, so unlimited messages could fill the server's memory.
+const MAX_MESSAGE_LENGTH: int = 1500
+
 # FIFO queue for turn messages. Each entry is {"player_id": int, "message": String},
 # player_id is -1 for messages every player sees.
 var _message_queue: Array[Dictionary] = []
@@ -95,9 +99,9 @@ func get_message_queue(player_id: int = -1) -> Array[String]:
 			messages.append(entry["message"])
 	return messages
 
-## Adds a message to the queue. With a player, only that player sees it.
+## Adds a message to the queue, cut to MAX_MESSAGE_LENGTH. With a player, only that player sees it.
 func push_message(message: String, player_id: int = -1) -> void:
-	_message_queue.push_back({"player_id": player_id, "message": message})
+	_message_queue.push_back({"player_id": player_id, "message": message.left(MAX_MESSAGE_LENGTH)})
 
 func clear_message_queue() -> void:
 	_message_queue.clear()
