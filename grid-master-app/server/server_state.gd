@@ -26,13 +26,17 @@ var game_over: bool = false
 var winner_player_id: int = -1
 var turn_processing_ms: Variant = null
 
-## Longest message kept in the queue. Unit and resource names come from untrusted game files and
-## every unit can queue a message each turn, so unlimited messages could fill the server's memory.
+## Longest message kept in the queue, and how many messages meant for one player it keeps.
+## Unit and resource names come from untrusted game files and every unit can queue messages each
+## turn, so without both limits they could fill the server's memory and the network buffer.
 const MAX_MESSAGE_LENGTH: int = 1500
+const MAX_MESSAGES_PER_PLAYER: int = 500
 
 # FIFO queue for turn messages. Each entry is {"player_id": int, "message": String},
 # player_id is -1 for messages every player sees.
 var _message_queue: Array[Dictionary] = []
+## Player ID -> how many messages meant only for them are in the queue
+var _message_counts: Dictionary[int, int] = {}
 
 func _init(game_definition: GameDefinitionResource) -> void:
 	self.game_definition_resource = game_definition
@@ -99,12 +103,19 @@ func get_message_queue(player_id: int = -1) -> Array[String]:
 			messages.append(entry["message"])
 	return messages
 
-## Adds a message to the queue, cut to MAX_MESSAGE_LENGTH. With a player, only that player sees it.
+## Adds a message to the queue, cut to MAX_MESSAGE_LENGTH. With a player, only that player sees it,
+## and it is dropped if they already have MAX_MESSAGES_PER_PLAYER. Messages for everyone are never dropped.
 func push_message(message: String, player_id: int = -1) -> void:
+	if player_id >= 0:
+		var count: int = _message_counts.get(player_id, 0)
+		if count >= MAX_MESSAGES_PER_PLAYER:
+			return
+		_message_counts[player_id] = count + 1
 	_message_queue.push_back({"player_id": player_id, "message": message.left(MAX_MESSAGE_LENGTH)})
 
 func clear_message_queue() -> void:
 	_message_queue.clear()
+	_message_counts.clear()
 
 func get_serialized_game_change() -> Dictionary:
 	return {}

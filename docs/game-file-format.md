@@ -95,6 +95,7 @@ Images are stored as raw pixels (base64) with their size and one of the formats 
 | `MAX_RESOURCES` | 64 | Global resources, and the entries of each per-resource table (icons excepted): abbreviations, visibility, a player's starting amounts. Also the production costs of a unit, where extra entries are dropped when the game loads |
 | `MAX_ABBREVIATION_LENGTH` | 16 | A resource abbreviation. The game editor asks for 1 to 4 letters. |
 | `MAX_STARTING_RESOURCE` | 2 147 483 647 | Amount of one resource a player starts with: the game editor's own limit |
+| `MAX_ACTION_AMOUNT` | 1 000 000 000 | Amount of a resource one action consumes, produces or costs. Negative amounts are rejected |
 | `MAX_LIST_LENGTH` | 4096 | Other lists: teams, players, attributes of a unit, actions, libraries |
 | `MAX_VALUES` | 500 000 | Free-form values in the whole file, counted before parsing |
 | `MAX_STRING_LENGTH` | 4096 | Any text |
@@ -102,7 +103,7 @@ Images are stored as raw pixels (base64) with their size and one of the formats 
 
 Raise a limit when a real game needs it. Don't remove one.
 
-The codec checks shape and size, not game balance. Numbers that drive loops in game code are limited where they are used: `combat_rounds` in `GameArgs.initialize()` and tile movement cost in `GameGrid.initTileTypesFromMapResource()`. If you add a rule or attribute that controls how often something repeats, clamp it there too.
+The codec checks shape and size, not game balance. Numbers that drive loops in game code are limited where they are used: `combat_rounds` in `GameArgs.initialize()` and tile movement cost in `GameGrid.initTileTypesFromMapResource()`. Production costs are read by `UnitResource.get_production_costs()`, which lowers amounts to `MAX_PRODUCTION_COST` (1 000 000 000) and skips fractions. If you add a rule or attribute that controls how often something repeats, clamp it there too.
 
 ## How to extend the format
 

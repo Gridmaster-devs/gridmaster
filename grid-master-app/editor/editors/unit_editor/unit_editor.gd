@@ -25,6 +25,9 @@ var editor_main : EditorMain
 @onready var production_item: UnitPanelItem = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production unit"
 
 
+@onready var production_duration_item: UnitPanelItem = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production cost (self)"
+
+
 @onready var production_costs: ProductionCostList = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production costs"
 
 
@@ -160,6 +163,7 @@ func _on_visibility_changed():
 
 func _ready() -> void:
 	production_costs.set_resources(resources)
+	(production_duration_item.get_node("SpinBox") as SpinBox).max_value = UnitResource.MAX_PRODUCTION_TURNS
 	save_to_resource.connect(_save_production_costs)
 	load_from_resource.connect(_load_production_costs)
 	

@@ -133,8 +133,11 @@ static func _init_production(unit_type: UnitType, unit_resource: UnitResource) -
 	unit_type.is_producible_unit = _get_bool(unit_resource, "is_producible_unit")
 	unit_type.wins_when_produced = _get_bool(unit_resource, "wins_when_produced")
 	# Producing takes at least one turn. Games made with older editors can have 0, which never finished.
-	unit_type.production_turns = maxi(1, _get_int(unit_resource, "production_cost", 1))
+	unit_type.production_turns = clampi(_get_int(unit_resource, "production_cost", 1), 1, UnitResource.MAX_PRODUCTION_TURNS)
 	unit_type.production_costs = unit_resource.get_production_costs()
+	var stored_costs: Variant = unit_resource.get_attribute_value(UnitResource.PRODUCTION_COSTS)
+	if stored_costs is Dictionary and stored_costs.size() > unit_type.production_costs.size():
+		GML.log("Unit type %s: %d of its production costs can't be used and were skipped." % [GML.log_safe(unit_type.unit_name), stored_costs.size() - unit_type.production_costs.size()], GML.LogLevel.WARN)
 	var producible_ids: Variant = unit_resource.get_attribute_value("producible_units")
 	if producible_ids is Array:
 		# A game can't have more units than this, so a longer list is broken or crafted
@@ -210,7 +213,7 @@ static func _default_attribute(attr_type: UNIT_ATTRIBUTE_TYPE) -> Variant:
 	return int(_ATTRIBUTE_MIN_VALUES.get(attr_type, 0))
 
 
-## Reads a whole number attribute. Floats (as in JSON) are truncated and everything is clamped to
+## Reads a whole number attribute. Floats (as in JSON) are truncated, whole numbers stored as text are accepted and everything is clamped to
 ## +-_ATTRIBUTE_MAX_VALUE. Missing or not a number gives the default.
 static func _get_int(unit_resource: UnitResource, key: String, default: int) -> int:
 	var value: Variant = unit_resource.get_attribute_value(key)

@@ -136,7 +136,7 @@ func _save_to_unit_resource(resource_p : UnitResource) -> void:
 func _load_from_unit_resource(resource_p : UnitResource) -> void:
 	if (resource_p != null):
 		var value: Variant = resource_p.get_attribute_value(attribute_name)
-		if (value != null):
+		if value is Array:
 			# this assumes that the type of the attribute is the same in the dictionary and in here
 			# this obviously means that if the value type of an attribute changes between versions their units
 			# won't be compatible with each other

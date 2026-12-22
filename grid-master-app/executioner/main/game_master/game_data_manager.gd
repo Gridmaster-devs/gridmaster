@@ -396,7 +396,7 @@ func can_afford(player_id: int, resource_name: String, amount: int) -> bool:
 	if resource_name == "" or resource_name == ConsumeProduce.NO_RESOURCE or amount <= 0:
 		return true
 	if not _game_definition.resources.has(resource_name):
-		GML.log("Resource \"%s\" is not defined in this game, it can't be afforded." % resource_name, GML.LogLevel.WARN)
+		GML.log("Resource \"%s\" is not defined in this game, it can't be afforded." % GML.log_safe(resource_name), GML.LogLevel.WARN)
 		return false
 	return _game_state.get_resource_amount(player_id, resource_name) >= amount
 

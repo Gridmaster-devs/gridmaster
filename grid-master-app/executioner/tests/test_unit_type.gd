@@ -215,6 +215,7 @@ func test_crafted_name_and_production_list_are_limited() -> void:
 
 func test_log_safe_shortens_and_escapes() -> void:
 	assert_eq(GML.log_safe("a\nb"), "a\\nb")
+	assert_eq(GML.log_safe("\u001b[2J"), "\\e[2J")
 	assert_eq(GML.log_safe("x".repeat(5000)).length(), 200)
 
 

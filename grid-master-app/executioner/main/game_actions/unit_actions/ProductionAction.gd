@@ -22,11 +22,11 @@ func handle_turn():
 	
 	if remaining_turns <= 0:
 		_finish_production()
-		GML.log("[Unit %s] finished producing [%s]" % [unit.unit_id, producible_unit.unit_name], GML.LogLevel.DEBUG)
+		GML.log("[Unit %s] finished producing [%s]" % [unit.unit_id, GML.log_safe(producible_unit.unit_name)], GML.LogLevel.DEBUG)
 	else:
 		MessageDispatcher.send_player_message(unit.get_player_id(), "[Unit %s] producing [%s] (%s turns remaining)" % [unit.unit_id,
 		producible_unit.unit_name, remaining_turns])
-		GML.log("[Unit %s] producing [%s] (%s turns remaining)" % [unit.unit_id, producible_unit.unit_name, remaining_turns], GML.LogLevel.DEBUG)
+		GML.log("[Unit %s] producing [%s] (%s turns remaining)" % [unit.unit_id, GML.log_safe(producible_unit.unit_name), remaining_turns], GML.LogLevel.DEBUG)
 
 
 # Finishes production of the unit and places it on the map

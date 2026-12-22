@@ -64,6 +64,20 @@ func test_queued_messages_have_a_length_limit() -> void:
 	assert_eq(messages.size(), 1)
 	assert_eq(messages[0].length(), ServerState.MAX_MESSAGE_LENGTH)
 
+#Test that a player's messages are limited in number, but messages for everyone always get through
+func test_queued_messages_have_a_count_limit() -> void:
+	for i in ServerState.MAX_MESSAGES_PER_PLAYER + 5:
+		server_state.push_message("Spam", player_id)
+	server_state.push_message("For player 2", other_player_id)
+	server_state.push_message("Player 1 wins!")
+	var messages: Array[String] = server_state.get_message_queue(player_id)
+	assert_eq(messages.size(), ServerState.MAX_MESSAGES_PER_PLAYER + 1)
+	assert_eq(messages.back(), "Player 1 wins!")
+	assert_eq(server_state.get_message_queue(other_player_id), ["For player 2", "Player 1 wins!"] as Array[String])
+	server_state.clear_message_queue()
+	server_state.push_message("Next turn", player_id)
+	assert_eq(server_state.get_message_queue(player_id), ["Next turn"] as Array[String])
+
 #Test that a peer's state update only has its own player's resources and messages
 func test_state_update_only_has_own_resources_and_messages() -> void:
 	server_state.data_manager.set_resource_amount(player_id, "Gold", 3)

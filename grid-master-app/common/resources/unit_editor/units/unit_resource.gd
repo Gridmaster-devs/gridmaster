@@ -16,6 +16,8 @@ const LEGACY_PRODUCTION_COST_RESOURCE: String = "production_cost_resource"
 const LEGACY_PRODUCTION_COST_AMOUNT: String = "production_cost_amount"
 ## Largest amount of one resource a production can cost. Keeps sums of costs far from integer overflow.
 const MAX_PRODUCTION_COST: int = 1_000_000_000
+## Largest number of turns a production can take, stored as the "production_cost" attribute.
+const MAX_PRODUCTION_TURNS: int = 1_000_000_000
 
 # holds string : Attribute pairs
 @export var attributes : Dictionary
@@ -137,10 +139,6 @@ func save_actions(action_array : Array[Action]):
 func load_actions():
 	return actions
 	
-
-## Returns attribute dictionary
-func getAttributes() -> Dictionary:
-	return attributes
 
 	
 # debugging
