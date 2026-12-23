@@ -88,7 +88,7 @@ func sync_teams(teams: Array) -> void:
 	_sync_ui()
 
 func reload_teams(teams: Dictionary) -> void:
-	_teams = teams
+	_teams = teams.duplicate()
 	for team in _teams.keys():
 		if _teams[team]:
 			team_selected.emit(team)
@@ -215,7 +215,7 @@ func export() -> PlayerUiRes:
 	for resource_name in _resource_amount_uis:
 		var amount_ui: SpinBox = _resource_amount_uis[resource_name]
 		starting_resources[resource_name] = int(amount_ui.value)
-	res.init(_teams, _player_name_ui.text, _get_selected_key_unit_name(), starting_resources)
+	res.init(_teams.duplicate(), _player_name_ui.text, _get_selected_key_unit_name(), starting_resources)
 	return res
 
 

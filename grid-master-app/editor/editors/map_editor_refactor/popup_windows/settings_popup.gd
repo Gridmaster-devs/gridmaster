@@ -64,24 +64,46 @@ func _create_line_edit(placeholder: String = "") -> LineEdit:
 		line_edit.text = placeholder
 		line_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		return line_edit
-		
+
+
+## Collects settings, returning an empty dictionary if an integer field is invalid.
 func get_settings_data() -> Dictionary[String, Variant]:
-	var out_dict:  Dictionary[String, Variant]
-	for key in _tiledata_ui_map: 
-		var ui_value = _tiledata_ui_map[key]
-		var value = _settings_types[key]
+	var out_dict: Dictionary[String, Variant]
+	for key: String in _tiledata_ui_map:
+		var ui_value: Node = _tiledata_ui_map[key]
+		var value: Variant = _settings_types[key]
 		if ui_value is LineEdit:
 			if value is int:
-				out_dict[key] = int(ui_value.text)
-			elif value is float: 
+				var text: String = ui_value.text.strip_edges()
+				# A 32-bit dimension has at most ten significant digits.
+				if not text.is_valid_int() or text.lstrip("+-0").length() > 10:
+					return {}
+				var dimension: int = int(text)
+				if dimension < 0 or dimension > MapLayer.MAX_DIMENSION:
+					return {}
+				out_dict[key] = dimension
+			elif value is float:
 				out_dict[key] = float(ui_value.text)
-			elif value is String: 
+			elif value is String:
 				out_dict[key] = String(ui_value.text)
 	return out_dict
-		
-func on_save() -> void: 
-	saved.emit(get_settings_data())
+
+
+## Saves valid settings and leaves the fields open for correction on invalid input.
+func on_save() -> void:
+	var settings: Dictionary[String, Variant] = get_settings_data()
+	if settings.is_empty():
+		var dialog: AcceptDialog = AcceptDialog.new()
+		dialog.title = "Invalid map dimensions"
+		dialog.dialog_text = "Enter whole numbers from 0 to %d for width and height." % MapLayer.MAX_DIMENSION
+		dialog.confirmed.connect(dialog.queue_free)
+		dialog.canceled.connect(dialog.queue_free)
+		add_child(dialog)
+		dialog.popup_centered()
+		return
+	saved.emit(settings)
 	remove_from_tree()
+
 
 func on_cancel() -> void: 
 	remove_from_tree()

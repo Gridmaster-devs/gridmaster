@@ -1,5 +1,8 @@
 class_name MapLayer
 
+## The editor's signed 32-bit limit for stored dimensions, including zero-area maps.
+const MAX_DIMENSION: int = 2147483647
+
 var _attribute_grid: Array2D = Array2D.new()
 var _tile_map_layer: TileMapLayer = TileMapLayer.new()
 var _tile_texture_tileatlas_source_map: Dictionary[Texture2D, int]
@@ -7,6 +10,90 @@ var _tile_texture_id: Variant
 var _tile_id: Variant
 const _PAINT_TILE_ATLAS_CORD: Vector2i = Vector2i(0,0)
 
+
+## Checks that stored dimensions fit in the editor's coordinate type.
+static func has_valid_dimensions(width: int, height: int) -> bool:
+	return (
+		width >= 0 and width <= MAX_DIMENSION
+		and height >= 0 and height <= MAX_DIMENSION
+	)
+
+
+## Checks whether the texture and its atlas backings can be used without a scene.
+static func is_scene_independent_texture(texture: Variant) -> bool:
+	return _get_scene_independent_backing(texture, []) != null
+
+
+## Checks whether the texture can provide a tile for the layer's atlas.
+static func can_render_texture(texture: Variant) -> bool:
+	var chain: Array[AtlasTexture] = []
+	var backing: Texture2D = _get_scene_independent_backing(texture, chain)
+	if backing == null:
+		return false
+	if not chain.is_empty():
+		return _can_render_atlas_texture(chain, backing)
+	return (
+		backing.get_width() >= Global.tile_width
+		and backing.get_height() >= Global.tile_height
+	)
+
+
+## Checks a configured attribute against the type of its schema value.
+static func matches_attribute_type(value: Variant, example: Variant) -> bool:
+	if example is String:
+		return value is String or value is StringName
+	if example is Texture2D or is_same(example, Texture2D):
+		return value is Texture2D
+	return typeof(value) == typeof(example)
+
+
+static func _get_scene_independent_backing(texture: Variant, chain: Array[AtlasTexture]) -> Texture2D:
+	if texture is not Texture2D:
+		return null
+	var visited: Dictionary[AtlasTexture, bool] = {}
+	var backing: Texture2D = texture
+	while backing is AtlasTexture:
+		var atlas: AtlasTexture = backing
+		if visited.has(atlas):
+			return null
+		visited[atlas] = true
+		chain.append(atlas)
+		backing = atlas.atlas
+	# A viewport texture needs its scene before its dimensions can be queried.
+	return null if backing is ViewportTexture else backing
+
+
+static func _can_render_atlas_texture(chain: Array[AtlasTexture], backing: Texture2D) -> bool:
+	var backing_size: Vector2 = backing.get_size()
+	for index: int in range(chain.size() - 1, -1, -1):
+		if backing_size.x <= 0 or backing_size.y <= 0:
+			return false
+		var atlas: AtlasTexture = chain[index]
+		var region: Rect2 = atlas.region
+		var default_width: bool = region.size.x == 0
+		var default_height: bool = region.size.y == 0
+		if default_width:
+			region.size.x = backing_size.x
+		if default_height:
+			region.size.y = backing_size.y
+		if (
+			not region.is_finite()
+			or not region.has_area()
+			or not Rect2(Vector2.ZERO, backing_size).intersects(region)
+		):
+			return false
+
+		# Explicit axes include margins. Default axes already have the backing's size.
+		if not default_width:
+			backing_size.x = atlas.get_width()
+		if not default_height:
+			backing_size.y = atlas.get_height()
+	# AtlasTexture forwards its RID to the backing texture.
+	return (
+		backing_size.x >= Global.tile_width
+		and backing_size.y >= Global.tile_height
+		and backing.get_rid().is_valid()
+	)
 
 
 func _init(width: int, height: int, tile_texture_id: Variant, tile_id: Variant) -> void:
@@ -56,6 +143,24 @@ func get_tile_map_layer() -> TileMapLayer:
 func get_attribute_grid() -> Array2D:
 	return _attribute_grid
 
+
+## Checks whether the grid can be rendered by this layer and any configured values can be read.
+func can_load_grid(grid: Array2D, configured_attributes: Dictionary[String, Variant] = {}) -> bool:
+	if grid == null or not has_valid_dimensions(grid.width, grid.height):
+		return false
+	if grid.width * grid.height != grid.internal_array.size():
+		return false
+	for cell: Variant in grid.internal_array:
+		if cell is not Dictionary:
+			return false
+		if cell.has(_tile_texture_id) and not can_render_texture(cell[_tile_texture_id]):
+			return false
+		for key: String in configured_attributes:
+			if cell.has(key) and not matches_attribute_type(cell[key], configured_attributes[key]):
+				return false
+	return true
+
+
 #totally clears the attribute grid and initializes it with new dimensions
 func reset_attribute_grid(width: int, height: int) -> void: 
 	_attribute_grid = _create_initialized_attribute_grid(width, height)
@@ -65,16 +170,16 @@ func update_attribute_grid(width: int, height: int) -> void:
 
 
 func _create_initialized_attribute_grid(width: int, height: int) -> Array2D: 
-	var new_attribute_grid = Array2D.new()
+	var new_attribute_grid: Array2D = Array2D.new()
 	new_attribute_grid.init(width, height)
-	for x in width: 
-		for y in height: 
-			var new_val: Dictionary[String, Variant] = {}
-			new_attribute_grid.setItem(x, y, new_val)
+	for x: int in width:
+		for y: int in height:
+			var cell: Dictionary[String, Variant] = {}
+			new_attribute_grid.setItem(x, y, cell)
 	return new_attribute_grid
 
 func _create_resized_attribute_grid(width: int, height: int) -> Array2D: 
-	var new_attribute_grid = _create_initialized_attribute_grid(width, height)
+	var new_attribute_grid: Array2D = _create_initialized_attribute_grid(width, height)
 	for x in min(_attribute_grid.width, width): 
 		for y in min(_attribute_grid.height, height):
 			if _attribute_grid.getItem(x, y) is Dictionary:

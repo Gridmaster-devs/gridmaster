@@ -60,8 +60,12 @@ func save_to_file():
 ## Loads a unit from file.
 ##
 ## Called when the user clicks the load button.
-func load_from_file():
-	ftm.upload_data("*.tres", true) 
+func load_from_file() -> void:
+	ftm.upload_data("*.tres", true)
+
+
+func _on_unit_resource_load_failed(reason: String) -> void:
+	tree_panel._show_import_error("Invalid unit file", "The selected file could not be read as a Gridmaster unit.\n\n%s" % reason)
 
 
 ## Imports a standalone unit received from the file transfer manager.
@@ -173,6 +177,7 @@ func _ready() -> void:
 	info_panel.get_load_button().button_up.connect(load_from_file)
 	
 	ftm.resource_uploaded.connect(load_resource)
+	ftm.resource_load_failed.connect(_on_unit_resource_load_failed)
 	visibility_changed.connect(_on_visibility_changed)
 
 	update_resources.emit(resources)

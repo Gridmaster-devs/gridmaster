@@ -16,7 +16,7 @@ const SKIPPED_FOLDERS: Array[String] = ["res://addons/", "res://build/", "res://
 
 ## Calls that are checked by hand. Key: "<script path>|<the call as written>".
 const ALLOWED_CALLS: Dictionary[String, String] = {
-	"res://common/file_upload_download/file_transfer_manager.gd|ResourceLoader.load(CHECKED_PATH":
+	"res://common/file_upload_download/file_transfer_manager.gd|ResourceLoader.load(checked_path":
 		"load_checked_tres(): loads only the text that TresValidator.sanitize_bytes() returned.",
 	"res://tools/multiplayer_smoke_client.gd|load(upload_path)":
 		"Developer tool: loads a game file named on its own command line.",
