@@ -10,9 +10,7 @@ var _unit: Unit
 var _game_data_manager: GameDataManager
 var _can_issue_orders: Callable
 
-# Setups the optionbutton and the produce
-
-
+## Fills the selector with the units this unit can produce and their costs
 func setup(unit_id: int, game_data_manager: GameDataManager, can_issue_orders: Callable) -> void:
 	_selector.clear()
 	_unit = game_data_manager.get_unit_by_id(unit_id)
@@ -20,8 +18,8 @@ func setup(unit_id: int, game_data_manager: GameDataManager, can_issue_orders: C
 	_can_issue_orders = can_issue_orders
 	
 	for u in _unit.type.producible_units:
-		if u.production_cost_amount > 0 and u.production_cost_resource != ConsumeProduce.NO_RESOURCE and u.production_cost_resource != "":
-			_selector.add_item("%s (%d %s)" % [u.unit_name, u.production_cost_amount, u.production_cost_resource])
+		if u.has_production_costs():
+			_selector.add_item("%s (%s)" % [u.unit_name, GameDataManager.format_amounts(u.production_costs)])
 		else:
 			_selector.add_item(u.unit_name)
 

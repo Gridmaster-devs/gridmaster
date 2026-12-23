@@ -341,7 +341,7 @@ func end_network_game_turn() -> void:
 				})
 			if action is ProductionAction:
 				# Only send production actions to the server if they are just starting. Otherwise, the server will handle the turn countdown.
-				if action.remaining_turns == action.producible_unit.production_cost:
+				if action.remaining_turns == action.producible_unit.production_turns:
 					outgoing_actions.append({
 						"type": "ProductionAction",
 						"player_id": action.player_id,
@@ -541,7 +541,7 @@ func _apply_production_state(unit: Unit, u_state: Dictionary) -> void:
 	if produced == null:
 		return
 	var action := ProductionAction.new(unit.get_player_id(), unit, data_manager, produced)
-	action.remaining_turns = u_state.get("production_remaining_turns", produced.production_cost)
+	action.remaining_turns = u_state.get("production_remaining_turns", produced.production_turns)
 	unit.current_action = action
 
 # ---

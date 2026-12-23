@@ -307,9 +307,8 @@ func add_production_order(resource_name: String, amount: int, owner_id: int = -2
 	if owner_id == -2:
 		owner_id = player_id
 	var produced := UnitType.debugType()
-	produced.production_cost = turns
-	produced.production_cost_resource = resource_name
-	produced.production_cost_amount = amount
+	produced.production_turns = turns
+	produced.production_costs[resource_name] = amount
 	var producer := game_state.addUnit(UnitType.debugType(), Vector2i(3, 3), game_def.players.get(owner_id))
 	producer.current_action = ProductionAction.new(owner_id, producer, game_manager, produced)
 	return producer
@@ -336,8 +335,7 @@ func test_mixed_orders_exact_balance_and_different_resources():
 	var producer := add_production_order("Gold", 4)
 	var produced: UnitType = (producer.current_action as ProductionAction).producible_unit
 	assert_true(game_manager.can_afford_production(producer, produced))
-	produced.production_cost_resource = "Wood"
-	produced.production_cost_amount = 6
+	produced.production_costs = {"Wood": 6}
 	assert_true(game_manager.can_afford_production(producer, produced))
 	assert_eq(game_manager.settle_order_costs(), [] as Array[Unit])
 	assert_eq(gold(), 4)

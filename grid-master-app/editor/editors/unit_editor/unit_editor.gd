@@ -25,38 +25,25 @@ var editor_main : EditorMain
 @onready var production_item: UnitPanelItem = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production unit"
 
 
-@onready var cost_resource: OptionButton = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production resource cost/CostResource"
+@onready var production_duration_item: UnitPanelItem = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production cost (self)"
 
-func _rebuild_cost_resources(selected_value: String) -> void:
-	cost_resource.clear()
-	cost_resource.add_item("None")
-	cost_resource.set_item_metadata(0, ConsumeProduce.NO_RESOURCE)
-	var selected_index := 0
-	for resource_name in resources:
-		if resource_name == "" or resource_name == ConsumeProduce.NO_RESOURCE:
-			continue
-		cost_resource.add_item(resource_name)
-		var index := cost_resource.item_count - 1
-		cost_resource.set_item_metadata(index, resource_name)
-		if resource_name == selected_value:
-			selected_index = index
-	if selected_value != "" and selected_value != ConsumeProduce.NO_RESOURCE and selected_index == 0:
-		cost_resource.add_item("%s (missing resource)" % selected_value)
-		selected_index = cost_resource.item_count - 1
-		cost_resource.set_item_metadata(selected_index, selected_value)
-	cost_resource.select(selected_index)
 
-func _save_cost_resource(resource: UnitResource) -> void:
+@onready var production_costs: ProductionCostList = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Production costs"
+
+
+func _save_production_costs(resource: UnitResource) -> void:
 	if resource != null:
-		resource.set_attribute("production_cost_resource", cost_resource.get_item_metadata(cost_resource.selected))
-
-func _load_cost_resource(resource: UnitResource) -> void:
-	var value: Variant = resource.get_attribute_value("production_cost_resource") if resource != null else null
-	_rebuild_cost_resources(str(value) if value != null else ConsumeProduce.NO_RESOURCE)
-
-# called when the user changes the name of the unit in the editor
+		resource.set_production_costs(production_costs.get_costs())
 
 
+func _load_production_costs(resource: UnitResource) -> void:
+	if resource != null:
+		production_costs.load_costs(resource.get_production_costs())
+	else:
+		production_costs.reset()
+
+
+## Called when the user changes the name of the unit in the editor
 func update_name_in_tree(new_name : String):
 	if (unit_resource != null):
 		tree_panel.update_selected_name(new_name)
@@ -64,8 +51,6 @@ func update_name_in_tree(new_name : String):
 ## Saves a unit to file
 ##
 ## Called when the user clicks the save button
-
-
 func save_to_file():
 	if (unit_resource == null): return
 	save_to_resource.emit(unit_resource)
@@ -75,8 +60,6 @@ func save_to_file():
 ## Loads a unit from file.
 ##
 ## Called when the user clicks the load button.
-
-
 func load_from_file():
 	ftm.upload_data("*.tres", true) 
 
@@ -106,15 +89,15 @@ func install_units(planned_ids: Dictionary[UnitResource, int]) -> void:
 	tree_panel.install_units(planned_ids)
 
 
-## Replaces the resources that can be selected in the consume / produce actions.
+## Replaces the resources that can be selected in the production costs and actions.
+## When a resource is renamed (old_name -> new_name), every unit's references to it are updated.
 ##
 ## Called by the editor main when the game's resources change.
 ## The array is updated in place because the action panels hold a reference to it.
 func set_resources(resources_p: Array[String], old_name: String = "", new_name: String = "") -> void:
 	if old_name != "":
 		for unit in get_units():
-			if unit.get_attribute_value("production_cost_resource") == old_name:
-				unit.set_attribute("production_cost_resource", new_name)
+			unit.rename_production_cost_resource(old_name, new_name)
 			for action in unit.load_actions():
 				if action is ConsumeProduce:
 					if action.consumed_resource == old_name:
@@ -123,15 +106,14 @@ func set_resources(resources_p: Array[String], old_name: String = "", new_name: 
 						action.produced_resource = new_name
 				elif action is MoveCost and action.cost_resource == old_name:
 					action.cost_resource = new_name
-	var selected_value: String = cost_resource.get_item_metadata(cost_resource.selected) if cost_resource != null and cost_resource.selected >= 0 else ConsumeProduce.NO_RESOURCE
 	var new_resources: Array[String] = resources_p.duplicate()
 	resources.clear()
 	resources.append_array(new_resources)
+	if production_costs != null:
+		production_costs.set_resources(resources)
 	if old_name != "" and unit_resource != null:
-		_load_cost_resource(unit_resource)
+		_load_production_costs(unit_resource)
 		action_panel.load_from_resource(unit_resource)
-	elif cost_resource != null:
-		_rebuild_cost_resources(selected_value)
 
 
 func get_units() -> Array[UnitResource]:
@@ -139,24 +121,19 @@ func get_units() -> Array[UnitResource]:
 		save_to_resource.emit(unit_resource)
 	return tree_panel.get_units()
 
-# TODO just use signals or something
-# lets the UI elements know the current edited unit was removed, so they
-# should reset their values
-
-
+## Lets the UI elements know the current edited unit was removed, so they
+## should reset their values
 func unit_resource_removed() -> void:
 	unit_resource = null
-	_rebuild_cost_resources(ConsumeProduce.NO_RESOURCE)
+	production_costs.reset()
 	production_options.hide()
 	production_options.clear_chosen()
 	get_tree().call_group("panel_items", "reset")
 	get_tree().call_group("info_panel", "reset")
 	get_tree().call_group("action_panel_items", "self_destruct")
 
-# called by the tree panel when the user selects a new unit from the list
-# and the new unit's info should be displayed
-
-
+## Called by the tree panel when the user selects a new unit from the list
+## and the new unit's info should be displayed
 func new_unit_resource(unit_resource_p : UnitResource) -> void:
 	save_to_resource.emit(unit_resource)
 	load_from_resource.emit(unit_resource_p)
@@ -184,15 +161,11 @@ func _on_visibility_changed():
 		action_panel.save_to_resource(unit_resource)
 		action_panel.load_from_resource(unit_resource)
 
-# Called when the node enters the scene tree for the first time.
-
-
 func _ready() -> void:
-	_rebuild_cost_resources(ConsumeProduce.NO_RESOURCE)
-	TooltipHelper.apply(cost_resource, "unit", "production_cost_resource", false)
-	TooltipHelper.apply(cost_resource.get_parent().get_node("SpinBox"), "unit", "production_cost_amount", false)
-	save_to_resource.connect(_save_cost_resource)
-	load_from_resource.connect(_load_cost_resource)
+	production_costs.set_resources(resources)
+	(production_duration_item.get_node("SpinBox") as SpinBox).max_value = UnitResource.MAX_PRODUCTION_TURNS
+	save_to_resource.connect(_save_production_costs)
+	load_from_resource.connect(_load_production_costs)
 	
 	action_panel.update_resource_array(resources)
 	

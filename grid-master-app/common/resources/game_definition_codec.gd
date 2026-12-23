@@ -39,6 +39,8 @@ const MAX_ABBREVIATION_LENGTH := 16
 ## Largest amount of a resource a player can start with: the game editor's
 ## own limit. Keeps balances far from the 64-bit integer limit.
 const MAX_STARTING_RESOURCE := 2147483647
+## Largest amount of a resource one action can consume, produce or cost.
+const MAX_ACTION_AMOUNT := UnitResource.MAX_PRODUCTION_COST
 const MAX_LIST_LENGTH := 4096
 ## How deep arrays and dictionaries may nest inside a free-form value.
 const MAX_VALUE_DEPTH := 8
@@ -581,14 +583,14 @@ func _dec_action(value: Variant, where: String) -> Action:
 		"ConsumeProduce":
 			var consume_produce := ConsumeProduce.new()
 			consume_produce.consumed_resource = _string(data.get("consumed_resource", ""), where + ".consumed_resource")
-			consume_produce.consumed_amount = _int(data.get("consumed_amount", 0.0), where + ".consumed_amount", -MAX_SAFE_INT, MAX_SAFE_INT)
+			consume_produce.consumed_amount = _int(data.get("consumed_amount", 0.0), where + ".consumed_amount", 0, MAX_ACTION_AMOUNT)
 			consume_produce.produced_resource = _string(data.get("produced_resource", ""), where + ".produced_resource")
-			consume_produce.produced_amount = _int(data.get("produced_amount", 0.0), where + ".produced_amount", -MAX_SAFE_INT, MAX_SAFE_INT)
+			consume_produce.produced_amount = _int(data.get("produced_amount", 0.0), where + ".produced_amount", 0, MAX_ACTION_AMOUNT)
 			action = consume_produce
 		"MoveCost":
 			var move_cost := MoveCost.new()
 			move_cost.cost_resource = _string(data.get("cost_resource", ConsumeProduce.NO_RESOURCE), where + ".cost_resource")
-			move_cost.amount = _int(data.get("amount", 0.0), where + ".amount", -MAX_SAFE_INT, MAX_SAFE_INT)
+			move_cost.amount = _int(data.get("amount", 0.0), where + ".amount", 0, MAX_ACTION_AMOUNT)
 			var mode := _int(data.get("mode", 0.0), where + ".mode", -MAX_SAFE_INT, MAX_SAFE_INT)
 			var charge := _int(data.get("charge", 0.0), where + ".charge", -MAX_SAFE_INT, MAX_SAFE_INT)
 			if not MoveCost.Mode.values().has(mode) or not MoveCost.Charge.values().has(charge):

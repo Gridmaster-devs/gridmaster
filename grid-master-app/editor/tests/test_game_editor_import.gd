@@ -66,6 +66,35 @@ func test_standalone_file_can_import_unique_ids_above_int32_max() -> void:
 	await wait_process_frames(1)
 
 
+func test_units_with_invalid_ids_get_new_ids() -> void:
+	var fraction: UnitResource = _make_unit("Fraction", 0)
+	fraction.set_attribute("id", 1.5)
+	var negative: UnitResource = _make_unit("Negative", -1)
+	var valid: UnitResource = _make_unit("Valid", 1)
+	assert_true(editor.set_units([fraction, negative, valid]))
+	assert_between(fraction.id, 0, UnitResource.MAX_ID)
+	assert_between(negative.id, 0, UnitResource.MAX_ID)
+	assert_eq(valid.id, 1)
+	assert_ne(fraction.id, negative.id)
+	await wait_process_frames(1)
+
+
+func test_float_production_references_survive_selection_and_deletion() -> void:
+	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
+	var producer: UnitResource = _make_unit("Producer", 1)
+	producer.set_attribute("is_production_unit", true)
+	producer.set_attribute("producible_units", [2.0, 3.0])
+	assert_true(editor.set_units([producer, _make_unit("Two", 2), _make_unit("Three", 3)]))
+	var tree_panel: FileTreePanel = unit_editor.tree_panel
+	tree_panel.tree_root.get_child(1).select(0)
+	tree_panel.remove_unit()
+	assert_eq(producer.get_attribute_value("producible_units"), [3.0])
+	tree_panel.tree_root.get_child(0).select(0)
+	unit_editor.save_to_resource.emit(unit_editor.unit_resource)
+	assert_eq(producer.get_attribute_value("producible_units"), [3])
+	await wait_process_frames(1)
+
+
 func test_standalone_import_uses_empty_pending_production_list() -> void:
 	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
 	var producer: UnitResource = _make_unit("Producer", 1)
@@ -555,8 +584,7 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	if not saved.player_uis.is_empty():
 		assert_eq(saved.player_uis[0].get_starting_resources(), {"Wood": 11, "Gold": 23})
 	assert_eq(saved.units[0].get_attribute_value("producible_units"), [1, 2])
-	assert_eq(saved.units[0].get_attribute_value("production_cost_resource"), "Gold")
-	assert_eq(saved.units[0].get_attribute_value("production_cost_amount"), 37.0)
+	assert_eq(saved.units[0].get_production_costs(), {"Gold": 37} as Dictionary[String, int])
 	assert_eq(saved.units[1].load_actions().size(), 0)
 	assert_eq(saved.units[1].get_attribute_value("production_cost"), 2.0)
 	assert_eq(saved.units[2].id, units[2].id)
@@ -909,6 +937,7 @@ func test_rename_updates_all_units_and_active_save_round_trip() -> void:
 	var second := _make_unit("Second", 101)
 	for unit in [first, second]:
 		unit.set_attribute("production_cost_resource", "Gold")
+		unit.set_attribute("production_cost_amount", 4)
 		var cp := ConsumeProduce.new()
 		cp.action_name = "Trade"
 		cp.consumed_resource = "Gold"
@@ -930,7 +959,7 @@ func test_rename_updates_all_units_and_active_save_round_trip() -> void:
 	game_editor.save_to_file()
 	assert_eq(first.get_attribute_value("description"), "Pending edit")
 	for unit in [first, second]:
-		assert_eq(unit.get_attribute_value("production_cost_resource"), "Silver")
+		assert_eq(unit.get_production_costs(), {"Silver": 4} as Dictionary[String, int])
 		assert_eq(unit.load_actions()[0].consumed_resource, "Silver")
 		assert_eq(unit.load_actions()[0].produced_resource, "Silver" if unit == second else "Wood")
 		assert_eq(unit.load_actions()[0].action_name, "Trade")

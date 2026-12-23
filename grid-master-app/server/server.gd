@@ -121,11 +121,11 @@ func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void
 	# bytes to ResourceLoader, which runs scripts embedded in resource files.
 	var decoded := GameDefinitionCodec.decode(file_data)
 	if not decoded["ok"]:
-		GML.log("[Upload] Rejected game file from peer %d: %s" % [peer_id, _log_safe(decoded["reason"])], GML.LogLevel.ERROR)
+		GML.log("[Upload] Rejected game file from peer %d: %s" % [peer_id, GML.log_safe(decoded["reason"])], GML.LogLevel.ERROR)
 		_reject_upload(peer_id, decoded["reason"])
 		return
 	var game_def: GameDefinitionResource = decoded["game"]
-	var game_name := _log_safe(game_def.game_name)
+	var game_name := GML.log_safe(game_def.game_name)
 	GML.log("[Upload] Game file decoded: '%s'. Reinitializing server state." % game_name, GML.LogLevel.INFO)
 	# A script error during setup (e.g. a game without a painted map) aborts
 	# GameDataManager.initFromGameDefinition and leaves data_manager or its
@@ -141,11 +141,6 @@ func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void
 	server_state.process_eliminations_and_victory()
 	GML.log("[Upload] Game updated to: %s" % game_name, GML.LogLevel.INFO)
 	Networking.receive_upload_result.rpc_id(peer_id, true, "")
-
-
-## Text from an uploaded file, made safe to put on one log line.
-static func _log_safe(text: String) -> String:
-	return text.left(200).c_escape()
 
 
 func _reject_upload(peer_id: int, reason: String) -> void:
