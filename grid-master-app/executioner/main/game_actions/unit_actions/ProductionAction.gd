@@ -14,7 +14,7 @@ var finished: bool = false
 ## Progress of the production in percentage (0.0 to 1.0)
 var progress: float:
 	get:
-		return (1.0 - float(remaining_turns) / float(producible_unit.production_cost))
+		return (1.0 - float(remaining_turns) / float(producible_unit.production_turns))
 
 # The main function which is called every turn and produces a unit at the end
 func handle_turn():
@@ -22,11 +22,11 @@ func handle_turn():
 	
 	if remaining_turns <= 0:
 		_finish_production()
-		GML.log("[Unit %s] finished producing [%s]" % [unit.unit_id, producible_unit.unit_name], GML.LogLevel.DEBUG)
+		GML.log("[Unit %s] finished producing [%s]" % [unit.unit_id, GML.log_safe(producible_unit.unit_name)], GML.LogLevel.DEBUG)
 	else:
 		MessageDispatcher.send_player_message(unit.get_player_id(), "[Unit %s] producing [%s] (%s turns remaining)" % [unit.unit_id,
 		producible_unit.unit_name, remaining_turns])
-		GML.log("[Unit %s] producing [%s] (%s turns remaining)" % [unit.unit_id, producible_unit.unit_name, remaining_turns], GML.LogLevel.DEBUG)
+		GML.log("[Unit %s] producing [%s] (%s turns remaining)" % [unit.unit_id, GML.log_safe(producible_unit.unit_name), remaining_turns], GML.LogLevel.DEBUG)
 
 
 # Finishes production of the unit and places it on the map
@@ -101,4 +101,4 @@ func _init(p_id : int, unit_p : Unit, game_data_provider: GameDataManager, produ
 	unit = unit_p
 	_game_data_provider = game_data_provider
 	producible_unit = producible_unit_p
-	remaining_turns = producible_unit.production_cost
+	remaining_turns = producible_unit.production_turns

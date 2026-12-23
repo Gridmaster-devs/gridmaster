@@ -7,6 +7,10 @@ extends RefCounted
 ## references.
 ## Mutating methods are supposed to be called only by GameMaster.
 
+## Longest text format_amounts() returns. Resource names come from untrusted game files, so this
+## keeps huge texts from being built. ServerState.MAX_MESSAGE_LENGTH limits the whole message.
+const MAX_AMOUNTS_TEXT_LENGTH: int = 1000
+
 var _game_state: GameState
 var _game_definition: GameDefinition
 var _client_attributes: ClientAttributes
@@ -358,25 +362,30 @@ func _send_resource_summary(summary: Dictionary[String, Dictionary]) -> void:
 	for entry in summary.values():
 		var parts: Array[String] = []
 		if not entry["paid_to_move"].is_empty():
-			parts.append("paid %s to move" % _format_amounts(entry["paid_to_move"]))
+			parts.append("paid %s to move" % format_amounts(entry["paid_to_move"]))
 		if entry["refused_moves"] > 0:
 			parts.append("%d couldn't pay to move" % entry["refused_moves"])
 		if not entry["consumed"].is_empty():
-			parts.append("consumed %s" % _format_amounts(entry["consumed"]))
+			parts.append("consumed %s" % format_amounts(entry["consumed"]))
 		if not entry["produced"].is_empty():
-			parts.append("produced %s" % _format_amounts(entry["produced"]))
+			parts.append("produced %s" % format_amounts(entry["produced"]))
 		for resource_name in entry["unpaid"]:
 			parts.append("%d lacked %s" % [entry["unpaid"][resource_name], resource_name])
 		if parts.is_empty():
 			continue
 		MessageDispatcher.send_player_message(entry["player_id"], "%s x%d: %s." % [entry["unit_name"], entry["units"], ", ".join(parts)])
 
-## Formats amounts of resources, e.g. "4 Wood + 2 Stone"
-static func _format_amounts(amounts: Dictionary) -> String:
-	var parts: Array[String] = []
+## Formats amounts of resources, e.g. "4 Wood + 2 Stone".
+## Cut to MAX_AMOUNTS_TEXT_LENGTH characters, ending in "...", if it would be longer.
+static func format_amounts(amounts: Dictionary) -> String:
+	var text: String = ""
 	for resource_name in amounts:
-		parts.append("%d %s" % [amounts[resource_name], resource_name])
-	return " + ".join(parts)
+		if text != "":
+			text += " + "
+		text += "%d %s" % [amounts[resource_name], resource_name]
+		if text.length() > MAX_AMOUNTS_TEXT_LENGTH:
+			return text.left(MAX_AMOUNTS_TEXT_LENGTH - 3) + "..."
+	return text
 
 ## Whether the player holds at least the given amount of a resource.
 ##
@@ -387,7 +396,7 @@ func can_afford(player_id: int, resource_name: String, amount: int) -> bool:
 	if resource_name == "" or resource_name == ConsumeProduce.NO_RESOURCE or amount <= 0:
 		return true
 	if not _game_definition.resources.has(resource_name):
-		GML.log("Resource \"%s\" is not defined in this game, it can't be afforded." % resource_name, GML.LogLevel.WARN)
+		GML.log("Resource \"%s\" is not defined in this game, it can't be afforded." % GML.log_safe(resource_name), GML.LogLevel.WARN)
 		return false
 	return _game_state.get_resource_amount(player_id, resource_name) >= amount
 
@@ -428,7 +437,8 @@ func _evaluate_order_costs(apply: bool, candidate: Unit = null, candidate_move: 
 		var cost: MoveCost = unit.type.move_cost
 		if cost.amount <= 0 or cost.cost_resource == "" or cost.cost_resource == ConsumeProduce.NO_RESOURCE:
 			continue
-		if not _evaluate_order_cost(unit, cost.cost_resource, cost.amount, cost.mode == MoveCost.Mode.CONSUME, apply, spent):
+		var move_costs: Dictionary[String, int] = {cost.cost_resource: cost.amount}
+		if not _evaluate_order_cost(unit, move_costs, cost.mode == MoveCost.Mode.CONSUME, apply, spent):
 			refused.append(unit)
 			if apply:
 				unit.current_action = null
@@ -447,28 +457,35 @@ func _evaluate_order_costs(apply: bool, candidate: Unit = null, candidate_move: 
 			produced = candidate_produced
 		elif _is_starting_production(unit):
 			produced = (unit.current_action as ProductionAction).producible_unit
-		if produced == null or produced.production_cost_amount <= 0 or produced.production_cost_resource == "" or produced.production_cost_resource == ConsumeProduce.NO_RESOURCE:
+		if produced == null or not produced.has_production_costs():
 			continue
-		if not _evaluate_order_cost(unit, produced.production_cost_resource, produced.production_cost_amount, true, apply, spent):
+		if not _evaluate_order_cost(unit, produced.production_costs, true, apply, spent):
 			refused.append(unit)
 			if apply:
 				unit.current_action = null
 				MessageDispatcher.send_player_message(unit.get_player_id(), production_refused_message(unit.type, produced))
 		elif apply:
-			MessageDispatcher.send_player_message(unit.get_player_id(), "%s started producing %s for %d %s." % [unit.type.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource])
+			MessageDispatcher.send_player_message(unit.get_player_id(), "%s started producing %s for %s." % [unit.type.unit_name, produced.unit_name, format_amounts(produced.production_costs)])
 	return refused
 
-func _evaluate_order_cost(unit: Unit, resource_name: String, amount: int, consume: bool, apply: bool, spent: Dictionary) -> bool:
+## Checks that the unit's owner can afford every cost (resource name -> amount) and, if consume
+## is set, pays them. All or nothing: if one resource is short, nothing is paid.
+## When apply is false the payment is only recorded in spent, so later orders of the same
+## player see what earlier ones would cost.
+func _evaluate_order_cost(unit: Unit, costs: Dictionary[String, int], consume: bool, apply: bool, spent: Dictionary) -> bool:
 	var player_id: int = unit.get_player_id()
 	var player_spent: Dictionary = spent.get(player_id, {})
-	var previous: int = 0 if apply else player_spent.get(resource_name, 0)
-	if not can_afford(player_id, resource_name, amount + previous):
-		return false
-	if consume:
+	for resource_name in costs:
+		var previous: int = 0 if apply else player_spent.get(resource_name, 0)
+		if not can_afford(player_id, resource_name, costs[resource_name] + previous):
+			return false
+	if not consume:
+		return true
+	for resource_name in costs:
 		if apply:
-			pay(player_id, resource_name, amount)
+			pay(player_id, resource_name, costs[resource_name])
 		else:
-			player_spent[resource_name] = previous + amount
+			player_spent[resource_name] = player_spent.get(resource_name, 0) + costs[resource_name]
 			spent[player_id] = player_spent
 	return true
 
@@ -477,7 +494,7 @@ func _is_starting_production(unit: Unit) -> bool:
 	if not unit.current_action is ProductionAction:
 		return false
 	var action: ProductionAction = unit.current_action as ProductionAction
-	return action.remaining_turns == action.producible_unit.production_cost
+	return action.remaining_turns == action.producible_unit.production_turns
 
 ## The message shown when a unit can't afford to move
 static func move_refused_message(unit: Unit) -> String:
@@ -491,11 +508,11 @@ static func move_hint_message(unit: Unit) -> String:
 
 ## The message shown when a unit can't afford to produce a unit
 static func production_refused_message(producer: UnitType, produced: UnitType) -> String:
-	return "%s can't produce %s: needs %d %s." % [producer.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource]
+	return "%s can't produce %s: needs %s." % [producer.unit_name, produced.unit_name, format_amounts(produced.production_costs)]
 
 ## The message shown when the client hint stops a production order
 static func production_hint_message(producer: UnitType, produced: UnitType) -> String:
-	return "%s can't produce %s: needs %d %s, counting all orders queued this turn." % [producer.unit_name, produced.unit_name, produced.production_cost_amount, produced.production_cost_resource]
+	return "%s can't produce %s: needs %s, counting all orders queued this turn." % [producer.unit_name, produced.unit_name, format_amounts(produced.production_costs)]
 
 ## Makes the player the winner for producing a unit that wins the game. If several players do it
 ## in the same turn, the first one in unit order wins.

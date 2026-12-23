@@ -247,7 +247,7 @@ func test_registry_and_warning_set() -> void:
 				assert_false(status in tip)
 			if EditorTooltips.has_warning(context, key):
 				warnings += 1
-	assert_eq(count, 95)
+	assert_eq(count, 96)
 	assert_eq(warnings, 11)
 	assert_eq(EditorTooltips.WARNING_TEXT, "This feature is not fully implemented yet.")
 	assert_eq(EditorTooltips.get_tooltip("unit", "health"), "How much damage the unit can take before being destroyed.")
@@ -395,10 +395,11 @@ func test_unit_editor_production_cost_spin_box() -> void:
 	var item: UnitPanelItem = editor.production_item.get_parent().get_node("Production cost (self)")
 	var cost: SpinBox = item.get_content()
 	assert_eq(item.get_label().text, "Production duration")
-	var resource_item: UnitPanelItem = editor.production_item.get_parent().get_node("Production resource cost")
-	assert_false(resource_item.get_label().tooltip_text.is_empty())
-	assert_false(resource_item.get_content().tooltip_text.is_empty())
-	assert_false(editor.cost_resource.tooltip_text.is_empty())
+	var costs: ProductionCostList = editor.production_costs
+	assert_false((costs.get_node("Label") as Label).tooltip_text.is_empty())
+	var cost_row := costs.add_cost()
+	assert_false((cost_row.get_node("Resource") as Control).tooltip_text.is_empty())
+	assert_false((cost_row.get_node("Amount") as Control).tooltip_text.is_empty())
 	assert_eq(cost.min_value, 1.0)
 	assert_eq(cost.value, 1.0)
 	assert_eq(cost.step, 1.0)

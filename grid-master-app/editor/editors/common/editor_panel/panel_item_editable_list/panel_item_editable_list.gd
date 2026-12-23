@@ -136,13 +136,14 @@ func _save_to_unit_resource(resource_p : UnitResource) -> void:
 func _load_from_unit_resource(resource_p : UnitResource) -> void:
 	if (resource_p != null):
 		var value: Variant = resource_p.get_attribute_value(attribute_name)
-		if (value != null):
+		if value is Array:
 			# this assumes that the type of the attribute is the same in the dictionary and in here
 			# this obviously means that if the value type of an attribute changes between versions their units
 			# won't be compatible with each other
 			clear_chosen()
 			for unit_type_id: Variant in value:
-				if unit_type_id is int:
-					add_chosen(unit_type_id)
+				var id: int = UnitResource.parse_id(unit_type_id)
+				if id != UnitResource.MISSING_ID:
+					add_chosen(id)
 			return
 	clear_chosen()

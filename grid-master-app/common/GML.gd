@@ -42,6 +42,11 @@ static func log(message : String, level: LogLevel = LogLevel.DEBUG) -> void:
 			_initialize()
 		logfile.store_string(log_message + "\n")
 
+## Makes a value from an untrusted file safe to log: short, and without line breaks
+## or terminal escape codes that could fake or hide log lines.
+static func log_safe(value: Variant) -> String:
+	return str(value).left(200).c_escape().replace("\u001b", "\\e")
+
 # Note: This will return a string that has the following format:
 #		
 static func _get_timestamp_string() -> String:

@@ -292,6 +292,12 @@ func test_rejects_fractional_untagged_numbers():
 	_assert_rejected(_file(_unit_with_value(1.5)), "whole number", "untagged fraction")
 
 
+func test_rejects_action_amounts_out_of_range():
+	for field: Array in [["ConsumeProduce", "consumed_amount"], ["ConsumeProduce", "produced_amount"], ["MoveCost", "amount"]]:
+		for amount: int in [-1, GameDefinitionCodec.MAX_ACTION_AMOUNT + 1]:
+			_assert_rejected(_file({"units": [{"actions": [{"kind": field[0], field[1]: amount}]}]}), "out of range", "%s %d" % [field[1], amount])
+
+
 func test_rejects_unknown_action_kinds():
 	for kind in ["GDScript", "Node", "res://evil.gd", 5]:
 		_assert_rejected(_file({"units": [{"actions": [{"kind": kind}]}]}), "unknown action kind", "kind %s" % str(kind))
@@ -433,6 +439,22 @@ func test_global_resources_icons_and_move_costs_survive_a_round_trip():
 	assert_eq(action.amount, 3)
 	assert_eq(action.mode, MoveCost.Mode.REQUIRE)
 	assert_eq(action.charge, MoveCost.Charge.PER_ORDER)
+
+
+func test_production_costs_survive_a_round_trip():
+	var unit := UnitResource.new()
+	unit.attributes = {}
+	unit.set_production_costs({"Wood": 2, "Gold": 30} as Dictionary[String, int])
+	var game := GameDefinitionResource.new()
+	game.units = [unit] as Array[UnitResource]
+	game.resources = ["Gold", "Wood"] as Array[String]
+	var encoded := GameDefinitionCodec.encode(game)
+	assert_true(encoded["ok"], encoded["reason"])
+	var result := GameDefinitionCodec.decode(encoded["bytes"])
+	assert_true(result["ok"], result["reason"])
+	var decoded: UnitResource = (result["game"] as GameDefinitionResource).units[0]
+	assert_eq(decoded.get_production_costs(), {"Wood": 2, "Gold": 30} as Dictionary[String, int])
+	assert_eq(decoded.get_production_costs().keys(), ["Wood", "Gold"])
 
 
 func test_rejects_bad_resources_and_move_costs():

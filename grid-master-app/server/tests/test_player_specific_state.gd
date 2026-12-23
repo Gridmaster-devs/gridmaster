@@ -51,6 +51,33 @@ func test_message_queue_is_filtered_per_player() -> void:
 	assert_eq(server_state.get_message_queue(other_player_id), ["For everyone", "For player 2"] as Array[String])
 	assert_eq(server_state.get_message_queue(), ["For everyone"] as Array[String])
 
+#Test that long names from a crafted game file can't fill the memory through the queue
+func test_queued_messages_have_a_length_limit() -> void:
+	var long_name: String = "x".repeat(GameDefinitionCodec.MAX_STRING_LENGTH)
+	var producer: UnitType = UnitType.debugType()
+	producer.unit_name = long_name
+	var produced: UnitType = UnitType.debugType()
+	produced.unit_name = long_name
+	produced.production_costs = {long_name: 1}
+	MessageDispatcher.send_player_message(player_id, GameDataManager.production_refused_message(producer, produced))
+	var messages: Array[String] = server_state.get_message_queue(player_id)
+	assert_eq(messages.size(), 1)
+	assert_eq(messages[0].length(), ServerState.MAX_MESSAGE_LENGTH)
+
+#Test that a player's messages are limited in number, but messages for everyone always get through
+func test_queued_messages_have_a_count_limit() -> void:
+	for i in ServerState.MAX_MESSAGES_PER_PLAYER + 5:
+		server_state.push_message("Spam", player_id)
+	server_state.push_message("For player 2", other_player_id)
+	server_state.push_message("Player 1 wins!")
+	var messages: Array[String] = server_state.get_message_queue(player_id)
+	assert_eq(messages.size(), ServerState.MAX_MESSAGES_PER_PLAYER + 1)
+	assert_eq(messages.back(), "Player 1 wins!")
+	assert_eq(server_state.get_message_queue(other_player_id), ["For player 2", "Player 1 wins!"] as Array[String])
+	server_state.clear_message_queue()
+	server_state.push_message("Next turn", player_id)
+	assert_eq(server_state.get_message_queue(player_id), ["Next turn"] as Array[String])
+
 #Test that a peer's state update only has its own player's resources and messages
 func test_state_update_only_has_own_resources_and_messages() -> void:
 	server_state.data_manager.set_resource_amount(player_id, "Gold", 3)
@@ -92,9 +119,8 @@ func create_castle(turns: int, gold: int) -> UnitType:
 	var castle: UnitType = add_unit_type(50, "Castle")
 	castle.is_producible_unit = true
 	castle.wins_when_produced = true
-	castle.production_cost = turns
-	castle.production_cost_resource = "Gold"
-	castle.production_cost_amount = gold
+	castle.production_turns = turns
+	castle.production_costs = {"Gold": gold}
 	return castle
 
 #Helper function to count the messages in the queue
