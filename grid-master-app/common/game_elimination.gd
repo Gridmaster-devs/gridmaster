@@ -57,3 +57,11 @@ static func get_winner_player_id(players: Dictionary, units: Dictionary, elimina
 	if alive.size() == 1:
 		return alive[0]
 	return -1
+
+
+## The winner after a turn's actions, -1 if no one has won. Producing a unit that wins the game wins
+## before anything else, so single-player and the server pick the same winner from the same game state.
+static func resolve_winner(players: Dictionary, units: Dictionary, eliminated: Array[int], production_winner_id: int) -> int:
+	if production_winner_id >= 0:
+		return production_winner_id
+	return get_winner_player_id(players, units, eliminated)

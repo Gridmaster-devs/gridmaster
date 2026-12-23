@@ -1,11 +1,11 @@
 class_name ServerBrowserGUI
 extends GUIScene
 
-@onready var _servers_container: VBoxContainer = $ServersContainer
-@onready var _action_panel: VBoxContainer = $ActionPanel
-@onready var _selected_server_label: Label = $ActionPanel/SelectedServerLabel
-@onready var _play_button: Button = $ActionPanel/PlayButton
-@onready var _upload_button: Button = $ActionPanel/UploadNewGameButton
+@onready var _servers_container: VBoxContainer = $Menu/ServersCard/ServersVBox/ServersContainer
+@onready var _action_panel: VBoxContainer = $Menu/ActionPanel
+@onready var _selected_server_label: Label = $Menu/ActionPanel/SelectedServerLabel
+@onready var _play_button: Button = $Menu/ActionPanel/PlayButton
+@onready var _upload_button: Button = $Menu/ActionPanel/UploadNewGameButton
 @onready var _status_label: Label = $StatusLabel
 @onready var _back_button: Button = $BackButton
 
@@ -19,6 +19,7 @@ var _selected_server: Dictionary = {}
 var _selected_server_name: String = ""
 var _status_indicators: Array = []
 var _server_buttons: Array = []
+var _server_button_group := ButtonGroup.new() ## Only one server is selected at a time
 
 
 func _ready() -> void:
@@ -35,26 +36,51 @@ func _populate_servers() -> void:
 		var server: Dictionary = SERVERS[i]
 		var server_name: String = server.get("name", "Server %d" % (i + 1))
 
-		var row := HBoxContainer.new()
-		row.custom_minimum_size = Vector2(450, 60)
+		# Each server is a selectable row: a status dot, the server's name and its address
+		var btn := Button.new()
+		btn.theme_type_variation = &"ListRowButton"
+		btn.custom_minimum_size = Vector2(520, 64)
+		btn.toggle_mode = true
+		btn.button_group = _server_button_group
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn.pressed.connect(_on_server_selected.bind(server, server_name))
+		_server_buttons.append(btn)
 
-		var indicator := ColorRect.new()
-		indicator.custom_minimum_size = Vector2(12, 12)
+		var row := HBoxContainer.new()
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 16)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 14)
+		btn.add_child(row)
+
+		var indicator := Panel.new()
+		indicator.custom_minimum_size = Vector2(10, 10)
 		indicator.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		indicator.color = Color(0.5, 0.5, 0.5)
+		indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var dot := StyleBoxFlat.new()
+		dot.bg_color = Color(0.5, 0.5, 0.5)
+		dot.set_corner_radius_all(5)
+		indicator.add_theme_stylebox_override("panel", dot)
 		_status_indicators.append(indicator)
 		row.add_child(indicator)
 
-		var btn := Button.new()
 		var ip: String = server["ip"]
-		var ip_display := ip.left(20) + ("..." if ip.length() > 20 else "")
-		btn.text = "%s | %s" % [server_name, ip_display]
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.pressed.connect(_on_server_selected.bind(server, server_name))
-		_server_buttons.append(btn)
-		row.add_child(btn)
+		var name_label := Label.new()
+		name_label.text = server_name
+		name_label.add_theme_font_size_override("font_size", 22)
+		name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(name_label)
 
-		_servers_container.add_child(row)
+		var address_label := Label.new()
+		address_label.text = ip
+		address_label.theme_type_variation = &"HintLabel"
+		address_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		address_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		address_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		address_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		address_label.clip_text = true
+		row.add_child(address_label)
+
+		_servers_container.add_child(btn)
 
 
 func _ping_all_servers() -> void:
@@ -88,6 +114,8 @@ func _on_back_pressed() -> void:
 func set_status(status_text: String) -> void:
 	if _status_label:
 		_status_label.text = status_text
+		# The label has a background, so it is hidden while there is no status
+		_status_label.visible = not status_text.is_empty()
 
 
 func refresh_servers() -> void:

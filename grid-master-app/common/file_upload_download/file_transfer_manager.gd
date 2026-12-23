@@ -19,7 +19,7 @@ signal file_uploaded(file_data : PackedByteArray) ## Emitted when a non-resource
 signal resource_uploaded(resource : Resource) ## Emitted when a resource is uploaded by the user
 signal file_upload_cancelled() ## Emitted when a file-upload is cancelled
 ## Emitted when a selected resource file cannot be loaded.
-signal resource_load_failed()
+signal resource_load_failed(reason: String)
 
 var process_ongoing : bool = false ## Whether we have a file dialog open right now
 var current_dialog : FileDialog ## Reference to the current file dialog if there is one so it can be freed
@@ -71,12 +71,8 @@ func download_data(input_data : Variant, default_filename : String, filetypes : 
 
 ## Gives the user an upload window to upload a file.
 ##
-## Connect to the appropriate upload signal before calling. The cache mode applies to resources.
-func upload_data(
-	filetypes: String,
-	resource: bool,
-	cache_mode: ResourceLoader.CacheMode = ResourceLoader.CACHE_MODE_REUSE,
-) -> void:
+## Connect to the appropriate upload signal before calling.
+func upload_data(filetypes: String, resource: bool) -> void:
 
 	# if we have another upload / download already going
 	if (process_ongoing == true): return
@@ -90,7 +86,7 @@ func upload_data(
 		current_faw = file_access_web # Saving it because we can't free it until the upload is done
 		
 		# Connecting signals
-		current_faw.loaded.connect(_finish_web_upload.bind(cache_mode))
+		current_faw.loaded.connect(_finish_web_upload)
 		current_faw.upload_cancelled.connect(_web_upload_cancelled)
 		current_faw.error.connect(_web_upload_cancelled)
 		
@@ -110,7 +106,7 @@ func upload_data(
 		dialog.add_filter(filetypes) # Filter which filetypes can be uploaded
 		
 		# FileDialog emits file_selected before hiding. Upload handlers may open another exclusive window.
-		dialog.file_selected.connect(_finish_local_upload.bind(cache_mode), CONNECT_DEFERRED)
+		dialog.file_selected.connect(_finish_local_upload, CONNECT_DEFERRED)
 		dialog.close_requested.connect(_local_upload_cancelled) # If the user closes the dialog window
 		dialog.get_cancel_button().pressed.connect(_local_upload_cancelled) # If the user presses "cancel"
 		current_dialog = dialog
@@ -133,22 +129,9 @@ func _finish_local_download(path : String) -> void:
 ## Finishes a web upload.
 ##
 ## Called by the File Access Web object if a file is successfully uploaded.
-func _finish_web_upload(
-	_file_name: String,
-	_file_type: String,
-	file_data: String,
-	cache_mode: ResourceLoader.CacheMode,
-) -> void:
+func _finish_web_upload(_file_name: String, _file_type: String, file_data: String) -> void:
 	if (is_type_resource == true):
-		
-		var dir := DirAccess.create_temp("temp", false)
-		var path : String = dir.get_current_dir() + "res.tres"
-		
-		var file = FileAccess.open(path, FileAccess.WRITE)
-		file.store_buffer(Marshalls.base64_to_raw(file_data))
-		file.close()
-		
-		_load_uploaded_resource(path, cache_mode)
+		_load_uploaded_resource(Marshalls.base64_to_raw(file_data))
 	else:
 		file_uploaded.emit(var_to_bytes(file_data))
 	
@@ -167,9 +150,9 @@ func _web_upload_cancelled() -> void:
 ## Finishes a local upload.
 ##
 ## Called by the dialog window if the user selects a file.
-func _finish_local_upload(path: String, cache_mode: ResourceLoader.CacheMode) -> void:
+func _finish_local_upload(path: String) -> void:
 	if (is_type_resource == true):
-		_load_uploaded_resource(path, cache_mode)
+		_load_uploaded_resource(FileAccess.get_file_as_bytes(path))
 
 	else:
 		var data = FileAccess.get_file_as_bytes(path)
@@ -181,11 +164,11 @@ func _finish_local_upload(path: String, cache_mode: ResourceLoader.CacheMode) ->
 	_process_done()
 
 
-func _load_uploaded_resource(path: String, cache_mode: ResourceLoader.CacheMode) -> void:
-	var resource: Resource = ResourceLoader.load(path, "", cache_mode)
-	if resource == null:
-		resource_load_failed.emit()
-	else:
+func _load_uploaded_resource(file_data: PackedByteArray) -> void:
+	var resource: Resource = load_checked_tres(file_data, func(reason: String) -> void:
+		resource_load_failed.emit(reason)
+	)
+	if resource != null:
 		resource_uploaded.emit(resource)
 
 
@@ -197,6 +180,43 @@ func _local_upload_cancelled() -> void:
 	
 	_process_done()
 	
+
+## Loads a .tres file that a user picked. Returns null, after telling the
+## user why, when the file isn't one of the project's own data files.
+##
+## Never call ResourceLoader.load() directly on a file the user chose: a
+## resource file can carry script code that Godot runs while loading it.
+## TresValidator rejects such files and returns a cleaned copy of the text.
+static func load_checked_tres(file_data: PackedByteArray, report_error: Callable = Callable()) -> Resource:
+	var checked := TresValidator.sanitize_bytes(file_data)
+	if not checked["valid"]:
+		GML.log("Refused to open a file: %s" % checked["reason"], GML.LogLevel.ERROR)
+		_report_resource_error(checked["reason"], report_error)
+		return null
+	var directory := DirAccess.create_temp("gridmaster_checked_upload", false)
+	if directory == null:
+		_report_resource_error("A temporary directory could not be created.", report_error)
+		return null
+	var checked_path := directory.get_current_dir().path_join("checked_upload.tres")
+	var file := FileAccess.open(checked_path, FileAccess.WRITE)
+	if file == null:
+		GML.log("Couldn't write %s (error %s)." % [checked_path, FileAccess.get_open_error()], GML.LogLevel.ERROR)
+		_report_resource_error("The temporary file could not be written.", report_error)
+		return null
+	file.store_string(checked["text"])
+	file.close()
+	var resource := ResourceLoader.load(checked_path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	if resource == null:
+		_report_resource_error("Godot could not read the resource data.", report_error)
+	return resource
+
+
+static func _report_resource_error(reason: String, report_error: Callable) -> void:
+	if report_error.is_valid():
+		report_error.call(reason)
+	else:
+		OS.alert("This file can't be opened.\n\n%s" % reason, "Unsupported file")
+
 
 ## Frees resources and sets the FTM object to a neutral state.
 ##

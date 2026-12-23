@@ -59,10 +59,13 @@ func _init_ui(tile_attribute_types: Dictionary[String, Variant]) -> void:
 		
 		##checks what type of attribute the current value in the dictionary is
 		##and approriately creates a matching ui element
+		# Numbers start at their default, e.g. a movement cost of 1, so a field left as it is isn't 0
 		if value is int:
 			tile_attribute_value_ui = _create_line_edit()
+			tile_attribute_value_ui.text = str(value)
 		elif value is float:
 			tile_attribute_value_ui = _create_line_edit()
+			tile_attribute_value_ui.text = str(value)
 		elif value is String: 
 			tile_attribute_value_ui = _create_line_edit()
 		elif value is Texture2D: 

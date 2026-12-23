@@ -74,6 +74,7 @@ func load_from_action(action : Action):
 			panel_type_box.select(Action.Type.MOVECOST as int)
 			child_panel.load_from_action(action)
 
+
 		if action is NoneAction:
 			update_panel_type(Action.Type.NONE as int)
 			panel_type_box.select(Action.Type.NONE as int)

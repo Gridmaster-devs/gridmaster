@@ -15,7 +15,7 @@ offset_bottom = -10.0
 grow_vertical = 0
 size_flags_horizontal = 4
 theme = ExtResource("1_cgf4i")
-title = "Messages"
+title = "MESSAGES"
 title_position = 1
 script = ExtResource("1_ohpgo")
 
@@ -26,13 +26,13 @@ layout_mode = 2
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-theme_override_constants/margin_left = 5
-theme_override_constants/margin_top = 5
-theme_override_constants/margin_right = 5
-theme_override_constants/margin_bottom = 5
+theme_override_constants/margin_left = 2
+theme_override_constants/margin_top = 2
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 2
 
 [node name="MessageContainer" type="VBoxContainer" parent="ScrollContainer/MarginContainer"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-theme_override_constants/separation = 5
+theme_override_constants/separation = 4

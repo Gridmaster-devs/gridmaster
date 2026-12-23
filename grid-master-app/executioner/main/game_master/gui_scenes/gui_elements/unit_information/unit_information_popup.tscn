@@ -1,24 +1,229 @@
-[gd_scene load_steps=3 format=3 uid="uid://cfgtwy5m7uo2f"]
+[gd_scene load_steps=11 format=3 uid="uid://cfgtwy5m7uo2f"]
 
 [ext_resource type="Script" uid="uid://c1n7vlij0x03" path="res://executioner/main/game_master/gui_scenes/gui_elements/unit_information/unit_information_popup.gd" id="1_pnbxe"]
-[ext_resource type="PackedScene" uid="uid://duyxluc3ja031" path="res://editor/editors/common/editor_panel/EditorPanel.tscn" id="2_2vyo1"]
+[ext_resource type="FontFile" path="res://executioner/media/fonts/rajdhani/Rajdhani-Bold.ttf" id="2_bold"]
+[ext_resource type="FontFile" path="res://executioner/media/fonts/rajdhani/Rajdhani-SemiBold.ttf" id="3_semibold"]
 
-[node name="UnitInformationPopup" type="Control"]
-layout_mode = 3
-anchor_right = 0.18
-anchor_bottom = 0.37300003
-offset_right = -0.6000061
-offset_bottom = 97.15997
-grow_horizontal = 2
-grow_vertical = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_card"]
+content_margin_left = 16.0
+content_margin_top = 14.0
+content_margin_right = 16.0
+content_margin_bottom = 16.0
+bg_color = Color(0.05, 0.055, 0.07, 0.86)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0, 0, 0.4)
+shadow_size = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_portrait"]
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+bg_color = Color(1, 1, 1, 0.07)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.12)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_dot"]
+bg_color = Color(0.6, 0.6, 0.6, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.5)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_badge"]
+content_margin_left = 6.0
+content_margin_top = 0.0
+content_margin_right = 6.0
+content_margin_bottom = 0.0
+bg_color = Color(0.95, 0.72, 0.25, 0.2)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.95, 0.72, 0.25, 0.6)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_bar_bg"]
+bg_color = Color(1, 1, 1, 0.1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_bar_fill"]
+bg_color = Color(0.36, 0.78, 0.45, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxLine" id="StyleBoxLine_divider"]
+color = Color(1, 1, 1, 0.1)
+
+[node name="UnitInformationPopup" type="PanelContainer"]
+custom_minimum_size = Vector2(320, 0)
+offset_right = 320.0
+offset_bottom = 300.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_card")
 script = ExtResource("1_pnbxe")
 
-[node name="EditorPanel" parent="." instance=ExtResource("2_2vyo1")]
-layout_mode = 1
+[node name="Content" type="VBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
 
-[node name="TopLabel" parent="EditorPanel/TopVBox" index="0"]
-text = "Unit Information"
+[node name="Header" type="HBoxContainer" parent="Content"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
 
-[editable path="EditorPanel"]
+[node name="Portrait" type="PanelContainer" parent="Content/Header"]
+custom_minimum_size = Vector2(60, 60)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_portrait")
+
+[node name="Texture" type="TextureRect" parent="Content/Header/Portrait"]
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="VBoxContainer" parent="Content/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_constants/separation = 0
+
+[node name="NameLabel" type="Label" parent="Content/Header/Title"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.6)
+theme_override_constants/shadow_offset_y = 1
+theme_override_fonts/font = ExtResource("2_bold")
+theme_override_font_sizes/font_size = 26
+text = "Unit"
+autowrap_mode = 3
+
+[node name="OwnerRow" type="HBoxContainer" parent="Content/Header/Title"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="TeamDot" type="Panel" parent="Content/Header/Title/OwnerRow"]
+custom_minimum_size = Vector2(10, 10)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dot")
+
+[node name="OwnerLabel" type="Label" parent="Content/Header/Title/OwnerRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.88, 0.85, 0.75, 0.85)
+theme_override_fonts/font = ExtResource("3_semibold")
+theme_override_font_sizes/font_size = 16
+text = "Player"
+
+[node name="KeyUnitBadge" type="Label" parent="Content/Header/Title/OwnerRow"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.82, 0.45, 1)
+theme_override_fonts/font = ExtResource("2_bold")
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxFlat_badge")
+text = "KEY UNIT"
+
+[node name="Health" type="VBoxContainer" parent="Content"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="HealthHeader" type="HBoxContainer" parent="Content/Health"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="HealthLabel" type="Label" parent="Content/Health/HealthHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.88, 0.85, 0.75, 0.75)
+theme_override_fonts/font = ExtResource("3_semibold")
+theme_override_font_sizes/font_size = 14
+text = "HEALTH"
+
+[node name="HealthValue" type="Label" parent="Content/Health/HealthHeader"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_fonts/font = ExtResource("2_bold")
+theme_override_font_sizes/font_size = 17
+text = "0 / 0"
+
+[node name="HealthBar" type="ProgressBar" parent="Content/Health"]
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/background = SubResource("StyleBoxFlat_bar_bg")
+theme_override_styles/fill = SubResource("StyleBoxFlat_bar_fill")
+show_percentage = false
+
+[node name="Divider" type="HSeparator" parent="Content"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/separator = SubResource("StyleBoxLine_divider")
+
+[node name="StatsGrid" type="GridContainer" parent="Content"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/h_separation = 20
+theme_override_constants/v_separation = 2
+columns = 2
+
+[node name="ResourcesSection" type="VBoxContainer" parent="Content"]
+visible = false
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="SectionLabel" type="Label" parent="Content/ResourcesSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.88, 0.85, 0.75, 0.75)
+theme_override_fonts/font = ExtResource("3_semibold")
+theme_override_font_sizes/font_size = 14
+text = "RESOURCES"
+
+[node name="ProductionSection" type="VBoxContainer" parent="Content"]
+visible = false
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="SectionLabel" type="Label" parent="Content/ProductionSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.88, 0.85, 0.75, 0.75)
+theme_override_fonts/font = ExtResource("3_semibold")
+theme_override_font_sizes/font_size = 14
+text = "PRODUCTION"

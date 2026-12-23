@@ -20,11 +20,11 @@ var progress: float:
 func handle_turn():
 	remaining_turns -= 1
 	
-	if remaining_turns == 0:
+	if remaining_turns <= 0:
 		_finish_production()
 		GML.log("[Unit %s] finished producing [%s]" % [unit.unit_id, producible_unit.unit_name], GML.LogLevel.DEBUG)
 	else:
-		MessageDispatcher.broadcast_message("[Unit %s] producing [%s] (%s turns remaining)" % [unit.unit_id,
+		MessageDispatcher.send_player_message(unit.get_player_id(), "[Unit %s] producing [%s] (%s turns remaining)" % [unit.unit_id,
 		producible_unit.unit_name, remaining_turns])
 		GML.log("[Unit %s] producing [%s] (%s turns remaining)" % [unit.unit_id, producible_unit.unit_name, remaining_turns], GML.LogLevel.DEBUG)
 
@@ -51,9 +51,13 @@ func _finish_production():
 		_game_data_provider.add_unit(producible_unit, producible_unit_pos, unit.player)
 		MessageDispatcher.broadcast_message("[Unit %s] produced [Unit %s]" % [unit.unit_id,
 		_game_data_provider.get_game_state().getUnits().back().getId()])
+		# The winner is announced once the turn's winner is decided, a player who produces
+		# a winning unit after another player in the same turn doesn't win
+		if producible_unit.wins_when_produced:
+			_game_data_provider.declare_production_winner(unit.get_player_id())
 	else:
 		# If there is no free tiles near the unit, production fails
-		MessageDispatcher.broadcast_message("[Unit %s] failed to produce [%s]" % [unit.unit_id, producible_unit.unit_name])
+		MessageDispatcher.send_player_message(unit.get_player_id(), "[Unit %s] failed to produce [%s]" % [unit.unit_id, producible_unit.unit_name])
 	
 	finished = true
 
@@ -64,6 +68,10 @@ func _is_valid_spawn_pos(pos: Vector2i) -> bool:
 		return false
 	
 	if not _is_tile_free(pos):
+		return false
+
+	# Units can't be placed on impassable terrain
+	if _game_data_provider.get_grid().getTileType(pos.x, pos.y).is_impassable():
 		return false
 	
 	return true

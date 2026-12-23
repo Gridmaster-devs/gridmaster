@@ -29,6 +29,36 @@ func test_mixed_cleanup_preserves_survivor_snapshot_fields() -> void:
 	DEBUG_assert_cleanup_and_snapshot([0, 8, -2, 0, 3, -1])
 
 
+func test_resource_snapshots_include_starting_and_current_zero_balances() -> void:
+	var definition: GameDefinitionResource = DEBUG_create_game_definition()
+	definition.save_resources(["Gold", "Wood"] as Array[String])
+	var first_team := TeamUiRes.new()
+	first_team.init({} as Dictionary[String, bool], "First team", Color.WHITE)
+	var second_team := TeamUiRes.new()
+	second_team.init({} as Dictionary[String, bool], "Second team", Color.RED)
+	definition.team_uis = [first_team, second_team] as Array[TeamUiRes]
+	var first := PlayerUiRes.new()
+	first.init({"First team": true} as Dictionary[String, bool], "First", "", {"Gold": 8} as Dictionary[String, int])
+	var second := PlayerUiRes.new()
+	second.init({"Second team": true} as Dictionary[String, bool], "Second", "", {"Gold": 3, "Wood": 4} as Dictionary[String, int])
+	definition.player_uis = [first, second] as Array[PlayerUiRes]
+	server_state = ServerState.new(definition)
+	server_node.server_state = server_state
+	var players: Dictionary[int, Player] = server_state.data_manager.get_players()
+	var first_player: Player = players.values().filter(func(player: Player) -> bool: return player.player_name == "First")[0]
+	var second_player: Player = players.values().filter(func(player: Player) -> bool: return player.player_name == "Second")[0]
+	server_state.assign_peer_to_player(2, first_player.player_id)
+	server_state.assign_peer_to_player(3, second_player.player_id)
+	var first_snapshot: Dictionary = server_node._create_state_update_dict(2)["player_resources"]
+	var second_snapshot: Dictionary = server_node._create_state_update_dict(3)["player_resources"]
+	assert_eq(first_snapshot, {first_player.player_id: {"Gold": 8, "Wood": 0}})
+	assert_eq(second_snapshot, {second_player.player_id: {"Gold": 3, "Wood": 4}})
+	server_state.data_manager.set_resource_amount(first_player.player_id, "Gold", 0)
+	first_snapshot = server_node._create_state_update_dict(2)["player_resources"]
+	assert_eq(first_snapshot, {first_player.player_id: {"Gold": 0, "Wood": 0}})
+	assert_eq(server_node._create_state_update_dict(99)["player_resources"], {})
+
+
 func test_production_requests_require_an_idle_owned_producer_and_eligible_target() -> void:
 	var manager: GameDataManager = server_state.data_manager
 	var definition: GameDefinition = manager.get_game_defintion()
@@ -52,29 +82,28 @@ func test_production_requests_require_an_idle_owned_producer_and_eligible_target
 	var producer: Unit = state.addUnit(producer_type, Vector2i.ZERO, player)
 	var non_producer: Unit = state.addUnit(allowed_target, Vector2i.RIGHT, player)
 	var enemy_producer: Unit = state.addUnit(producer_type, Vector2i.DOWN, enemy)
-	server_state.join(2)
-	server_state.assign_peer_to_team(2, team_id)
-	server_state.join(3) # Keep the server waiting for another peer after queueing actions.
+	server_state.assign_peer_to_player(2, player.player_id)
+	server_state.assign_peer_to_player(3, enemy.player_id)
 
 	var requests: Array = []
 	for target_id in [12, 13, 99, "11", null]:
 		requests.append({"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": target_id})
 	requests.append({"type": "ProductionAction", "unit_id": non_producer.getId(), "producible_unit_id": 13})
 	requests.append({"type": "ProductionAction", "unit_id": enemy_producer.getId(), "producible_unit_id": 11})
-	server_node._on_team_turn_end(2, requests)
+	server_node._on_player_turn_end(2, server_state.data_manager.get_turn_number(), requests)
 	assert_null(producer.current_action)
 	assert_null(non_producer.current_action)
 	assert_null(enemy_producer.current_action)
 
 	var valid_request: Dictionary = {"type": "ProductionAction", "unit_id": producer.getId(), "producible_unit_id": 11}
 	server_state.clear_player_turns()
-	server_node._on_team_turn_end(2, [valid_request])
+	server_node._on_player_turn_end(2, server_state.data_manager.get_turn_number(), [valid_request])
 	var action: ProductionAction = producer.current_action as ProductionAction
 	assert_not_null(action)
 	if action != null:
 		assert_same(action.producible_unit, allowed_target)
 		server_state.clear_player_turns()
-		server_node._on_team_turn_end(2, [valid_request])
+		server_node._on_player_turn_end(2, server_state.data_manager.get_turn_number(), [valid_request])
 		assert_same(producer.current_action, action)
 	producer.current_action = null
 	non_producer.current_action = null
@@ -147,6 +176,7 @@ func DEBUG_assert_cleanup_and_snapshot(hit_points: Array[int]) -> void:
 				"hp": hit_points[index],
 				"player_id": player.player_id,
 				"type_id": unit_type.type_id,
+				"producing": false,
 			})
 	var units: Array[Unit] = manager.get_units().values()
 	manager.remove_dead_units(units)
@@ -156,6 +186,6 @@ func DEBUG_assert_cleanup_and_snapshot(hit_points: Array[int]) -> void:
 		assert_same(manager.get_unit_by_id(unit.getId()), unit)
 	for unit_id: int in removed_ids:
 		assert_false(manager.get_units().has(unit_id))
-	var snapshot: Dictionary = server_node._create_state_update_dict()
+	var snapshot: Dictionary = server_node._create_state_update_dict(1)
 	assert_eq_deep(snapshot["units"], expected_snapshot)
 	assert_eq(snapshot["turn_number"], 0, "Cleanup must not advance the turn")

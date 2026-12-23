@@ -46,4 +46,13 @@ text = "Key unit: "
 layout_mode = 2
 size_flags_horizontal = 3
 
+[node name="StartingResourcesTitle" type="Label" parent="EditorPanel/TopVBox/ScrollContainer/ContentsVBox" index="3"]
+layout_mode = 2
+visible = false
+text = "Starting resources"
+
+[node name="StartingResources" type="VBoxContainer" parent="EditorPanel/TopVBox/ScrollContainer/ContentsVBox" index="4"]
+layout_mode = 2
+visible = false
+
 [editable path="EditorPanel"]

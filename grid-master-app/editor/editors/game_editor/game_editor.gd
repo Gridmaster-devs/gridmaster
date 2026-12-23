@@ -51,7 +51,7 @@ func _ready() -> void:
 		"unit_placement"
 	)
 	ftm.resource_uploaded.connect(_on_game_resource_uploaded)
-	ftm.resource_load_failed.connect(_on_game_resource_uploaded.bind(null))
+	ftm.resource_load_failed.connect(_on_game_resource_load_failed)
 	save_game_button.button_up.connect(save_to_file)
 	load_game_button.button_up.connect(load_from_file)
 	visibility_changed.connect(_on_visibibility_changed)
@@ -193,6 +193,7 @@ func _add_new_team() -> TeamUi:
 	team_ui.name_changed.connect(_on_team_name_changed.bind(team_ui))
 	team_ui.color_changed.connect(_on_team_color_changed.bind(team_ui))
 	team_ui.units_changed.connect(_on_team_units_changed.bind(team_ui))
+	team_ui.remove_requested.connect(_remove_team.bind(team_ui))
 	_team_uis.append(team_ui)
 	#add GameTeam
 	var new_team: GameTeam = GameTeam.new("", Color.RED, _teams.size(), [])
@@ -200,9 +201,41 @@ func _add_new_team() -> TeamUi:
 	_sync_player_uis()
 	return team_ui
 
-func _clear_players() -> void: 
+## Removes the team. Its players are left without a team, and its units are removed from the map
+## because a unit needs a team and a player for the game to load.
+func _remove_team(team_ui: TeamUi) -> void:
+	var indx: int = _team_uis.find(team_ui)
+	if indx == -1:
+		return
+	var removed_team: GameTeam = _teams[indx] if indx < _teams.size() else null
+	_team_uis.remove_at(indx)
+	if removed_team != null:
+		_teams.remove_at(indx)
+	_teams_container.remove_child(team_ui)
+	team_ui.queue_free()
+	for player in _players:
+		if player.get_team() == removed_team:
+			player.set_team(null)
+	_remove_team_units_from_map(team_ui.get_team_name())
+	_sync_player_uis()
+	_sync_player_key_units()
+	_sync_player_libraries()
+
+## Erases the units of the team from the unit layer of the map
+func _remove_team_units_from_map(team_name: String) -> void:
+	var unit_layer: Array2D = _unit_painter.get_layer(_unit_layer_id)
+	for x in unit_layer.width:
+		for y in unit_layer.height:
+			var tile = unit_layer.getItem(x, y)
+			if tile is Dictionary and tile.get(MapAttributes.UNIT_TEAM_ID) == team_name:
+				var empty_tile: Dictionary[String, Variant] = {}
+				unit_layer.setItem(x, y, empty_tile)
+	_unit_painter.reload_layer(unit_layer, _unit_layer_id)
+
+func _clear_players() -> void:
 	_players.clear()
 	for player_ui in _player_uis:
+		player_ui.apply_pending_resource_edits()
 		_players_container.remove_child(player_ui)
 		player_ui.queue_free()
 	_player_uis.clear()
@@ -240,6 +273,7 @@ func _add_new_player() -> PlayerUi:
 		return null
 	_players_container.add_child(new_player_ui)
 	new_player_ui.init_teams(team_names)
+	new_player_ui.sync_resources(_game_rules.get_resources())
 	_sync_player_key_units_for(new_player_ui)
 	_player_uis.append(new_player_ui)
 	#signals
@@ -341,13 +375,21 @@ func _on_tab_changed(tab_id: int) -> void:
 		_sync_player_libraries()
 
 #resources#
-func _on_resources_changed(resources: Array[String]) -> void:
-	editor_main.set_resources(resources)
+func _on_resources_changed(resources: Array[String], old_name: String, new_name: String) -> void:
+	for player_ui in _player_uis:
+		player_ui.sync_resources(resources, old_name, new_name)
+	editor_main.set_resources(resources, old_name, new_name)
 
 
 ##IMPORT / EXPORT 
 # called by pressing the save button
 func save_to_file() -> void:
+	if not _game_rules.commit_pending_resource_names():
+		return
+	var abbreviation_error := _game_rules.validate_resource_abbreviations()
+	if abbreviation_error != "":
+		_show_import_error("Invalid resource abbreviation", abbreviation_error)
+		return
 	var map: MapResource = editor_main.getMap(true)
 	var strategic_map: MapPainterRes = map.get_strategic_map()
 	var placements: Array2D = _unit_painter.get_layer(_unit_layer_id)
@@ -371,10 +413,16 @@ func save_to_file() -> void:
 	game_resource.save_rules(_game_rules.get_rules())
 	game_resource.save_resources(_game_rules.get_resources())
 	game_resource.save_resource_icons(_game_rules.get_resource_icons())
+	game_resource.save_resource_abbreviations(_game_rules.get_resource_abbreviations())
+	game_resource.save_resource_visibility(_game_rules.get_resource_visibility())
 	ftm.download_data(game_resource, game_name + ".tres", "*.tres", true)
 
 func load_from_file() -> void:
 	ftm.upload_data("*.tres", true)
+
+
+func _on_game_resource_load_failed(reason: String) -> void:
+	_show_import_error("Invalid game file", "The selected file could not be read as a Gridmaster game.\n\n%s" % reason)
 
 
 func _on_game_resource_uploaded(resource: Resource) -> void:
@@ -421,7 +469,7 @@ func load_from_resource(resource: GameDefinitionResource) -> void:
 
 	var placement_layer: Array2D = resource.load_unit_layer()
 	# Action panels need the incoming resource names when units are installed.
-	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons())
+	_game_rules.import_resources(resource.load_resources(), resource.load_resource_icons(), resource.load_resource_abbreviations(), resource.load_resource_visibility())
 	editor_main.install_units(planned_ids)
 
 	set_game_name(resource.game_name)

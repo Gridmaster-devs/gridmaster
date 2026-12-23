@@ -18,7 +18,7 @@ var tabs: TabContainer
 
 func before_each() -> void:
 	editor = EditorScene.instantiate()
-	add_child_autofree(editor)
+	add_child_autoqfree(editor)
 	game_editor = editor.game_editor
 	unit_editor = editor.unit_editor
 	tabs = editor.get_node("TabContainer")
@@ -79,7 +79,9 @@ func test_standalone_unit_picker_reads_replaced_file_and_owns_edits() -> void:
 		return
 	var path: String = directory.get_current_dir().path_join("unit.tres")
 	var original: UnitResource = _make_unit("Original file", 17)
-	original.set_attribute("texture", ResourceIcon)
+	var texture_image := Image.create_empty(2, 2, false, Image.FORMAT_RGBA8)
+	texture_image.fill(Color.RED)
+	original.set_attribute("texture", ImageTexture.create_from_image(texture_image))
 	var save_error: Error = ResourceSaver.save(original, path)
 	assert_eq(save_error, OK)
 	if save_error != OK:
@@ -101,7 +103,10 @@ func test_standalone_unit_picker_reads_replaced_file_and_owns_edits() -> void:
 		return
 	var edited: UnitResource = installed[0]
 	assert_ne(edited, sources[0])
-	assert_same(edited.get_attribute_value("texture"), ResourceIcon)
+	var edited_texture: ImageTexture = edited.get_attribute_value("texture")
+	assert_not_null(edited_texture)
+	if edited_texture != null:
+		assert_eq(edited_texture.get_image().get_data(), texture_image.get_data())
 	unit_editor.tree_panel.tree_root.get_child(0).select(0)
 	_rename_edited_unit("Edited in the draft")
 	unit_editor.info_panel.description_box.text = "Pending standalone description"
@@ -127,7 +132,7 @@ func test_standalone_unit_picker_reads_replaced_file_and_owns_edits() -> void:
 		assert_eq(installed[1].id, 9876543210)
 
 
-func test_standalone_unit_picker_isolates_external_actions() -> void:
+func test_standalone_import_isolates_external_actions_from_trusted_resources() -> void:
 	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
 	var assets: DirAccess = DirAccess.create_temp("gridmaster_unit_action", false)
 	var directory: DirAccess = DirAccess.create_temp("gridmaster_unit_import", false)
@@ -160,9 +165,17 @@ func test_standalone_unit_picker_isolates_external_actions() -> void:
 		return
 	assert_same(cached.actions[0], source_action, "The fixture references a separate action file.")
 
+	unit_editor.info_panel.get_load_button().button_up.emit()
+	await _open_picker_file(unit_editor.ftm, path, false)
+	assert_true(unit_editor.tree_panel.get_units().is_empty())
+	assert_signal_emit_count(unit_editor.ftm, "resource_load_failed", 1)
+	var dialog := _assert_import_dialog(unit_editor.tree_panel, "Invalid unit file", "Only type=")
+	if dialog != null:
+		_activate_picker_button(dialog, dialog.get_ok_button())
+		await wait_process_frames(1)
+
 	for _attempt: int in range(2):
-		unit_editor.info_panel.get_load_button().button_up.emit()
-		await _open_picker_file(unit_editor.ftm, path)
+		unit_editor.load_resource(cached)
 	var installed: Array[UnitResource] = unit_editor.tree_panel.get_units()
 	assert_eq(installed.size(), 2)
 	if installed.size() != 2:
@@ -316,6 +329,108 @@ func _activate_picker_button(picker: Window, button: Button) -> void:
 	assert_true(button.has_focus())
 	picker.push_input(GutInputFactory.key_down(KEY_SPACE), true)
 	picker.push_input(GutInputFactory.key_up(KEY_SPACE), true)
+
+
+func test_player_starting_resources_stay_independent_and_sync_by_name() -> void:
+	game_editor._game_rules.import_resources(["Gold"] as Array[String])
+	await wait_process_frames(1)
+	var first: PlayerUi = game_editor._add_new_player()
+	var second: PlayerUi = game_editor._add_new_player()
+	await wait_process_frames(1)
+	assert_eq(int(first._resource_amount_uis["Gold"].value), 0)
+	first._resource_amount_uis["Gold"].value = 12
+	second._resource_amount_uis["Gold"].value = 4
+	game_editor._game_rules.import_resources(["Wood", "Gold"] as Array[String])
+	await wait_process_frames(1)
+	assert_eq(int(first._resource_amount_uis["Gold"].value), 12)
+	assert_eq(int(second._resource_amount_uis["Gold"].value), 4)
+	assert_eq(int(first._resource_amount_uis["Wood"].value), 0)
+	game_editor._game_rules.import_resources(["Wood"] as Array[String])
+	await wait_process_frames(1)
+	assert_false(first._resource_amount_uis.has("Gold"))
+	assert_false(second._resource_amount_uis.has("Gold"))
+	assert_eq(first.export().get_starting_resources(), {"Wood": 0})
+	assert_eq(second.export().get_starting_resources(), {"Wood": 0})
+
+
+func test_pending_starting_amount_is_exported() -> void:
+	game_editor._game_rules.import_resources(["Gold"] as Array[String])
+	var player: PlayerUi = game_editor._add_new_player()
+	var field := player._resource_amount_uis["Gold"].get_line_edit()
+	field.edit()
+	field.text = "37"
+	assert_true(field.is_editing())
+	assert_eq(player.export().get_starting_resources(), {"Gold": 37})
+
+
+func test_automatic_and_manual_resource_abbreviations() -> void:
+	var rules: GameRules = game_editor._game_rules
+	rules.import_resources(["Gold"] as Array[String])
+	assert_eq(rules.get_resource_abbreviations(), {"Gold": "GOLD"})
+	rules._resource_name_uis[0].text = "Silver"
+	rules._resource_name_uis[0].text_submitted.emit("Silver")
+	assert_eq(rules.get_resource_abbreviations(), {"Silver": "SILV"})
+	rules._on_resource_abbreviation_changed("ag", 0)
+	assert_eq(rules._resource_abbreviation_uis[0].text, "AG")
+	rules._resource_name_uis[0].text = "Copper"
+	rules._resource_name_uis[0].text_submitted.emit("Copper")
+	assert_eq(rules.get_resource_abbreviations(), {"Copper": "AG"})
+
+
+func test_invalid_resource_abbreviation_prevents_game_save() -> void:
+	game_editor._game_rules.import_resources(["Gold"] as Array[String], {} as Dictionary[String, Texture2D], {"Gold": "G1"} as Dictionary[String, String])
+	assert_ne(game_editor._game_rules.validate_resource_abbreviations(), "")
+	game_editor.save_to_file()
+	assert_null(game_editor.ftm.current_dialog)
+	var dialog: AcceptDialog = game_editor.get_children().filter(func(child: Node) -> bool: return child is AcceptDialog)[0] as AcceptDialog
+	assert_not_null(dialog)
+	if dialog != null:
+		assert_string_contains(dialog.dialog_text, "Gold")
+
+
+func test_resource_abbreviation_defaults_and_edits_do_not_reload_resource_selectors() -> void:
+	game_editor._game_rules.import_resources(["Redwood", "iron-ore", "123"] as Array[String])
+	assert_eq(game_editor._game_rules.get_resource_abbreviations(), {"Redwood": "REDW", "iron-ore": "IRON", "123": ""})
+	assert_ne(game_editor._game_rules.validate_resource_abbreviations(), "")
+	watch_signals(game_editor._game_rules)
+	game_editor._game_rules._resource_abbreviation_uis[2].text = "MET"
+	assert_signal_not_emitted(game_editor._game_rules, "resources_changed")
+	assert_eq(game_editor._game_rules.validate_resource_abbreviations(), "")
+	assert_eq(game_editor._game_rules.get_resource_abbreviations()["123"], "MET")
+
+
+func test_importing_another_game_replaces_resource_metadata_and_amounts() -> void:
+	var first_game: GameDefinitionResource = ProductionGame.duplicate_deep()
+	first_game.save_resources(["Gold"] as Array[String])
+	first_game.save_resource_abbreviations({"Gold": "AU"} as Dictionary[String, String])
+	first_game.save_resource_visibility({"Gold": false})
+	var first_players: Array[PlayerUiRes] = []
+	for i in range(first_game.player_uis.size()):
+		var source: PlayerUiRes = first_game.player_uis[i]
+		var teams: Dictionary[String, bool] = {}
+		for team_name in source.get_teams():
+			teams[team_name] = source.get_teams()[team_name]
+		var amounts: Dictionary[String, int] = {}
+		if i == 0:
+			amounts["Gold"] = 17
+		var imported_player := PlayerUiRes.new()
+		imported_player.init(teams, source.get_player_name(), source.get_key_unit_type_name(), amounts)
+		first_players.append(imported_player)
+	first_game.player_uis = first_players
+	game_editor.load_from_resource(first_game)
+	assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Gold"].value), 17)
+
+	var second_game: GameDefinitionResource = ProductionGame.duplicate_deep()
+	second_game.save_resources(["Wood"] as Array[String])
+	second_game.save_resource_abbreviations({"Wood": "WD"} as Dictionary[String, String])
+	game_editor.load_from_resource(second_game)
+	assert_eq(game_editor._game_rules.get_resources(), ["Wood"])
+	assert_eq(game_editor._game_rules.get_resource_abbreviations(), {"Wood": "WD"})
+	assert_eq(game_editor._game_rules.get_resource_visibility(), {"Wood": true})
+	assert_true(game_editor._game_rules._resource_visibility_uis[1].button_pressed)
+	for player_ui in game_editor._player_uis:
+		assert_false(player_ui._resource_amount_uis.has("Gold"))
+		assert_eq(int(player_ui._resource_amount_uis["Wood"].value), 0)
 
 
 ## Exercises the production picker, saved game resource, game import, and runtime lookup.
@@ -732,6 +847,8 @@ func test_reopening_saved_tactical_map_discards_unsaved_tile_and_library_edits()
 	var saved_items: Array = painter.export_as_resource().get_lib_items()[library_name].duplicate(true)
 	assert_eq(saved_cell.get("name"), "Saved tile")
 	assert_eq(saved_items.size(), 1)
+	if saved_items.size() != 1:
+		return
 
 	var library: PaintLibrary = painter._paint_libraries[library_name]
 	var old_item: LibraryItem = library._items[0]
@@ -750,9 +867,21 @@ func test_reopening_saved_tactical_map_discards_unsaved_tile_and_library_edits()
 	await _open_picker_file(map_editor._ftm, path)
 	var reopened_cell: Dictionary = painter.get_layer(0).getItem(0, 0)
 	var reopened_items: Array = painter.export_as_resource().get_lib_items()[library_name]
+	assert_eq(reopened_items.size(), 1)
+	if reopened_items.size() != 1:
+		return
+	var texture_key: String = MapAttributes.TACTICAL_TEXTURE_ID
+	var saved_texture: Texture2D = saved_cell.get(texture_key)
+	var reopened_texture: Texture2D = reopened_cell.get(texture_key)
+	assert_not_null(reopened_texture)
+	if reopened_texture == null:
+		return
+	assert_eq(reopened_texture.get_image().get_data(), saved_texture.get_image().get_data())
+	assert_same(reopened_items[0].get(texture_key), reopened_texture)
+	saved_cell[texture_key] = reopened_texture
+	saved_items[0][texture_key] = reopened_texture
 	assert_eq(reopened_cell, saved_cell)
 	assert_eq(reopened_items, saved_items)
-	assert_same(reopened_cell.get(MapAttributes.TACTICAL_TEXTURE_ID), ResourceIcon)
 	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
 	assert_null(painter._paint_tex)
 	assert_true(painter._overwrite_attribute_list.is_empty())
@@ -1043,7 +1172,7 @@ func test_replacement_map_import_rebuilds_highlighted_grid_once() -> void:
 	var library: PaintLibrary = painter._paint_libraries[MapAttributes.TACTICAL_TILE_LIB_NAME]
 	var background_grid := CountingBackgroundGrid.new()
 	background_grid.tile_set = painter._background_grid.tile_set
-	add_child_autofree(background_grid)
+	painter._background_grid.get_parent().add_child(background_grid)
 	painter._background_grid = background_grid
 	library._items[0].get_button().pressed.emit()
 	assert_true(painter._highlight, "The active brush must highlight the grid before import.")
@@ -1114,9 +1243,11 @@ func _map_with_tactical_tile() -> MapResource:
 	var map_editor: MapEditor = editor.map_editor
 	var painter: MapPainter = map_editor._tactical_painter
 	var library_name: String = MapAttributes.TACTICAL_TILE_LIB_NAME
+	var tile_image := Image.create_empty(Global.tile_width, Global.tile_height, false, Image.FORMAT_RGBA8)
+	tile_image.fill(Color.RED)
 	var tile: Dictionary[String, Variant] = {
 		MapAttributes.TACTICAL_TILE_LIB_ITEM_ID: "Saved tile",
-		MapAttributes.TACTICAL_TILE_LIB_TEXTURE_ID: ResourceIcon,
+		MapAttributes.TACTICAL_TILE_LIB_TEXTURE_ID: ImageTexture.create_from_image(tile_image),
 		"protection": 1,
 		"movement": 2,
 		"hiding": 3,
@@ -1174,9 +1305,6 @@ func _assert_standalone_map_picker_recovers(corrupt_file: bool) -> void:
 	map_editor._load_button.pressed.emit()
 	await _open_picker_file(map_editor._ftm, invalid_path, not corrupt_file)
 	if corrupt_file:
-		assert_engine_error("Parse Error:")
-		assert_engine_error("Failed loading resource:")
-		assert_engine_error("Error loading resource:")
 		assert_signal_emit_count(map_editor._ftm, "resource_load_failed", 1)
 	var message: String = "could not be read" if corrupt_file else "Select a Gridmaster map"
 	var dialog: AcceptDialog = _assert_import_dialog(map_editor, "Invalid map file", message)
@@ -1280,7 +1408,7 @@ func test_desktop_game_import_rejects_viewport_backed_paint_atlas(
 	incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
 
 	await _assert_game_import_preserves_state(
-		incoming, game_editor, "Invalid game map", "requires a valid map", null, true
+		incoming, game_editor, "Invalid game file", "ViewportTexture", null, true, false
 	)
 
 
@@ -1315,7 +1443,7 @@ func test_desktop_game_import_rejects_scene_dependent_textures(
 	incoming.map.init(strategic_map, incoming.map.get_tactical_maps())
 
 	await _assert_game_import_preserves_state(
-		incoming, game_editor, "Invalid game map", "requires a valid map", existing_tactical_map, true
+		incoming, game_editor, "Invalid game file", "ViewportTexture", existing_tactical_map, true, false
 	)
 	tabs.current_tab = tabs.get_tab_idx_from_control(editor.map_editor)
 	await wait_process_frames(2)
@@ -2077,7 +2205,8 @@ func _assert_game_import_preserves_state(
 	dialog_title: String,
 	message: String,
 	existing_tactical_map: MapPainterRes = null,
-	use_file_picker: bool = false
+	use_file_picker: bool = false,
+	expect_resource: bool = true,
 ) -> void:
 	var current_game: GameDefinitionResource = ProductionGame.duplicate_deep()
 	var tactical_name: String = "Existing tactical map"
@@ -2085,8 +2214,13 @@ func _assert_game_import_preserves_state(
 		current_game.map.init(current_game.map.get_strategic_map(), {tactical_name: existing_tactical_map})
 	current_game.save_resources(["Gold"])
 	current_game.save_resource_icons({"Gold": ResourceIcon})
+	current_game.save_resource_abbreviations({"Gold": "Au"})
+	current_game.save_resource_visibility({"Gold": false})
 	current_game.save_rules({"combat_rounds": 3})
 	game_editor.ftm.resource_uploaded.emit(current_game)
+	assert_gt(game_editor._player_uis.size(), 0)
+	if not game_editor._player_uis.is_empty():
+		game_editor._player_uis[0]._resource_amount_uis["Gold"].value = 15
 	if use_file_picker:
 		await wait_process_frames(1)
 	var tree_panel: FileTreePanel = unit_editor.tree_panel
@@ -2123,6 +2257,7 @@ func _assert_game_import_preserves_state(
 	if incoming is GameDefinitionResource:
 		var incoming_game: GameDefinitionResource = incoming
 		incoming_game.save_resources(["Wood"])
+		incoming_game.save_resource_visibility({"Wood": false})
 		incoming_game.save_rules({"combat_rounds": 7})
 	watch_signals(tree_panel)
 	watch_signals(unit_editor)
@@ -2138,7 +2273,7 @@ func _assert_game_import_preserves_state(
 		if save_error != OK:
 			return
 		game_editor.load_game_button.button_up.emit()
-		await _open_picker_file(game_editor.ftm, path)
+		await _open_picker_file(game_editor.ftm, path, expect_resource)
 	else:
 		game_editor.ftm.resource_uploaded.emit(incoming)
 
@@ -2152,6 +2287,10 @@ func _assert_game_import_preserves_state(
 	assert_eq(unit_editor.production_options.chosen_list, [1, 99])
 	assert_eq(units[0].get_attribute_value("producible_units"), [1])
 	assert_eq(game_editor._game_rules.get_resources(), ["Gold"])
+	assert_eq(game_editor._game_rules.get_resource_abbreviations(), {"Gold": "AU"})
+	assert_eq(game_editor._game_rules.get_resource_visibility(), {"Gold": false})
+	if not game_editor._player_uis.is_empty():
+		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Gold"].value), 15)
 	assert_eq(unit_editor.resources, ["Gold"])
 	assert_true(is_same(unit_editor.resources, unit_resources))
 	assert_eq(game_editor._game_rules.get_resource_icons(), {"Gold": ResourceIcon})
@@ -2402,8 +2541,12 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	var incoming: GameDefinitionResource = ProductionGame.duplicate_deep()
 	incoming.save_resources(["Wood", "Gold"])
 	incoming.save_resource_icons({"Gold": ResourceIcon})
+	incoming.save_resource_abbreviations({"Wood": "Wd", "Gold": "Au"})
+	incoming.save_resource_visibility({"Wood": false, "Gold": true})
 	var producer: UnitResource = incoming.units[0]
 	producer.set_attribute("producible_units", [1, 2])
+	producer.set_attribute("production_cost_resource", "Gold")
+	producer.set_attribute("production_cost_amount", 37)
 	var trade := ConsumeProduce.new()
 	trade.action_name = "Trade"
 	trade.action_type = Action.Type.CONSUMEPRODUCE
@@ -2428,6 +2571,11 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	assert_true(is_same(unit_editor.resources, resources))
 	assert_eq(resources, ["Wood", "Gold"])
 	assert_eq(game_editor._game_rules.get_resource_icons(), {"Gold": ResourceIcon})
+	assert_eq(game_editor._game_rules.get_resource_abbreviations(), {"Wood": "WD", "Gold": "AU"})
+	assert_gt(game_editor._player_uis.size(), 0)
+	if game_editor._player_uis.size() > 0:
+		game_editor._player_uis[0]._resource_amount_uis["Wood"].value = 11
+		game_editor._player_uis[0]._resource_amount_uis["Gold"].value = 22
 	assert_eq(units.size(), 3)
 	assert_eq(units[0].id, 0)
 	assert_eq(units[1].id, 1)
@@ -2444,8 +2592,15 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	root.get_child(0).select(0)
 	assert_eq(units[1].load_actions().size(), 0, "Previous unit's panels cannot save to this unit.")
 	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+	if game_editor._player_uis.size() > 0:
+		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Wood"].value), 11)
+		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Gold"].value), 22)
 	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
 	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
+	var pending_amount := game_editor._player_uis[0]._resource_amount_uis["Gold"].get_line_edit()
+	pending_amount.edit()
+	pending_amount.text = "23"
+	assert_true(pending_amount.is_editing())
 	game_editor.save_to_file()
 	var path: String = "user://game_editor_import_test.tres"
 	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
@@ -2457,7 +2612,13 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 
 	assert_eq(saved.load_resources(), ["Wood", "Gold"])
 	assert_eq(saved.load_resource_icons(), {"Gold": ResourceIcon})
+	assert_eq(saved.load_resource_abbreviations(), {"Wood": "WD", "Gold": "AU"})
+	assert_eq(saved.load_resource_visibility(), {"Wood": false, "Gold": true})
+	if not saved.player_uis.is_empty():
+		assert_eq(saved.player_uis[0].get_starting_resources(), {"Wood": 11, "Gold": 23})
 	assert_eq(saved.units[0].get_attribute_value("producible_units"), [1, 2])
+	assert_eq(saved.units[0].get_attribute_value("production_cost_resource"), "Gold")
+	assert_eq(saved.units[0].get_attribute_value("production_cost_amount"), 37.0)
 	assert_eq(saved.units[1].load_actions().size(), 0)
 	assert_eq(saved.units[1].get_attribute_value("production_cost"), 2.0)
 	assert_eq(saved.units[2].id, units[2].id)
@@ -2480,7 +2641,140 @@ func test_imported_resource_actions_survive_selection_tab_changes_and_save() -> 
 	assert_eq(saved_move_cost.cost_resource, "Gold")
 	assert_eq(saved_move_cost.amount, 2)
 	assert_eq(saved_move_cost.mode, MoveCost.Mode.REQUIRE)
+	game_editor.ftm.resource_uploaded.emit(saved)
+	assert_eq(game_editor._game_rules.get_resource_visibility(), {"Wood": false, "Gold": true})
+	assert_gt(game_editor._player_uis.size(), 0)
+	if game_editor._player_uis.size() > 0:
+		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Wood"].value), 11)
+		assert_eq(int(game_editor._player_uis[0]._resource_amount_uis["Gold"].value), 23)
 	await wait_process_frames(1)
+
+
+func test_resource_visibility_slots_and_signals() -> void:
+	var rules: GameRules = game_editor._game_rules
+	for checkbox in rules._resource_visibility_uis:
+		assert_true(checkbox.button_pressed)
+	rules.import_resources(["Gold", " Gold ", "None", "", "Wood"] as Array[String])
+	var player: PlayerUi = game_editor._add_new_player()
+	watch_signals(rules)
+	rules._resource_visibility_uis[0].button_pressed = false
+	assert_signal_not_emitted(rules, "resources_changed")
+	assert_signal_not_emitted(rules, "rules_changed")
+	assert_eq(rules.get_resource_visibility(), {"Gold": false, "Wood": true})
+	assert_true(player._resource_amount_uis.has("Gold"))
+	assert_true(unit_editor.resources.has("Gold"))
+	rules._resource_name_uis[0].text = "Silver"
+	rules._resource_name_uis[0].text_submitted.emit("Silver")
+	assert_false(rules.get_resource_visibility()["Silver"])
+	rules._resource_name_uis[0].text = "None"
+	rules._resource_name_uis[0].text_submitted.emit("None")
+	assert_eq(rules.get_resources(), ["Silver", "Wood"])
+	assert_false(rules._resource_visibility_uis[0].button_pressed)
+
+
+func test_resource_name_commits_preserve_balances_and_metadata() -> void:
+	var rules := game_editor._game_rules
+	rules.import_resources(["Gold", "Wood"] as Array[String], {"Gold": ResourceIcon} as Dictionary[String, Texture2D], {"Gold": "AU"} as Dictionary[String, String], {"Gold": false} as Dictionary[String, bool])
+	var first := game_editor._add_new_player()
+	var second := game_editor._add_new_player()
+	var spin: SpinBox = first._resource_amount_uis["Gold"]
+	spin.value = 12
+	second._resource_amount_uis["Gold"].value = 4
+	var name_field: LineEdit = rules._resource_name_uis[0]
+	watch_signals(rules)
+	name_field.text = "Gol"
+	name_field.text_changed.emit("Gol")
+	name_field.text = ""
+	name_field.text_changed.emit("")
+	assert_eq(rules.get_resources(), ["Gold", "Wood"])
+	name_field.text = "Gold"
+	name_field.text_submitted.emit("Gold")
+	assert_signal_not_emitted(rules, "resources_changed")
+	var amount_field := spin.get_line_edit()
+	amount_field.edit()
+	amount_field.text = "37"
+	name_field.text = " Silver "
+	name_field.text_submitted.emit(name_field.text)
+	name_field.focus_exited.emit()
+	assert_signal_emit_count(rules, "resources_changed", 1)
+	assert_same(first._resource_amount_uis["Silver"], spin)
+	assert_eq(first.export().get_starting_resources(), {"Silver": 37, "Wood": 0})
+	assert_eq(second.export().get_starting_resources(), {"Silver": 4, "Wood": 0})
+	assert_eq(rules.get_resource_icons(), {"Silver": ResourceIcon})
+	assert_eq(rules.get_resource_abbreviations()["Silver"], "AU")
+	assert_false(rules.get_resource_visibility()["Silver"])
+	name_field.text = "Wood"
+	name_field.text_submitted.emit("Wood")
+	assert_eq(name_field.text, "Silver")
+	assert_eq(rules.get_resources(), ["Silver", "Wood"])
+	assert_eq(first.export().get_starting_resources()["Silver"], 37)
+
+
+func test_explicit_removal_and_addition_do_not_restore_balances() -> void:
+	var rules := game_editor._game_rules
+	rules.import_resources(["Gold"] as Array[String])
+	var player := game_editor._add_new_player()
+	player._resource_amount_uis["Gold"].value = 42
+	rules._resource_remove_buttons[0].pressed.emit()
+	var dialog: ConfirmationDialog = rules.get_children().filter(func(child: Node) -> bool: return child is ConfirmationDialog)[0]
+	dialog.confirmed.emit()
+	assert_false(player._resource_amount_uis.has("Gold"))
+	rules._resource_name_uis[0].text = "Gold"
+	rules._resource_name_uis[0].text_submitted.emit("Gold")
+	assert_eq(player.export().get_starting_resources(), {"Gold": 0})
+
+
+func test_rename_updates_all_units_and_active_save_round_trip() -> void:
+	var rules := game_editor._game_rules
+	rules.import_resources(["Gold", "Wood"] as Array[String])
+	var first := _make_unit("First", 100)
+	var second := _make_unit("Second", 101)
+	for unit in [first, second]:
+		unit.set_attribute("production_cost_resource", "Gold")
+		var cp := ConsumeProduce.new()
+		cp.action_name = "Trade"
+		cp.consumed_resource = "Gold"
+		cp.produced_resource = "Gold" if unit == second else "Wood"
+		cp.consumed_amount = 3
+		cp.produced_amount = 5
+		var move := MoveCost.new()
+		move.cost_resource = "Gold"
+		move.amount = 7
+		move.mode = MoveCost.Mode.REQUIRE
+		unit.set_attribute("health", 17.0)
+		unit.save_actions([cp, move] as Array[Action])
+	assert_true(editor.set_units([first, second]))
+	unit_editor.tree_panel.tree_root.get_child(0).select(0)
+	unit_editor.info_panel.description_box.text = "Pending edit"
+	var player := game_editor._add_new_player()
+	player._resource_amount_uis["Gold"].value = 19
+	rules._resource_name_uis[0].text = "Silver"
+	game_editor.save_to_file()
+	assert_eq(first.get_attribute_value("description"), "Pending edit")
+	for unit in [first, second]:
+		assert_eq(unit.get_attribute_value("production_cost_resource"), "Silver")
+		assert_eq(unit.load_actions()[0].consumed_resource, "Silver")
+		assert_eq(unit.load_actions()[0].produced_resource, "Silver" if unit == second else "Wood")
+		assert_eq(unit.load_actions()[0].action_name, "Trade")
+		assert_eq(unit.load_actions()[0].produced_amount, 5)
+		assert_eq(unit.get_attribute_value("health"), 17.0)
+		assert_eq(unit.load_actions()[0].consumed_amount, 3)
+		assert_eq(unit.load_actions()[1].cost_resource, "Silver")
+		assert_eq(unit.load_actions()[1].amount, 7)
+		assert_eq(unit.load_actions()[1].mode, MoveCost.Mode.REQUIRE)
+	var path := "user://renamed_game_test.tres"
+	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
+	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_eq(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)), OK)
+	assert_eq(saved.load_resources(), ["Silver", "Wood"])
+	game_editor.load_from_resource(saved)
+	assert_eq(game_editor._player_uis[0].export().get_starting_resources()["Silver"], 19)
+	tabs.current_tab = tabs.get_tab_idx_from_control(unit_editor)
+	unit_editor.tree_panel.tree_root.get_child(1).select(0)
+	unit_editor.tree_panel.tree_root.get_child(0).select(0)
+	for unit in unit_editor.get_units():
+		assert_eq(unit.load_actions()[0].consumed_resource, "Silver")
+		assert_eq(unit.load_actions()[1].cost_resource, "Silver")
 
 
 ## Counts rebuilds while keeping the background grid's normal behavior.

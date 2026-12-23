@@ -32,13 +32,13 @@ const STRATEGIC_TACTICAL_LIB_TEXTURE_ID: String = "tactical_map_thumbnail"
 
 
 static var STRATEGIC_TILE_LIB_ALL_ATTRIBUTES: Dictionary[String, Variant] = {
-		"name": String(), "protection": int(), "movement": int(), "hiding": int(), 
+		"name": String(), "protection": int(), "movement": 1, "hiding": int(), 
 	"texture": Texture2D.new()}
 
 static var STRATEGIC_TILE_LIB_ADD: Dictionary[String, Variant] = {}
 
 static var STRATEGIC_TILE_LIB_OVERWRITE: Dictionary[String, Variant] = {
-		"name": String(), "protection": int(), "movement": int(), "hiding": int(), 
+		"name": String(), "protection": int(), "movement": 1, "hiding": int(), 
 	"texture": Texture2D.new()}
 
 static var STRATEGIC_TACTICAL_LIB_OVERWRITE:  Dictionary[String, Variant] = {
@@ -58,7 +58,7 @@ const TACTICAL_TILE_LIB_TEXTURE_ID: String = "texture"
 static var TACTICAL_TILE_LIB_ADD: Dictionary[String, Variant] = {}
 
 static var TACTICAL_TILE_LIB_OVERWRITE: Dictionary[String, Variant] = {
-		"name": String(), "protection": int(), "movement": int(), "hiding": int(), 
+		"name": String(), "protection": int(), "movement": 1, "hiding": int(), 
 	"texture": Texture2D.new()}
 
 

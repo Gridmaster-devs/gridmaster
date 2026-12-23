@@ -84,6 +84,10 @@ func deep_copy() -> Unit:
 	
 	return new_unit
 
+## Whether the unit has a production action
+func is_producing() -> bool:
+	return current_action is ProductionAction
+
 ## Returns the ID of the unit
 func getId() -> int:
 	return unit_id

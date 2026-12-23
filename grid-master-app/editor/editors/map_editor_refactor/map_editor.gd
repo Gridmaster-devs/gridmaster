@@ -143,8 +143,8 @@ func _load_map() -> void:
 	_ftm.upload_data("*.tres", true)
 
 
-func _on_map_resource_load_failed() -> void:
-	_show_map_error("Invalid map file", "The selected file could not be read as a Gridmaster map.")
+func _on_map_resource_load_failed(reason: String) -> void:
+	_show_map_error("Invalid map file", "The selected file could not be read as a Gridmaster map.\n\n%s" % reason)
 
 
 ## Prepares and installs a standalone map received from the file transfer manager.

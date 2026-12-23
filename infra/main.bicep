@@ -186,7 +186,9 @@ resource containerapps_gridmaster_client_server_name_resource 'Microsoft.App/con
       activeRevisionsMode: 'Single'
       ingress: {
         external: true
-        targetPort: 443
+        // The server container runs as a non-root user and listens on 8080
+        // (see server.Dockerfile). Clients still connect on 443 (wss).
+        targetPort: 8080
         transport: 'Auto'
         traffic: [
           {

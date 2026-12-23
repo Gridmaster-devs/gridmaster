@@ -1,88 +1,122 @@
-[gd_scene load_steps=2 format=3 uid="uid://dv1kp3w8n2xqm"]
+[gd_scene load_steps=4 format=3 uid="uid://dv1kp3w8n2xqm"]
 
 [ext_resource type="Script" uid="uid://bm20g3at1pjot" path="res://executioner/main/game_master/gui_scenes/server_browser_gui.gd" id="1_sbgui"]
+[ext_resource type="Theme" path="res://executioner/main/game_master/gui_scenes/game_ui_theme.tres" id="2_theme"]
+[ext_resource type="PackedScene" path="res://executioner/main/game_master/gui_scenes/gui_elements/grid_background/grid_background.tscn" id="3_background"]
 
 [node name="ServerBrowserGUI" type="Node"]
 script = ExtResource("1_sbgui")
 
-[node name="TitleLabel" type="Label" parent="."]
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -200.0
-offset_top = -280.0
-offset_right = 200.0
-offset_bottom = -220.0
-grow_horizontal = 2
-theme_override_font_sizes/font_size = 32
-text = "Server Browser"
-horizontal_alignment = 1
-vertical_alignment = 1
+[node name="Background" parent="." instance=ExtResource("3_background")]
 
-[node name="ServersContainer" type="VBoxContainer" parent="."]
+[node name="Menu" type="VBoxContainer" parent="."]
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -225.0
-offset_top = -200.0
-offset_right = 225.0
+offset_left = -280.0
+offset_top = -320.0
+offset_right = 280.0
+offset_bottom = 320.0
 grow_horizontal = 2
 grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("2_theme")
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="TitleLabel" type="Label" parent="Menu"]
+layout_mode = 2
+theme_type_variation = &"HeadingLabel"
+text = "MULTIPLAYER"
+horizontal_alignment = 1
+
+[node name="Subtitle" type="Label" parent="Menu"]
+layout_mode = 2
+theme_type_variation = &"SubtitleLabel"
+text = "Choose a server to play on"
+horizontal_alignment = 1
+
+[node name="Gap" type="Control" parent="Menu"]
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="ServersCard" type="PanelContainer" parent="Menu"]
+layout_mode = 2
+theme_type_variation = &"CardPanel"
+
+[node name="ServersVBox" type="VBoxContainer" parent="Menu/ServersCard"]
+layout_mode = 2
+mouse_filter = 2
 theme_override_constants/separation = 10
 
-[node name="ActionPanel" type="VBoxContainer" parent="."]
-visible = false
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -175.0
-offset_top = 20.0
-offset_right = 175.0
-offset_bottom = 220.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/separation = 15
-
-[node name="SelectedServerLabel" type="Label" parent="ActionPanel"]
+[node name="SectionLabel" type="Label" parent="Menu/ServersCard/ServersVBox"]
 layout_mode = 2
+theme_type_variation = &"SectionLabel"
+text = "SERVERS"
+
+[node name="ServersContainer" type="VBoxContainer" parent="Menu/ServersCard/ServersVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="ActionGap" type="Control" parent="Menu"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="ActionPanel" type="VBoxContainer" parent="Menu"]
+visible = false
+custom_minimum_size = Vector2(360, 0)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_constants/separation = 12
+
+[node name="SelectedServerLabel" type="Label" parent="Menu/ActionPanel"]
+layout_mode = 2
+theme_type_variation = &"SubtitleLabel"
 theme_override_font_sizes/font_size = 20
 horizontal_alignment = 1
 
-[node name="PlayButton" type="Button" parent="ActionPanel"]
+[node name="PlayButton" type="Button" parent="Menu/ActionPanel"]
 custom_minimum_size = Vector2(0, 60)
 layout_mode = 2
-theme_override_font_sizes/font_size = 28
+mouse_default_cursor_shape = 2
+theme_type_variation = &"PrimaryButton"
 text = "Play"
 
-[node name="UploadNewGameButton" type="Button" parent="ActionPanel"]
+[node name="UploadNewGameButton" type="Button" parent="Menu/ActionPanel"]
 custom_minimum_size = Vector2(0, 60)
 layout_mode = 2
-theme_override_font_sizes/font_size = 28
-text = "Upload New Game"
+mouse_default_cursor_shape = 2
+text = "Upload new game"
 
 [node name="StatusLabel" type="Label" parent="."]
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -250.0
-offset_top = 230.0
-offset_right = 250.0
-offset_bottom = 280.0
-grow_horizontal = 2
-theme_override_font_sizes/font_size = 20
-horizontal_alignment = 1
+visible = false
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -24.0
+offset_top = -24.0
+offset_right = -24.0
+offset_bottom = -24.0
+grow_horizontal = 0
+grow_vertical = 0
+theme = ExtResource("2_theme")
+theme_type_variation = &"StatusLabel"
+horizontal_alignment = 2
 vertical_alignment = 1
 
 [node name="BackButton" type="Button" parent="."]
-anchors_preset = 1
-anchor_right = 0.0
-offset_left = 20.0
-offset_top = 20.0
-offset_right = 120.0
-offset_bottom = 55.0
-theme_override_font_sizes/font_size = 20
-text = "Back"
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 154.0
+offset_bottom = 72.0
+mouse_default_cursor_shape = 2
+theme = ExtResource("2_theme")
+theme_override_font_sizes/font_size = 22
+text = "‹  Back"
