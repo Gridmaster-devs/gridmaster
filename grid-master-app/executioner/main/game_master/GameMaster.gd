@@ -64,6 +64,8 @@ func _ready() -> void:
 	_click_tracker.clicked.connect(_clicked)
 	_custom_graphics = grid_graphics.get_custom_graphics()
 	ftm.resource_uploaded.connect(local_init_game)
+	ftm.file_upload_cancelled.connect(_restore_local_file_loading)
+	ftm.resource_load_failed.connect(_on_game_resource_load_failed)
 	## Network functionality
 	# TODO: If this causes issues, separate network vs. local signals
 	Networking.connected_to_server_signal.connect(_on_connected_to_server)
@@ -610,7 +612,6 @@ func _handle_event_server_browser(event : StateMachineEvent):
 			# Temporarily disconnect local_init_game so selecting the upload
 			# file doesn't start the game locally.
 			ftm.resource_uploaded.disconnect(local_init_game)
-			ftm.file_upload_cancelled.connect(_on_upload_cancelled, CONNECT_ONE_SHOT)
 			ftm.resource_uploaded.connect(_on_upload_file_selected, CONNECT_ONE_SHOT)
 			ftm.upload_data("*.tres", true)
 
@@ -619,8 +620,12 @@ var _pending_upload_ip: String = ""
 var _pending_upload_resource: Resource = null
 
 
-func _on_upload_cancelled() -> void:
-	# User dismissed the file picker without selecting — restore normal load flow.
+func _on_game_resource_load_failed(reason: String) -> void:
+	_restore_local_file_loading()
+	OS.alert("This file can't be opened.\n\n%s" % reason, "Unsupported file")
+
+
+func _restore_local_file_loading() -> void:
 	if not ftm.resource_uploaded.is_connected(local_init_game):
 		ftm.resource_uploaded.connect(local_init_game)
 	if ftm.resource_uploaded.is_connected(_on_upload_file_selected):

@@ -18,6 +18,8 @@ extends Node
 signal file_uploaded(file_data : PackedByteArray) ## Emitted when a non-resource is uploaded by the user
 signal resource_uploaded(resource : Resource) ## Emitted when a resource is uploaded by the user
 signal file_upload_cancelled() ## Emitted when a file-upload is cancelled
+## Emitted when a selected resource file cannot be loaded.
+signal resource_load_failed(reason: String)
 
 var process_ongoing : bool = false ## Whether we have a file dialog open right now
 var current_dialog : FileDialog ## Reference to the current file dialog if there is one so it can be freed
@@ -69,8 +71,8 @@ func download_data(input_data : Variant, default_filename : String, filetypes : 
 
 ## Gives the user an upload window to upload a file.
 ##
-## You MUST connect to the file_uploaded signal before you call this function.
-func upload_data(filetypes : String, resource : bool) -> void:
+## Connect to the appropriate upload signal before calling.
+func upload_data(filetypes: String, resource: bool) -> void:
 
 	# if we have another upload / download already going
 	if (process_ongoing == true): return
@@ -127,15 +129,9 @@ func _finish_local_download(path : String) -> void:
 ## Finishes a web upload.
 ##
 ## Called by the File Access Web object if a file is successfully uploaded.
-func _finish_web_upload(_file_name : String, _file_type : String, file_data : String) -> void:
+func _finish_web_upload(_file_name: String, _file_type: String, file_data: String) -> void:
 	if (is_type_resource == true):
-		
-		var resource := load_checked_tres(Marshalls.base64_to_raw(file_data))
-		if resource == null:
-			file_upload_cancelled.emit()
-			_process_done()
-			return
-		resource_uploaded.emit(resource)
+		_load_uploaded_resource(Marshalls.base64_to_raw(file_data))
 	else:
 		file_uploaded.emit(var_to_bytes(file_data))
 	
@@ -154,13 +150,9 @@ func _web_upload_cancelled() -> void:
 ## Finishes a local upload.
 ##
 ## Called by the dialog window if the user selects a file.
-func _finish_local_upload(path : String) -> void:
+func _finish_local_upload(path: String) -> void:
 	if (is_type_resource == true):
-		var data = load_checked_tres(FileAccess.get_file_as_bytes(path))
-		if (data == null):
-			file_upload_cancelled.emit()
-		else:
-			resource_uploaded.emit(data)
+		_load_uploaded_resource(FileAccess.get_file_as_bytes(path))
 
 	else:
 		var data = FileAccess.get_file_as_bytes(path)
@@ -170,6 +162,14 @@ func _finish_local_upload(path : String) -> void:
 			file_uploaded.emit(data)
 	
 	_process_done()
+
+
+func _load_uploaded_resource(file_data: PackedByteArray) -> void:
+	var resource: Resource = load_checked_tres(file_data, func(reason: String) -> void:
+		resource_load_failed.emit(reason)
+	)
+	if resource != null:
+		resource_uploaded.emit(resource)
 
 
 ## Called when a local upload is cancelled.
@@ -187,23 +187,35 @@ func _local_upload_cancelled() -> void:
 ## Never call ResourceLoader.load() directly on a file the user chose: a
 ## resource file can carry script code that Godot runs while loading it.
 ## TresValidator rejects such files and returns a cleaned copy of the text.
-static func load_checked_tres(file_data: PackedByteArray) -> Resource:
-	const CHECKED_PATH := "user://checked_upload.tres"
+static func load_checked_tres(file_data: PackedByteArray, report_error: Callable = Callable()) -> Resource:
 	var checked := TresValidator.sanitize_bytes(file_data)
 	if not checked["valid"]:
 		GML.log("Refused to open a file: %s" % checked["reason"], GML.LogLevel.ERROR)
-		OS.alert("This file can't be opened.\n\n%s" % checked["reason"], "Unsupported file")
+		_report_resource_error(checked["reason"], report_error)
 		return null
-	var file := FileAccess.open(CHECKED_PATH, FileAccess.WRITE)
+	var directory := DirAccess.create_temp("gridmaster_checked_upload", false)
+	if directory == null:
+		_report_resource_error("A temporary directory could not be created.", report_error)
+		return null
+	var checked_path := directory.get_current_dir().path_join("checked_upload.tres")
+	var file := FileAccess.open(checked_path, FileAccess.WRITE)
 	if file == null:
-		GML.log("Couldn't write %s (error %s)." % [CHECKED_PATH, FileAccess.get_open_error()], GML.LogLevel.ERROR)
+		GML.log("Couldn't write %s (error %s)." % [checked_path, FileAccess.get_open_error()], GML.LogLevel.ERROR)
+		_report_resource_error("The temporary file could not be written.", report_error)
 		return null
 	file.store_string(checked["text"])
 	file.close()
-	# CACHE_MODE_IGNORE: read the file again even if this path was loaded before.
-	var resource := ResourceLoader.load(CHECKED_PATH, "", ResourceLoader.CACHE_MODE_IGNORE)
-	DirAccess.remove_absolute(CHECKED_PATH)
+	var resource := ResourceLoader.load(checked_path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	if resource == null:
+		_report_resource_error("Godot could not read the resource data.", report_error)
 	return resource
+
+
+static func _report_resource_error(reason: String, report_error: Callable) -> void:
+	if report_error.is_valid():
+		report_error.call(reason)
+	else:
+		OS.alert("This file can't be opened.\n\n%s" % reason, "Unsupported file")
 
 
 ## Frees resources and sets the FTM object to a neutral state.

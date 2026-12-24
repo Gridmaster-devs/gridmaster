@@ -38,10 +38,11 @@ const ALLOWED_ROOT_CLASSES: Array[String] = [
 	"MapPainterRes",
 ]
 
-## Only these sub_resource types are used by GameDefinitionResource .tres files.
+## The embedded data and texture types supported by Gridmaster .tres files.
 const ALLOWED_SUB_RESOURCE_TYPES: Array[String] = [
 	"Image",
 	"ImageTexture",
+	"AtlasTexture",
 	"Resource",
 ]
 
@@ -165,6 +166,10 @@ static func validate_text(text: String) -> Dictionary:
 	var lines := text.split("\n")
 	var seen_gd_resource := false
 	var allowed_ext_ids: Dictionary = {}
+	var texture_depths: Dictionary[String, int] = {}
+	var sub_resource_ids: Dictionary[String, bool] = {}
+	var atlas_id := ""
+	var atlas_properties: Dictionary[String, bool] = {}
 
 	var gd_regex := RegEx.new()
 	gd_regex.compile('^\\[gd_resource\\s+type="Resource"\\s+script_class="(%s)"(?:\\s+load_steps=\\d+)?\\s+format=3\\s*\\]$' % "|".join(ALLOWED_ROOT_CLASSES))
@@ -181,6 +186,14 @@ static func validate_text(text: String) -> Dictionary:
 	var any_script_token_regex := RegEx.new()
 	any_script_token_regex.compile('\\bscript\\b')
 
+	var atlas_backing_regex := RegEx.new()
+	atlas_backing_regex.compile('^atlas\\s*=\\s*SubResource\\("([A-Za-z0-9_]+)"\\)$')
+	var atlas_rect_regex := RegEx.new()
+	const NUMBER := '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?'
+	atlas_rect_regex.compile('^(region|margin)\\s*=\\s*Rect2\\((%s),\\s*(%s),\\s*(%s),\\s*(%s)\\)$' % [NUMBER, NUMBER, NUMBER, NUMBER])
+	var atlas_flag_regex := RegEx.new()
+	atlas_flag_regex.compile('^(filter_clip|resource_local_to_scene)\\s*=\\s*(true|false)$')
+
 	var masked_lines := masked.split("\n")
 
 	for i in lines.size():
@@ -193,6 +206,8 @@ static func validate_text(text: String) -> Dictionary:
 
 		# 4. Validate section headers [...]
 		if masked_line.begins_with("["):
+			atlas_id = ""
+			atlas_properties.clear()
 			if line.begins_with("[gd_resource "):
 				if seen_gd_resource:
 					return _fail("Multiple [gd_resource] headers found.")
@@ -218,6 +233,14 @@ static func validate_text(text: String) -> Dictionary:
 				var sub_type := m.get_string(1)
 				if not ALLOWED_SUB_RESOURCE_TYPES.has(sub_type):
 					return _fail("Disallowed [sub_resource] type: %s" % sub_type)
+				var sub_id := m.get_string(2)
+				if sub_resource_ids.has(sub_id):
+					return _fail("Duplicate [sub_resource] id: %s" % sub_id)
+				sub_resource_ids[sub_id] = true
+				if sub_type == "ImageTexture":
+					texture_depths[sub_id] = 0
+				elif sub_type == "AtlasTexture":
+					atlas_id = sub_id
 			elif line == "[resource]":
 				pass
 			else:
@@ -227,6 +250,30 @@ static func validate_text(text: String) -> Dictionary:
 
 		if tag_regex.search(masked_line) != null:
 			return _fail("Section header tags must appear on their own line: %s" % line)
+
+		# Atlas backings must be earlier embedded textures with a bounded chain.
+		if not atlas_id.is_empty():
+			var property := line.get_slice("=", 0).strip_edges()
+			if atlas_properties.has(property):
+				return _fail("Duplicate AtlasTexture property: %s" % property)
+			var backing := atlas_backing_regex.search(line)
+			var rect := atlas_rect_regex.search(line)
+			if backing != null:
+				var backing_id := backing.get_string(1)
+				if not texture_depths.has(backing_id):
+					return _fail("An AtlasTexture must reference an earlier embedded texture.")
+				var depth := texture_depths[backing_id] + 1
+				if depth > GameDefinitionCodec.MAX_VALUE_DEPTH:
+					return _fail("AtlasTexture backing chains are too deep.")
+				texture_depths[atlas_id] = depth
+			elif rect != null:
+				for component in range(2, 6):
+					var value := rect.get_string(component).to_float()
+					if not is_finite(value) or absf(value) > GameDefinitionCodec.MAX_IMAGE_SIDE:
+						return _fail("AtlasTexture rectangle coordinates exceed the supported image bounds.")
+			elif atlas_flag_regex.search(line) == null:
+				return _fail("Disallowed AtlasTexture property: %s" % property)
+			atlas_properties[property] = true
 
 		# 5. Validate any occurrence of the standalone word "script" in code
 		# outside [gd_resource]. The word inside a name or description is fine;
