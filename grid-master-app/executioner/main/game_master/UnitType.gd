@@ -131,7 +131,7 @@ static func _init_metadata(unit_type: UnitType, unit_resource: UnitResource, fal
 static func _init_production(unit_type: UnitType, unit_resource: UnitResource) -> void:
 	unit_type.is_production_unit = _get_bool(unit_resource, "is_production_unit")
 	unit_type.is_producible_unit = _get_bool(unit_resource, "is_producible_unit")
-	unit_type.wins_when_produced = _get_bool(unit_resource, "wins_when_produced")
+	unit_type.wins_when_produced = GameDefinitionResource.is_legacy_winning_unit(unit_resource)
 	# Producing takes at least one turn. Games made with older editors can have 0, which never finished.
 	unit_type.production_turns = clampi(_get_int(unit_resource, "production_cost", 1), 1, UnitResource.MAX_PRODUCTION_TURNS)
 	unit_type.production_costs = unit_resource.get_production_costs()

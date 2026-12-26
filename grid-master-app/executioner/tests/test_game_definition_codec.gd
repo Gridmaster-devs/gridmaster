@@ -214,6 +214,7 @@ func test_missing_optional_fields_get_defaults():
 	assert_null(game.map)
 	assert_null(game.unit_layer)
 	assert_eq(game.game_rules.size(), 0)
+	assert_eq(game.winning_unit_ids, [] as Array[int])
 
 
 # ---
@@ -270,6 +271,9 @@ func test_rejects_wrong_types():
 	_assert_rejected(_file({"team_uis": [{"team_color": [1, 0, 0]}]}), "[r, g, b, a]", "three-part color")
 	_assert_rejected(_file({"team_uis": [{"team_color": [1, 0, 0, "1"]}]}), "expected a number", "text in color")
 	_assert_rejected(_file({"game_rules": []}), "expected an object", "list as rules")
+	_assert_rejected(_file({"winning_unit_ids": ["7"]}), "whole number", "text as winning unit ID")
+	_assert_rejected(_file({"winning_unit_ids": [1.5]}), "whole number", "fractional winning unit ID")
+	_assert_rejected(_file({"winning_unit_ids": 7}), "expected a list", "number as winning unit list")
 	_assert_rejected(_file({"units": [{"attributes": {"x": {"name": "x", "type": 99}}}]}), "out of range", "attribute type out of enum")
 
 
@@ -652,6 +656,7 @@ func _probe_game() -> GameDefinitionResource:
 	game.resource_icons = {"Gold": texture} as Dictionary[String, Texture2D]
 	game.resource_abbreviations = {"Gold": "Au"} as Dictionary[String, String]
 	game.resource_visibility = {"Gold": false} as Dictionary[String, bool]
+	game.winning_unit_ids = [7] as Array[int]
 	return game
 
 
