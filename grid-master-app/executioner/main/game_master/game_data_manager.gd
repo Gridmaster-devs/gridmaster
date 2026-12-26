@@ -22,6 +22,7 @@ func _init(game_state: GameState, game_definition: GameDefinition, client_attrib
 	_client_attributes = client_attributes
 
 ## Initializes game state, game definition and pathfinder objects and assigns them to the respective member variables.
+## Returns null if the map has no terrain.
 ## NOTE that the game definition object initialized here ([GameDefinition]) is a distinct type and concept from [GameDefinitionResource].
 static func initFromGameDefinition(game_definition_resource : GameDefinitionResource) -> GameDataManager:
 	## Initialize new game data objects
@@ -36,6 +37,8 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 	new_game_definition.resource_abbreviations = game_definition_resource.load_resource_abbreviations()
 	new_game_definition.resource_visibility = game_definition_resource.load_resource_visibility()
 	new_game_definition._grid = GameGrid.initFromMapResource(game_definition_resource.loadMap())
+	if new_game_definition._grid == null:
+		return null
 	
 	var game_def_teams: Array[TeamUiRes] = game_definition_resource.team_uis
 	var game_def_players: Array[PlayerUiRes] = game_definition_resource.player_uis

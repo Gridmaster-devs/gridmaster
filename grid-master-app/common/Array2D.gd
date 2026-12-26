@@ -60,9 +60,9 @@ func foreach(process_func : Callable, ignore_null : bool) -> void:
 ##
 ## The fill function takes the width and height indices as parameters
 func fill(fill_func : Callable):
-	for i in height:
-		for j in width: 
-			setItem(i, j, fill_func.call(i, j))
+	for x in width:
+		for y in height:
+			setItem(x, y, fill_func.call(x, y))
 
 
 ## Calls the to string function on all the elements

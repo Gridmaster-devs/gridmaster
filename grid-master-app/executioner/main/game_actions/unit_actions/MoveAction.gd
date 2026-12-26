@@ -29,7 +29,10 @@ static func is_valid_path(raw_path: Variant, unit: Unit, grid: GameGrid) -> bool
 			var delta: Vector2i = position - previous
 			if absi(delta.x) + absi(delta.y) != 1:
 				return false
-			var tile_type: TileType = grid.get_tile_vec(position).getTileType()
+			var tile: GridTile = grid.get_tile_vec(position)
+			if tile == null or tile.getTileType() == null:
+				return false
+			var tile_type: TileType = tile.getTileType()
 			var cost: int = tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT)
 			if tile_type.is_impassable() or cost <= 0 or cost > remaining:
 				return false
@@ -125,7 +128,11 @@ func step() -> void:
 			stopped = true
 			return
 		
-		var next_tile = _game_data_provider.get_grid().get_tile_vec(path[next_tile_index])
+		var next_tile: GridTile = _game_data_provider.get_grid().get_tile_vec(path[next_tile_index])
+		# The turn loop runs until every unit has stopped, so an error here would hang it.
+		if next_tile == null or next_tile.getTileType() == null:
+			stop()
+			return
 
 		# Paths come from the clients, so impassable terrain is checked here too and not only in the pathfinder.
 		# Its negative movement cost would otherwise give the unit movement.

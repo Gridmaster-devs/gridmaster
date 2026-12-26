@@ -30,6 +30,22 @@ func is_impassable() -> bool:
 	return attributes.get(TILE_ATTRIBUTE_TYPE.MOVEMENT, 1) < 0
 
 
+## Creates the type of tiles that have no terrain painted on them. Units can't enter them.
+static func empty_tile(id: int) -> TileType:
+	var tile_type: TileType = TileType.new()
+	tile_type.type_id = id
+	tile_type.tile_name = "Empty"
+	tile_type.attributes = {
+		TILE_ATTRIBUTE_TYPE.MOVEMENT: IMPASSABLE,
+		TILE_ATTRIBUTE_TYPE.PROTECTION: 0,
+		TILE_ATTRIBUTE_TYPE.HIDING: 0,
+	}
+	var image: Image = Image.create_empty(Global.tile_width, Global.tile_height, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0.08, 0.08, 0.1))
+	tile_type.texture = ImageTexture.create_from_image(image)
+	return tile_type
+
+
 ## creates a debug tile for testing
 static func debugTile() -> TileType:
 	var tile_type = TileType.new()
