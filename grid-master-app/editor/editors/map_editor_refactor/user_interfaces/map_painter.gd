@@ -166,6 +166,7 @@ func remove_lib_item(lib_name: String, item_id: String, item_id_value: Variant, 
 					#remove the item from library
 					lib_items.erase(item)
 					_paint_libraries[lib_name].initialize_lib_items(lib_items)
+					return
 
 
 ##State incrementing / decremeneting functions

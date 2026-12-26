@@ -229,7 +229,7 @@ func reset_from_data(data: Array2D) -> void:
 	_attribute_grid = data 
 	update_tile_map()
 
-#removes every attribute from a tile that is in data
+#removes every attribute from a tile that is in data, whatever its value is on the tile
 #only removes from tiles that match item_id with item_id_value
 #TODO: refactor this function to be more clear
 func remove_attributes(data: Dictionary[String, Variant], item_id: String, item_id_value: Variant,
@@ -248,6 +248,7 @@ func remove_attributes(data: Dictionary[String, Variant], item_id: String, item_
 					(tile_attributes[item_id] is Array and tile_attributes[item_id].has(item_id_value) or 
 					tile_attributes[item_id] is not Array and tile_attributes[item_id] == item_id_value)):
 						#remove every key that exists in the data from the tile
+						#the values can differ, e.g. a unit's image is generated again whenever its library is refreshed
 					for key in data:
 						if not tile_attributes.has(key):
 							continue
@@ -259,7 +260,7 @@ func remove_attributes(data: Dictionary[String, Variant], item_id: String, item_
 								tile_attributes.erase(key)
 							else:
 								tile_attributes[key] = val
-						elif val == remove_val:
+						else:
 							tile_attributes.erase(key)
 	update_tile_map()
 
