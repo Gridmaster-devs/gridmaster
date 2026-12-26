@@ -45,6 +45,7 @@ func test_distinct_legacy_unit_files_keep_names_and_round_trip_repaired_ids() ->
 
 	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
 	game_editor.save_to_file()
+	await _accept_unpainted_tiles(game_editor)
 	var path: String = "user://legacy_standalone_import_test.tres"
 	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
 	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
@@ -970,6 +971,7 @@ func test_save_game_includes_edits_to_imported_tactical_map(
 
 	var saved_path: String = directory.get_current_dir().path_join("edited.tres")
 	game_editor.save_game_button.button_up.emit()
+	await _accept_unpainted_tiles(game_editor)
 	game_editor.ftm.current_dialog.file_selected.emit(saved_path)
 	await wait_process_frames(1)
 	var saved: GameDefinitionResource = ResourceLoader.load(saved_path, "", ResourceLoader.CACHE_MODE_IGNORE)
@@ -1083,6 +1085,7 @@ func test_tactical_preview_refresh_on_save(
 	var saved_map: MapResource
 	if edit == "paint":
 		game_editor.save_game_button.button_up.emit()
+		await _accept_unpainted_tiles(game_editor)
 		game_editor.ftm.current_dialog.file_selected.emit(path)
 		var saved_game: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
 		assert_not_null(saved_game)
@@ -1090,6 +1093,7 @@ func test_tactical_preview_refresh_on_save(
 			saved_map = saved_game.map
 	else:
 		map_editor._save_map("Saved map")
+		await _accept_unpainted_tiles(map_editor)
 		map_editor._ftm.current_dialog.file_selected.emit(path)
 		saved_map = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
 	assert_not_null(saved_map)
@@ -1167,6 +1171,7 @@ func test_save_map_includes_edits_to_imported_tactical_map(
 	var save_name: SaveNamePopup = Global.popup_manager._popups["save_name_popup"]
 	save_name._tact_map_name_ui.text = "Edited map"
 	save_name._save_button.pressed.emit()
+	await _accept_unpainted_tiles(map_editor)
 	map_editor._ftm.current_dialog.file_selected.emit(path)
 
 	var saved: MapResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
@@ -2130,6 +2135,7 @@ func test_zero_width_map_reopens_standalone_and_in_game_draft(
 	var save_name: SaveNamePopup = Global.popup_manager._popups["save_name_popup"]
 	save_name._tact_map_name_ui.text = "Zero-width map"
 	save_name._save_button.pressed.emit()
+	await _accept_unpainted_tiles(map_editor)
 	map_editor._ftm.current_dialog.file_selected.emit(map_path)
 	await wait_process_frames(1)
 
@@ -2173,6 +2179,7 @@ func test_zero_width_map_reopens_standalone_and_in_game_draft(
 	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
 	game_editor.set_game_name("Zero-width draft")
 	game_editor.save_game_button.button_up.emit()
+	await _accept_unpainted_tiles(game_editor)
 	game_editor.ftm.current_dialog.file_selected.emit(game_path)
 	await wait_process_frames(1)
 
@@ -2779,6 +2786,7 @@ func test_rename_updates_all_units_and_active_save_round_trip() -> void:
 	player._resource_amount_uis["Gold"].value = 19
 	rules._resource_name_uis[0].text = "Silver"
 	game_editor.save_to_file()
+	await _accept_unpainted_tiles(game_editor)
 	assert_eq(first.get_attribute_value("description"), "Pending edit")
 	for unit in [first, second]:
 		assert_eq(unit.get_production_costs(), {"Silver": 4} as Dictionary[String, int])
@@ -2889,10 +2897,19 @@ func test_unit_editor_no_longer_has_the_winning_checkbox() -> void:
 	assert_null(unit_editor.find_child("Wins when produced", true, false))
 
 
+## Accepts the warning about unpainted tiles, if there is one, so that the save dialog opens.
+func _accept_unpainted_tiles(parent: Node) -> void:
+	for child: Node in parent.get_children():
+		if child is ConfirmationDialog and child.title == "Unpainted tiles":
+			(child as ConfirmationDialog).get_ok_button().pressed.emit()
+			await wait_process_frames(1)
+
+
 ## Saves the game through the save dialog, loads the saved file back into the editor and returns it
 func _save_and_reload_game(file_name: String) -> GameDefinitionResource:
 	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
 	game_editor.save_to_file()
+	await _accept_unpainted_tiles(game_editor)
 	var path: String = "user://%s.tres" % file_name
 	game_editor.ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
 	var saved: GameDefinitionResource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)

@@ -130,8 +130,33 @@ func _make_tactical_map_preview(map_name: String) -> Dictionary[String, Variant]
 	}
 
 
-#saves the map by calling fmt
+#saves the map, asks first if some of it is unpainted
 func _save_map(map_name: String) -> void:
+	confirm_unpainted_tiles(self, get_map_layer(), _download_map.bind(map_name))
+
+
+## Calls [param save] at once if the whole strategic map is painted, otherwise after the user accepts it.
+static func confirm_unpainted_tiles(parent: Node, strategic_grid: Array2D, save: Callable) -> void:
+	var count: int = MapAttributes.count_unpainted_tiles(strategic_grid)
+	if count == 0:
+		save.call()
+		return
+	var dialog: ConfirmationDialog = ConfirmationDialog.new()
+	dialog.title = "Unpainted tiles"
+	if count == strategic_grid.internal_array.size():
+		dialog.dialog_text = "The strategic map has no terrain, so a game with it can't be played yet. Save anyway?"
+	else:
+		dialog.dialog_text = "Unpainted tiles on the strategic map: %d. Units can't enter them. Save anyway?" % count
+	# Saving can open a file dialog, which has to wait until this one has closed.
+	dialog.confirmed.connect(save, CONNECT_DEFERRED)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	parent.add_child(dialog)
+	dialog.popup_centered()
+
+
+#downloads the map by calling fmt
+func _download_map(map_name: String) -> void:
 	if map_name == "":
 		map_name = "game_map"
 	_strategic_painter.set_map_name(map_name)

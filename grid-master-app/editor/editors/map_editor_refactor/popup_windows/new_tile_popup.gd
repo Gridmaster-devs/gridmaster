@@ -98,8 +98,16 @@ func get_tile_data() -> Dictionary[String, Variant]:
 
 func on_new_tile_save() -> void: 
 	var data = get_tile_data()
-	if _is_valid(data):
-		new_tile_confirmed.emit(data, _lib_name)
+	if not _is_valid(data):
+		var dialog: AcceptDialog = AcceptDialog.new()
+		dialog.title = "Incomplete tile"
+		dialog.dialog_text = "Give the tile a name and choose a color or an image for it."
+		dialog.confirmed.connect(dialog.queue_free)
+		dialog.canceled.connect(dialog.queue_free)
+		add_child(dialog)
+		dialog.popup_centered()
+		return
+	new_tile_confirmed.emit(data, _lib_name)
 	remove_from_tree()
 	
 func on_new_tile_cancel() -> void: 

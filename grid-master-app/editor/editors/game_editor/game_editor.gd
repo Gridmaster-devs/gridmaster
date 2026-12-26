@@ -401,6 +401,10 @@ func save_to_file() -> void:
 		and not _sync_map(strategic_map)
 	):
 		return
+	MapEditor.confirm_unpainted_tiles(self, strategic_map.get_attribute_grids()[0], _download_game.bind(map))
+
+
+func _download_game(map: MapResource) -> void:
 	var units: Array[UnitResource] = editor_main.get_units()
 	_game_rules.sync_winning_units(units)
 	

@@ -2,6 +2,7 @@ class_name SaveNamePopup
 extends PopupWindow
 
 @onready var _save_button: Button = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/SaveButton
+@onready var _cancel_button: Button = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/CancelButton
 @onready var _tact_map_name_ui: LineEdit = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/LineEdit
 
 
@@ -11,7 +12,9 @@ signal save_confirmed(name: String)
 func _ready() -> void:
 	TooltipHelper.apply($EditorPanel/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/Label, "map", "save_name")
 	TooltipHelper.apply($EditorPanel/TopVBox/ScrollContainer/ContentsVBox/SaveButton, "map", "save_name_confirm")
+	TooltipHelper.apply(_cancel_button, "map", "save_name_cancel")
 	_save_button.pressed.connect(_on_save)
+	_cancel_button.pressed.connect(remove_from_tree)
 	center()
 
 
