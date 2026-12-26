@@ -40,10 +40,15 @@ static func empty_tile(id: int) -> TileType:
 		TILE_ATTRIBUTE_TYPE.PROTECTION: 0,
 		TILE_ATTRIBUTE_TYPE.HIDING: 0,
 	}
+	tile_type.texture = plain_texture()
+	return tile_type
+
+
+## The dark image of tiles that have no usable texture. Drawing a tile needs a texture.
+static func plain_texture() -> Texture2D:
 	var image: Image = Image.create_empty(Global.tile_width, Global.tile_height, false, Image.FORMAT_RGBA8)
 	image.fill(Color(0.08, 0.08, 0.1))
-	tile_type.texture = ImageTexture.create_from_image(image)
-	return tile_type
+	return ImageTexture.create_from_image(image)
 
 
 ## creates a debug tile for testing

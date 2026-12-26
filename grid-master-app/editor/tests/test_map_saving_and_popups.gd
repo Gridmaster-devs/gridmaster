@@ -1,7 +1,6 @@
 extends GutTest
 
 const ChessGame = preload("res://Definitely Not Chess.tres")
-const POPUPS := "res://editor/editors/map_editor_refactor/popup_windows/"
 
 var editor: EditorMain
 var game_editor: GameEditor
@@ -130,6 +129,15 @@ func test_saving_unpainted_draft_warns() -> void:
 	dialog.get_ok_button().pressed.emit()
 	await wait_process_frames(2)
 	assert_not_null(game_editor.ftm.current_dialog)
+
+#Test that a map without any tiles gives the same warning, because it can't be played either
+func test_saving_zero_size_map_warns() -> void:
+	map_editor._strategic_painter.update_settings({"width": 0})
+	map_editor._save_map("Test map")
+	var dialog: AcceptDialog = find_dialog(map_editor)
+	assert_not_null(dialog)
+	if dialog != null:
+		assert_string_contains(dialog.dialog_text, "can't be played")
 
 #Test that saving a partly painted map asks first
 func test_saving_partly_painted_map_asks_first() -> void:

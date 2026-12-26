@@ -95,6 +95,22 @@ func test_tile_numbers_are_limited():
 		assert_between(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION), -GameGrid.MAX_TILE_VALUE, GameGrid.MAX_TILE_VALUE)
 		assert_between(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.HIDING), -GameGrid.MAX_TILE_VALUE, GameGrid.MAX_TILE_VALUE)
 
+#Test that a terrain type without a usable texture doesn't break the types after it
+func test_unusable_texture_keeps_all_tile_types():
+	var tiles: Array = []
+	for tile_name in ["Grass", "Rock", "Sand", "Mud"]:
+		var tile: Dictionary[String, Variant] = create_tile()
+		tile["name"] = tile_name
+		tiles.append(tile)
+	tiles[1]["texture"] = "not a texture"
+	tiles[2].erase("texture")
+	tiles.append({})
+	var grid: GameGrid = GameGrid.initFromMapResource(create_map(5, 1, tiles))
+	var names: Array = range(5).map(func(x: int) -> String: return grid.getTileType(x, 0).tile_name)
+	assert_eq(names, ["Grass", "Rock", "Sand", "Mud", "Empty"])
+	for x in 5:
+		assert_not_null(grid.getTileType(x, 0).texture)
+
 #Test that a partly painted game survives the upload format and loads
 func test_partly_painted_game_loads_after_upload():
 	var game: GameDefinitionResource = ProductionGame.duplicate_deep()

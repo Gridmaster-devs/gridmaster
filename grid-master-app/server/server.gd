@@ -127,13 +127,13 @@ func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void
 	var game_def: GameDefinitionResource = decoded["game"]
 	var game_name := GML.log_safe(game_def.game_name)
 	GML.log("[Upload] Game file decoded: '%s'. Reinitializing server state." % game_name, GML.LogLevel.INFO)
-	# A script error during setup (e.g. a game without a painted map) aborts
-	# GameDataManager.initFromGameDefinition and leaves data_manager or its
-	# grid null. Reject the upload and keep the previous game.
+	# GameDataManager.initFromGameDefinition returns null for a map without terrain, and a
+	# script error during setup leaves data_manager or its grid null. Reject the upload and
+	# keep the previous game.
 	var new_state := ServerState.new(game_def)
 	if new_state.data_manager == null or new_state.data_manager.get_grid() == null:
 		GML.log("[Upload] Couldn't set up a game from '%s'." % game_name, GML.LogLevel.ERROR)
-		_reject_upload(peer_id, "The server couldn't set up a game from this file.")
+		_reject_upload(peer_id, "The server couldn't set up a game from this file. Check that its map has terrain.")
 		return
 	server_state = new_state
 	_game_file_bytes = file_data

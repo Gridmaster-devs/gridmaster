@@ -79,7 +79,7 @@ func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.HIDING, _tile_number(tile, "hiding", 0))
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION, _tile_number(tile, "protection", 0))
 			grid_tile.type_id = id
-			grid_tile.texture = tile["texture"]
+			grid_tile.texture = tile["texture"] if tile.get("texture") is Texture2D else TileType.plain_texture()
 			grid_tile.tile_name = tile["name"]
 			strategic_tile_types.set(id, grid_tile)
 

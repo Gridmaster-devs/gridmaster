@@ -136,9 +136,10 @@ func _save_map(map_name: String) -> void:
 
 
 ## Calls [param save] at once if the whole strategic map is painted, otherwise after the user accepts it.
+## A map without any tiles counts as unpainted.
 static func confirm_unpainted_tiles(parent: Node, strategic_grid: Array2D, save: Callable) -> void:
 	var count: int = MapAttributes.count_unpainted_tiles(strategic_grid)
-	if count == 0:
+	if count == 0 and not strategic_grid.internal_array.is_empty():
 		save.call()
 		return
 	var dialog: ConfirmationDialog = ConfirmationDialog.new()

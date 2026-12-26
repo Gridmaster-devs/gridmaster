@@ -21,41 +21,6 @@ func setItem(x : int, y : int, value : Variant) -> void:
 	internal_array[width * y + x] = value
 
 
-## Function that maps an array to another array
-##
-## Returns an array of the same size as the original, but where each element
-## has been processed by the process function.
-## Use the ignore null flag to pass over items that are null
-func map(process_func : Callable, ignore_null : bool) -> Array2D:
-	var return_array = Array2D.new()
-	return_array.init(width, height)
-	
-	for i in height:
-		for j in width:
-			var item = getItem(i, j)
-			
-			if (item == null) and (ignore_null == true) :
-				return_array.setItem(i, j, null)
-			else:
-				return_array.setItem(i, j, process_func.call(item))
-
-	return return_array
-
-
-## Function that calls the process function for each element in the array
-##
-## Use the ignore null flag to pass over elements that are null
-func foreach(process_func : Callable, ignore_null : bool) -> void:
-	for i in height:
-		for j in width:
-			var item = getItem(i, j)
-			
-			if (item == null) and (ignore_null == true):
-				pass
-			else:
-				process_func.call(item)
-
-
 ## Sets the element at each index based on the fill function
 ##
 ## The fill function takes the width and height indices as parameters
