@@ -23,11 +23,24 @@ func _init() -> void:
 
 ##private helper functions to create a simple ui elements
 ##used when making the tile description ui
-func _create_line_edit() -> LineEdit: 
+func _create_line_edit() -> LineEdit:
 		var line_edit = LineEdit.new()
 		line_edit.placeholder_text = ""
 		line_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		return line_edit
+
+
+func _create_spin_box(default_value: float, is_int: bool) -> SpinBox:
+	var spin_box := SpinBox.new()
+	spin_box.min_value = -9999.0
+	spin_box.max_value = 9999.0
+	spin_box.step = 1.0 if is_int else 0.1
+	spin_box.rounded = is_int
+	spin_box.allow_greater = true
+	spin_box.allow_lesser = true
+	spin_box.value = default_value
+	spin_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return spin_box
 
 func _ready() -> void: 
 	TooltipHelper.apply(_save_button, "painter", "tile_create_save")
@@ -36,7 +49,9 @@ func _ready() -> void:
 	_cancel_button.pressed.connect(on_new_tile_cancel)
 	center()
 
-func init(tile_attribute_types: Dictionary[String, Variant], lib_name: String) -> void: 
+func init(tile_attribute_types: Dictionary[String, Variant], lib_name: String) -> void:
+	if not is_inside_tree():
+		return
 	_tile_attribute_types = tile_attribute_types
 	_init_ui(tile_attribute_types)
 	_lib_name = lib_name
@@ -61,12 +76,10 @@ func _init_ui(tile_attribute_types: Dictionary[String, Variant]) -> void:
 		##and approriately creates a matching ui element
 		# Numbers start at their default, e.g. a movement cost of 1, so a field left as it is isn't 0
 		if value is int:
-			tile_attribute_value_ui = _create_line_edit()
-			tile_attribute_value_ui.text = str(value)
+			tile_attribute_value_ui = _create_spin_box(float(value), true)
 		elif value is float:
-			tile_attribute_value_ui = _create_line_edit()
-			tile_attribute_value_ui.text = str(value)
-		elif value is String: 
+			tile_attribute_value_ui = _create_spin_box(value, false)
+		elif value is String:
 			tile_attribute_value_ui = _create_line_edit()
 		elif value is Texture2D: 
 			tile_attribute_value_ui = preload("res://editor/editors/map_editor_refactor/popup_windows/texture_selecter.tscn").instantiate()
@@ -80,20 +93,28 @@ func _init_ui(tile_attribute_types: Dictionary[String, Variant]) -> void:
 func get_ui_element(key: String) -> Node: 
 	return _tiledata_ui_map[key]
 
-func get_tile_data() -> Dictionary[String, Variant]: 
-	var out_dict:  Dictionary[String, Variant]
-	for key in _tiledata_ui_map: 
+func get_tile_data() -> Dictionary[String, Variant]:
+	var out_dict: Dictionary[String, Variant]
+	for key in _tiledata_ui_map:
 		var ui_value = _tiledata_ui_map[key]
 		var value = _tile_attribute_types[key]
-		if ui_value is LineEdit:
+		if ui_value is SpinBox:
+			var spin_box: SpinBox = ui_value as SpinBox
+			if spin_box.get_line_edit().is_editing():
+				spin_box.apply()
+			if value is int:
+				out_dict[key] = int(round(spin_box.value))
+			elif value is float:
+				out_dict[key] = float(spin_box.value)
+		elif ui_value is LineEdit:
 			if value is int:
 				out_dict[key] = int(ui_value.text)
-			elif value is float: 
+			elif value is float:
 				out_dict[key] = float(ui_value.text)
-			elif value is String: 
+			elif value is String:
 				out_dict[key] = String(ui_value.text)
 		elif ui_value is HBoxContainer:
-				out_dict[key] = ui_value.get_texture()
+			out_dict[key] = ui_value.get_texture()
 	return out_dict
 
 func on_new_tile_save() -> void: 

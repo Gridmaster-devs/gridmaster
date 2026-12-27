@@ -425,6 +425,49 @@ func _change_state(new_state: InputState) -> void:
 		_background_grid.regenerate(_width, _height)
 
 
+## Counts non-empty cells that would be discarded by resizing to new_size.
+func count_painted_tiles_outside(new_size: Vector2i) -> int:
+	if new_size.x >= _width and new_size.y >= _height:
+		return 0
+	var count: int = 0
+	for layer: MapLayer in layers:
+		var grid: Array2D = layer.get_attribute_grid()
+		for x: int in range(grid.width):
+			for y: int in range(grid.height):
+				if x >= new_size.x or y >= new_size.y:
+					var cell: Variant = grid.getItem(x, y)
+					if cell is Dictionary and not cell.is_empty():
+						count += 1
+	return count
+
+
+func _on_settings_popup_saved(settings: Dictionary[String, Variant]) -> void:
+	if can_edit_map_size:
+		var new_size: Vector2i = Vector2i(settings.get("width", _width), settings.get("height", _height))
+		var lost_tiles: int = count_painted_tiles_outside(new_size)
+		if lost_tiles > 0:
+			if can_resize_from_settings.is_valid() and not can_resize_from_settings.call(new_size):
+				return
+			var dialog: ConfirmationDialog = ConfirmationDialog.new()
+			dialog.title = "Shrink map?"
+			dialog.dialog_text = "Shrinking the map to %dx%d will delete %d painted %s outside the new bounds. Continue?" % [
+				new_size.x,
+				new_size.y,
+				lost_tiles,
+				"tile" if lost_tiles == 1 else "tiles",
+			]
+			dialog.ok_button_text = "Shrink"
+			dialog.confirmed.connect(func() -> void:
+				update_settings(settings)
+				dialog.queue_free()
+			)
+			dialog.canceled.connect(dialog.queue_free)
+			add_child(dialog)
+			dialog.popup_centered()
+			return
+	update_settings(settings)
+
+
 ## Applies settings and preserves existing cells inside the requested dimensions.
 func update_settings(settings: Dictionary[String, Variant]) -> void:
 	var current_size: Vector2i = Vector2i(_width, _height)
@@ -550,7 +593,7 @@ func open_settings_popup() -> void:
 		return
 	settings_popup.tooltip_context = settings_tooltip_context
 	settings_popup.init(_generate_settigns_dict())
-	settings_popup.saved.connect(update_settings)
+	settings_popup.saved.connect(_on_settings_popup_saved)
 
 #popup manager callback, returns true if map painter is active
 func is_active() -> bool: 

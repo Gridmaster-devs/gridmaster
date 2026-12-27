@@ -2046,8 +2046,8 @@ func test_map_settings_reject_invalid_dimension_text(
 
 	painter._settings_button.pressed.emit()
 	var settings: SettingsPopup = Global.popup_manager._popups["settings_popup"]
-	var width_input: LineEdit = settings._tiledata_ui_map["width"]
-	var height_input: LineEdit = settings._tiledata_ui_map["height"]
+	var width_input: LineEdit = (settings._tiledata_ui_map["width"] as SpinBox).get_line_edit()
+	var height_input: LineEdit = (settings._tiledata_ui_map["height"] as SpinBox).get_line_edit()
 	width_input.text = dimensions[0]
 	height_input.text = dimensions[1]
 	settings._tiledata_ui_map["map_name"].text = "Renamed map"
@@ -2065,18 +2065,18 @@ func test_map_settings_reject_invalid_dimension_text(
 	_activate_picker_button(dialog, dialog.get_ok_button())
 	await wait_process_frames(1)
 
-	width_input.text = " 3 "
-	height_input.text = "0"
+	width_input.text = " 5 "
+	height_input.text = "4"
 	settings._save_button.pressed.emit()
 	assert_signal_emit_count(settings, "saved", 1)
 	grid = painter.get_layer(0)
-	assert_eq(Vector2i(grid.width, grid.height), Vector2i(3, 0))
+	assert_eq(Vector2i(grid.width, grid.height), Vector2i(5, 4))
 	assert_eq(painter.export_as_resource().get_map_name(), "Renamed map")
 	await wait_process_frames(1)
 
 
 func test_map_settings_reject_negative_dimensions(
-	dimensions: Array = use_parameters([["-1", "0"], ["0", "-1"], ["-4294967296", "0"]]),
+	dimensions: Array = use_parameters([["-1", "1"], ["1", "-1"], ["0", "3"], ["3", "0"], ["-4294967296", "1"]]),
 ) -> void:
 	var map_editor: MapEditor = editor.map_editor
 	var painter: MapPainter = map_editor._strategic_painter
@@ -2085,8 +2085,8 @@ func test_map_settings_reject_negative_dimensions(
 
 	painter._settings_button.pressed.emit()
 	var settings: SettingsPopup = Global.popup_manager._popups["settings_popup"]
-	settings._tiledata_ui_map["width"].text = dimensions[0]
-	settings._tiledata_ui_map["height"].text = dimensions[1]
+	(settings._tiledata_ui_map["width"] as SpinBox).get_line_edit().text = dimensions[0]
+	(settings._tiledata_ui_map["height"] as SpinBox).get_line_edit().text = dimensions[1]
 	settings._tiledata_ui_map["map_name"].text = "Invalid size"
 	settings._save_button.pressed.emit()
 
@@ -2113,11 +2113,7 @@ func test_zero_width_map_reopens_standalone_and_in_game_draft(
 	if tactical:
 		map_editor._map_mode_button.pressed.emit()
 
-	painter._settings_button.pressed.emit()
-	var settings: SettingsPopup = Global.popup_manager._popups["settings_popup"]
-	settings._tiledata_ui_map["width"].text = "0"
-	settings._tiledata_ui_map["height"].text = str(height)
-	settings._save_button.pressed.emit()
+	painter.update_settings({"width": 0, "height": height})
 	var tactical_name: String = "Zero-width tactical map"
 	if tactical:
 		map_editor._save_button.pressed.emit()
