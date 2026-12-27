@@ -17,8 +17,12 @@ var resources : Array[String] = []
 var editor_main : EditorMain
 @onready var tree_panel : FileTreePanel = $HBoxContainer/UnitTreePanel
 @onready var info_panel : UnitInfoPanel = $HBoxContainer/VBoxContainer/UnitInfoPanel
+@onready var attributes_panel : EditorPanel = $HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel
+@onready var resources_panel : EditorPanel = $HBoxContainer/VBoxContainer/HBoxContainer/ResourcesPanel
+@onready var stats_panel : EditorPanel = $HBoxContainer/StatsPanel
 @onready var action_panel : ActionPanel = $HBoxContainer/ActionPanel
 @onready var ftm : FileTransferManager = $Dialogs/FileTransferManager
+var empty_state_hint : PanelContainer
 
 @onready var production_options: PanelItemEditableList = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Producible units"
 @onready var producible_item: UnitPanelItem = $"HBoxContainer/VBoxContainer/HBoxContainer/AttributesPanel/TopVBox/ScrollContainer/ContentsVBox/Production/Is producible unit"
@@ -54,7 +58,18 @@ func update_name_in_tree(new_name : String):
 func save_to_file():
 	if (unit_resource == null): return
 	save_to_resource.emit(unit_resource)
-	var file_name = unit_resource.get_attribute("name").get_attribute_value() + ".tres"
+	var raw_name: Variant = unit_resource.get_attribute_value("name")
+	var unit_name: String = str(raw_name).strip_edges() if raw_name != null else ""
+	if unit_name.is_empty():
+		var dialog := AcceptDialog.new()
+		dialog.title = "Missing unit name"
+		dialog.dialog_text = "Enter a unit name before saving."
+		dialog.confirmed.connect(dialog.queue_free)
+		dialog.canceled.connect(dialog.queue_free)
+		add_child(dialog)
+		dialog.popup_centered()
+		return
+	var file_name = unit_name + ".tres"
 	ftm.download_data(unit_resource, file_name, "*.tres", true)
 	
 ## Loads a unit from file.
@@ -135,6 +150,7 @@ func unit_resource_removed() -> void:
 	get_tree().call_group("panel_items", "reset")
 	get_tree().call_group("info_panel", "reset")
 	get_tree().call_group("action_panel_items", "self_destruct")
+	_set_form_locked(true)
 
 ## Called by the tree panel when the user selects a new unit from the list
 ## and the new unit's info should be displayed
@@ -142,7 +158,46 @@ func new_unit_resource(unit_resource_p : UnitResource) -> void:
 	save_to_resource.emit(unit_resource)
 	load_from_resource.emit(unit_resource_p)
 	unit_resource = unit_resource_p
+	_set_form_locked(unit_resource == null)
 	_update_production_options_visibility(production_item.get_value())
+
+
+func _build_empty_state_hint() -> void:
+	empty_state_hint = PanelContainer.new()
+	empty_state_hint.name = "EmptyStateHint"
+	var label := Label.new()
+	label.text = "Add or select a unit to edit."
+	label.theme_type_variation = &"WarningLabel"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	empty_state_hint.add_child(label)
+	var center_column: VBoxContainer = $HBoxContainer/VBoxContainer
+	center_column.add_child(empty_state_hint)
+	center_column.move_child(empty_state_hint, 0)
+
+
+func _set_subtree_locked(node: Node, locked: bool) -> void:
+	if node is SpinBox:
+		(node as SpinBox).editable = not locked
+		return
+	if node is BaseButton:
+		(node as BaseButton).disabled = locked
+	elif node is LineEdit:
+		(node as LineEdit).editable = not locked
+	elif node is TextEdit:
+		(node as TextEdit).editable = not locked
+	for child in node.get_children():
+		_set_subtree_locked(child, locked)
+
+
+func _set_form_locked(locked: bool) -> void:
+	if empty_state_hint != null:
+		empty_state_hint.visible = locked
+	info_panel.set_form_locked(locked)
+	tree_panel.remove_button.disabled = locked
+	var dim_color := Color(1, 1, 1, 0.55 if locked else 1.0)
+	for panel: Control in [attributes_panel, resources_panel, stats_panel, action_panel]:
+		_set_subtree_locked(panel, locked)
+		panel.modulate = dim_color
 
 func _update_production_options_visibility(enabled: bool) -> void:
 	production_options.visible = unit_resource != null and enabled
@@ -194,3 +249,5 @@ func _ready() -> void:
 	production_item.get_content().toggled.connect(_update_production_options_visibility)
 	save_to_resource.connect(production_options._save_to_unit_resource)
 	load_from_resource.connect(production_options._load_from_unit_resource)
+	_build_empty_state_hint()
+	_set_form_locked(unit_resource == null)

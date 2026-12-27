@@ -609,6 +609,10 @@ func test_production_picker_keeps_unavailable_target_cleared(
 	tree_panel.tree_root.get_child(2).select(0)
 	if remove_target:
 		tree_panel.remove_button.button_up.emit()
+		var confirm: ConfirmationDialog = tree_panel.get_children().back() as ConfirmationDialog
+		assert_not_null(confirm)
+		if confirm != null:
+			confirm.confirmed.emit()
 	else:
 		var checkbox: CheckBox = unit_editor.producible_item.get_content()
 		checkbox.button_pressed = false
