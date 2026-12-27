@@ -52,10 +52,14 @@ func _confirm_remove_action() -> void:
 	dialog.dialog_text = "Remove action '%s'?" % action_label if not action_label.is_empty() else "Remove this action?"
 	dialog.ok_button_text = "Remove"
 	dialog.confirmed.connect(func() -> void:
+		dialog.hide()
 		dialog.queue_free()
 		self_destruct()
 	)
-	dialog.canceled.connect(dialog.queue_free)
+	dialog.canceled.connect(func() -> void:
+		dialog.hide()
+		dialog.queue_free()
+	)
 	add_child(dialog)
 	dialog.popup_centered()
 

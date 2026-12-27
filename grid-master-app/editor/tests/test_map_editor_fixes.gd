@@ -58,7 +58,7 @@ func test_map_1_library_selection_and_remove_button_state() -> void:
 	assert_true(library._cur_item_data.is_empty(), "_cur_item_data should be cleared after deleting")
 	assert_true(library._remove_button.disabled, "REMOVE should be disabled again after deleting")
 
-	Global.popup_manager = prev_manager
+	Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 
 
 func test_map_5_new_tile_popup_validates_and_stays_open() -> void:
@@ -92,7 +92,7 @@ func test_map_5_new_tile_popup_validates_and_stays_open() -> void:
 	assert_signal_emit_count(popup, "new_tile_confirmed", 1)
 	assert_true(popup.is_queued_for_deletion(), "Valid save should close popup")
 
-	Global.popup_manager = prev_manager
+	Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 
 
 func test_map_6_and_mr11_save_name_popup_has_cancel_and_prefills_map_name() -> void:
@@ -106,7 +106,7 @@ func test_map_6_and_mr11_save_name_popup_has_cancel_and_prefills_map_name() -> v
 	var popup: SaveNamePopup = Global.popup_manager._popups.get("save_name_popup")
 	assert_not_null(popup)
 	if popup == null:
-		Global.popup_manager = prev_manager
+		Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 		return
 
 	# MR11: prefilled with current map name.
@@ -121,7 +121,7 @@ func test_map_6_and_mr11_save_name_popup_has_cancel_and_prefills_map_name() -> v
 	await wait_process_frames(1)
 	assert_false(Global.popup_manager.visible, "Cancel should close the popup manager")
 
-	Global.popup_manager = prev_manager
+	Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 
 
 func test_map_10_tile_descriptor_line_edits_are_read_only() -> void:

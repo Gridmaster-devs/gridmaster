@@ -10,6 +10,11 @@ func _ready() -> void:
 	Global.popup_manager = self
 
 
+func _exit_tree() -> void:
+	if Global.popup_manager == self:
+		Global.popup_manager = null
+
+
 func _prune_invalid_popups() -> void:
 	for popup_name: String in _popups.keys():
 		var tracked: Node = _popups[popup_name]

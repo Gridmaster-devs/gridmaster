@@ -480,10 +480,14 @@ func _on_settings_popup_saved(settings: Dictionary[String, Variant]) -> void:
 			]
 			dialog.ok_button_text = "Shrink"
 			dialog.confirmed.connect(func() -> void:
+				dialog.hide()
 				update_settings(settings)
 				dialog.queue_free()
 			)
-			dialog.canceled.connect(dialog.queue_free)
+			dialog.canceled.connect(func() -> void:
+				dialog.hide()
+				dialog.queue_free()
+			)
 			add_child(dialog)
 			dialog.popup_centered()
 			return

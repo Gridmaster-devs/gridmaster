@@ -1265,7 +1265,7 @@ func test_import_without_tactical_maps_clears_previous_tactical_library() -> voi
 	new_item.get_button().pressed.emit()
 	assert_eq(painter._input_state, MapPainter.InputState.PAINT)
 	library._remove_button.pressed.emit()
-	confirm_popup = Global.popup_manager._popups["ok_popup"]
+	var confirm_popup: ConfirmPopup = Global.popup_manager._popups["ok_popup"]
 	confirm_popup._ok_button.pressed.emit()
 	assert_eq(painter.export_as_resource().get_lib_items()[library_name], [])
 	assert_true(library._items.is_empty())

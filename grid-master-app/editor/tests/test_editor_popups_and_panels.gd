@@ -42,7 +42,7 @@ func test_mr1_popup_manager_ignores_duplicate_open_and_closes_cleanly() -> void:
 
 	assert_false(manager.visible, "Manager should hide once the popup is closed")
 	assert_true(manager._popups.is_empty(), "No stale popup entries should remain")
-	Global.popup_manager = prev_manager
+	Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 
 
 func test_editor_wide_1_editor_panel_never_shows_placeholder_title() -> void:

@@ -41,7 +41,7 @@ func test_map_7_settings_popup_uses_spinbox_and_rejects_zero() -> void:
 	var popup: SettingsPopup = manager._popups.get("settings_popup")
 	assert_not_null(popup)
 	if popup == null:
-		Global.popup_manager = prev_manager
+		Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 		return
 
 	var width_ui: Node = popup._tiledata_ui_map["width"]
@@ -49,7 +49,7 @@ func test_map_7_settings_popup_uses_spinbox_and_rejects_zero() -> void:
 	assert_true(width_ui is SpinBox, "width setting should use a SpinBox")
 	assert_true(height_ui is SpinBox, "height setting should use a SpinBox")
 	if not (width_ui is SpinBox and height_ui is SpinBox):
-		Global.popup_manager = prev_manager
+		Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 		return
 
 	var width_spin: SpinBox = width_ui as SpinBox
@@ -63,7 +63,7 @@ func test_map_7_settings_popup_uses_spinbox_and_rejects_zero() -> void:
 	popup._save_button.pressed.emit()
 	assert_eq(Vector2i(painter._width, painter._height), Vector2i(4, 4))
 
-	Global.popup_manager = prev_manager
+	Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 
 
 func test_map_7_shrinking_with_painted_tiles_warns_before_deleting() -> void:
@@ -82,7 +82,7 @@ func test_map_7_shrinking_with_painted_tiles_warns_before_deleting() -> void:
 	var popup: SettingsPopup = manager._popups.get("settings_popup")
 	assert_not_null(popup)
 	if popup == null:
-		Global.popup_manager = prev_manager
+		Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 		return
 	var width_ui: Node = popup._tiledata_ui_map["width"]
 	var height_ui: Node = popup._tiledata_ui_map["height"]
@@ -103,7 +103,7 @@ func test_map_7_shrinking_with_painted_tiles_warns_before_deleting() -> void:
 	assert_not_null(confirm, "Shrinking over painted tiles should open a ConfirmationDialog")
 	assert_eq(Vector2i(painter._width, painter._height), Vector2i(4, 4), "Map should not shrink before confirmation")
 	if confirm == null:
-		Global.popup_manager = prev_manager
+		Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 		return
 
 	# Cancel preserves the map and painted tile.
@@ -130,7 +130,7 @@ func test_map_7_shrinking_with_painted_tiles_warns_before_deleting() -> void:
 		await wait_process_frames(1)
 	assert_eq(Vector2i(painter._width, painter._height), Vector2i(2, 2))
 
-	Global.popup_manager = prev_manager
+	Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
 
 
 func test_editor_wide_2_new_tile_popup_uses_spinbox_for_numeric_attributes() -> void:

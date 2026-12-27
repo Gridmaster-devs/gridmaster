@@ -95,10 +95,14 @@ func _confirm_remove_unit() -> void:
 	dialog.dialog_text = "Remove '%s'? This cannot be undone." % unit_name
 	dialog.ok_button_text = "Remove"
 	dialog.confirmed.connect(func() -> void:
+		dialog.hide()
 		dialog.queue_free()
 		remove_unit()
 	)
-	dialog.canceled.connect(dialog.queue_free)
+	dialog.canceled.connect(func() -> void:
+		dialog.hide()
+		dialog.queue_free()
+	)
 	add_child(dialog)
 	dialog.popup_centered()
 
