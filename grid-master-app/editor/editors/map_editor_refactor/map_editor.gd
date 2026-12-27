@@ -97,10 +97,11 @@ func _change_map_mode() -> void:
 
 #opens the save popup
 #which will prompt a name to save with
-func _open_save_popup() -> void: 
+func _open_save_popup() -> void:
 	var save_popup: SaveNamePopup = preload("res://editor/editors/map_editor_refactor/popup_windows/save_name_popup.tscn").instantiate()
 	save_popup.save_confirmed.connect(_on_save_popup_confirmed)
-	save_popup.add_to_tree()
+	if not save_popup.add_to_tree():
+		return
 	save_popup.set_tooltip_context("tactical" if _map_mode == MapMode.TACTICAL else "map")
 	
 

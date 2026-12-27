@@ -54,7 +54,11 @@ grow_vertical = 2
 [node name="LeftPanel" parent="HBoxContainer" instance=ExtResource("2_gp3mo")]
 custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
+title = "Tools"
 section_headers = Array[String](["VBoxContainer", "SSLVbox"])
+
+[node name="TopLabel" parent="HBoxContainer/LeftPanel/TopVBox" index="0"]
+text = "Tools"
 
 [node name="ContentsVBox" parent="HBoxContainer/LeftPanel/TopVBox/ScrollContainer" index="0"]
 theme_override_constants/separation = 4
@@ -143,7 +147,11 @@ text = "Unnamed map"
 [node name="RightPanel" parent="HBoxContainer" instance=ExtResource("2_gp3mo")]
 custom_minimum_size = Vector2(400, 0)
 layout_mode = 2
+title = "Tile & Libraries"
 section_headers = Array[String](["TileDescriptorContainer"])
+
+[node name="TopLabel" parent="HBoxContainer/RightPanel/TopVBox" index="0"]
+text = "Tile & Libraries"
 
 [node name="TileDescriptorContainer" type="VBoxContainer" parent="HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox" index="0"]
 layout_mode = 2

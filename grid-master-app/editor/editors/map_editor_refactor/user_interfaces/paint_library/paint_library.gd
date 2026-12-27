@@ -72,9 +72,10 @@ func init(lib_name: String, preview_texture_id: String, item_id: String,
 	
 #function that gets called when the new button is pressed
 #the button with a '+' 
-func _on_new_tile_button_pressed() -> void: 
+func _on_new_tile_button_pressed() -> void:
 	var new_tile_popup: NewTilePopup = preload("res://editor/editors/map_editor_refactor/popup_windows/new_tile_popup.tscn").instantiate()
-	new_tile_popup.add_to_tree()
+	if not new_tile_popup.add_to_tree():
+		return
 	##INIT HAS TO BE CALLED AFTER BEING ADDED TO TREE
 	
 	var display_types: Dictionary[String, Variant]
@@ -215,9 +216,10 @@ func get_layer_id() -> int:
 func get_sync_tiles() -> bool: 
 	return _sync_tiles
 
-func _open_remove_confirm_popup() -> void: 
+func _open_remove_confirm_popup() -> void:
 	var confirm_popup: ConfirmPopup = preload("res://common/popups/confirm_popup.tscn").instantiate()
-	confirm_popup.add_to_tree()
+	if not confirm_popup.add_to_tree():
+		return
 	confirm_popup.ok.connect(_on_remove_confirm)
 
 	

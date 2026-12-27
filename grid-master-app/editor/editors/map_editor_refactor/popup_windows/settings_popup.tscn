@@ -15,6 +15,10 @@ script = ExtResource("1_k4blh")
 
 [node name="EditorPanel" parent="." instance=ExtResource("1_38gqc")]
 layout_mode = 1
+title = "Map Settings"
+
+[node name="TopLabel" parent="EditorPanel/TopVBox" index="0"]
+text = "Map Settings"
 
 [node name="SettingsVbox" type="VBoxContainer" parent="EditorPanel/TopVBox/ScrollContainer/ContentsVBox" index="0"]
 layout_mode = 2

@@ -66,6 +66,9 @@ func update_headers():
 # Gives the panel its pre-existing subheaders, as var sub_sections is reset between
 # instantiations.
 func _ready() -> void:
+	var top_label : Label = get_node("TopVBox/TopLabel")
+	if not title.is_empty():
+		top_label.text = title
 	section_headers = []
 	var content_box : VBoxContainer = get_node("TopVBox/ScrollContainer/ContentsVBox")
 	var headers : Array[Node] = content_box.get_children()

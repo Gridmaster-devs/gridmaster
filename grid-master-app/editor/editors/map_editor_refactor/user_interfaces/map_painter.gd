@@ -544,9 +544,10 @@ func _paint_tile(hovered_tile: Vector2i) -> void:
 
 
 ##POPUPS
-func open_settings_popup() -> void: 
+func open_settings_popup() -> void:
 	var settings_popup: SettingsPopup = preload("res://editor/editors/map_editor_refactor/popup_windows/settings_popup.tscn").instantiate()
-	settings_popup.add_to_tree()
+	if not settings_popup.add_to_tree():
+		return
 	settings_popup.tooltip_context = settings_tooltip_context
 	settings_popup.init(_generate_settigns_dict())
 	settings_popup.saved.connect(update_settings)

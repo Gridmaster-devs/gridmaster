@@ -10,6 +10,7 @@ script = ExtResource("1_4a2f0")
 [node name="Button" type="Button" parent="."]
 custom_minimum_size = Vector2(64, 64)
 layout_mode = 2
+theme_type_variation = &"LibraryTileButton"
 
 [node name="Label" type="Label" parent="."]
 layout_mode = 2

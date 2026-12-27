@@ -29,7 +29,11 @@ grow_vertical = 2
 [node name="TopBar" parent="MainContainer" instance=ExtResource("2_njdbt")]
 custom_minimum_size = Vector2(0, 85)
 layout_mode = 2
+title = "Map Editor"
 section_headers = Array[String](["HBoxContainer"])
+
+[node name="TopLabel" parent="MainContainer/TopBar/TopVBox" index="0"]
+text = "Map Editor"
 
 [node name="HBoxContainer" type="HBoxContainer" parent="MainContainer/TopBar/TopVBox/ScrollContainer/ContentsVBox" index="0"]
 layout_mode = 2
