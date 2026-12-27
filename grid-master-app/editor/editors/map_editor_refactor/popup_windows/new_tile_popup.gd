@@ -12,6 +12,8 @@ signal new_tile_confirmed(data: Dictionary[String, Variant], _lib_name: String)
 
 
 var _lib_name: String = "unknown"
+var _existing_names: Array[String] = []
+var _error_label: Label
 
 ##tile_data
 var _tiledata_ui_map: Dictionary[String, Node]
@@ -42,17 +44,26 @@ func _create_spin_box(default_value: float, is_int: bool) -> SpinBox:
 	spin_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return spin_box
 
-func _ready() -> void: 
+func _ready() -> void:
 	TooltipHelper.apply(_save_button, "painter", "tile_create_save")
 	TooltipHelper.apply(_cancel_button, "painter", "tile_create_cancel")
 	_save_button.pressed.connect(on_new_tile_save)
 	_cancel_button.pressed.connect(on_new_tile_cancel)
+	_error_label = Label.new()
+	_error_label.name = "ValidationError"
+	_error_label.theme_type_variation = &"WarningLabel"
+	_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_error_label.visible = false
+	var contents_vbox: VBoxContainer = _save_button.get_parent() as VBoxContainer
+	contents_vbox.add_child(_error_label)
+	contents_vbox.move_child(_error_label, _save_button.get_index())
 	center()
 
-func init(tile_attribute_types: Dictionary[String, Variant], lib_name: String) -> void:
+func init(tile_attribute_types: Dictionary[String, Variant], lib_name: String, existing_names: Array[String] = []) -> void:
 	if not is_inside_tree():
 		return
 	_tile_attribute_types = tile_attribute_types
+	_existing_names = existing_names.duplicate()
 	_init_ui(tile_attribute_types)
 	_lib_name = lib_name
 	
@@ -117,30 +128,51 @@ func get_tile_data() -> Dictionary[String, Variant]:
 			out_dict[key] = ui_value.get_texture()
 	return out_dict
 
-func on_new_tile_save() -> void: 
+func on_new_tile_save() -> void:
 	var data = get_tile_data()
-	if _is_valid(data):
-		new_tile_confirmed.emit(data, _lib_name)
+	for key in data.keys():
+		if data[key] is String:
+			data[key] = (data[key] as String).strip_edges()
+	var error_message: String = validate_tile_data(data)
+	if not error_message.is_empty():
+		if _error_label != null:
+			_error_label.text = error_message
+			_error_label.visible = true
+		return
+	if _error_label != null:
+		_error_label.visible = false
+	new_tile_confirmed.emit(data, _lib_name)
 	remove_from_tree()
 	
 func on_new_tile_cancel() -> void: 
 	remove_from_tree()
 
 
+func validate_tile_data(data: Dictionary[String, Variant]) -> String:
+	if data.keys().is_empty():
+		return "Fill in the required tile fields."
+	var problems: Array[String] = []
+	for key in data.keys():
+		var value = data[key]
+		var expected = _tile_attribute_types.get(key)
+		if expected is String:
+			var text: String = str(value).strip_edges()
+			if text.is_empty():
+				problems.append("Enter a tile name." if key == "name" else "Enter a value for %s." % key)
+			elif key == "name" and text in _existing_names:
+				problems.append("A tile named '%s' already exists." % text)
+		elif expected is Texture2D:
+			if value == null:
+				problems.append("Choose a color or image for the tile.")
+		elif value == null or str(value).is_empty():
+			problems.append("Enter a value for %s." % key)
+	return " ".join(problems)
 
 
 #checks if the data has any item that is null or empty
 #returns false if finds empty or null values, true otherwise
 func _is_valid(data: Dictionary[String, Variant]) -> bool:
-	if data.keys().is_empty():
-		return false
-	for key in data.keys(): 
-		var value = data[key]
-		if value == null:
-			return false
-		elif len(str(value)) == 0:
-			return false
-	return true
+	return validate_tile_data(data).is_empty()
 
 
 

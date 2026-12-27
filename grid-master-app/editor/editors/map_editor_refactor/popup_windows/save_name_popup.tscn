@@ -6,9 +6,9 @@
 [node name="SaveTacticalMapPopup" type="Control"]
 layout_mode = 3
 anchor_right = 0.367
-anchor_bottom = 0.11800001
+anchor_bottom = 0.175
 offset_right = 0.35998535
-offset_bottom = -0.44001007
+offset_bottom = 0.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_wl56l")
@@ -16,7 +16,7 @@ script = ExtResource("1_wl56l")
 [node name="EditorPanel" parent="." instance=ExtResource("2_stl8x")]
 layout_mode = 1
 title = "Save Map"
-section_headers = Array[String](["HBoxContainer", "SaveButton"])
+section_headers = Array[String](["HBoxContainer", "SaveButton", "CancelButton"])
 
 [node name="TopLabel" parent="EditorPanel/TopVBox" index="0"]
 text = "Save Map"
@@ -36,5 +36,9 @@ size_flags_horizontal = 3
 layout_mode = 2
 theme_type_variation = &"PrimaryButton"
 text = "SAVE"
+
+[node name="CancelButton" type="Button" parent="EditorPanel/TopVBox/ScrollContainer/ContentsVBox" index="2"]
+layout_mode = 2
+text = "Cancel"
 
 [editable path="EditorPanel"]

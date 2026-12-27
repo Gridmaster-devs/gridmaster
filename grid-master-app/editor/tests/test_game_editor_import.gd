@@ -1249,9 +1249,9 @@ func test_import_without_tactical_maps_clears_previous_tactical_library() -> voi
 	assert_false(painter._dragging)
 
 	painter.add_new_lib_item(replacement_tile, library_name)
+	assert_true(library._remove_button.disabled)
 	library._remove_button.pressed.emit()
-	var confirm_popup: ConfirmPopup = Global.popup_manager._popups["ok_popup"]
-	confirm_popup._ok_button.pressed.emit()
+	assert_false(Global.popup_manager._popups.has("ok_popup"))
 	assert_eq(
 		painter.export_as_resource().get_lib_items()[library_name],
 		[replacement_tile],

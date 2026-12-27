@@ -150,12 +150,17 @@ func sync_lib_item(lib_name: String, item_id: String, item_id_value: Variant, la
 			(func(item): return item is Dictionary and item.has(item_id) and item[item_id] == item_id_value)) 
 		layers[layer_id].sync_attributes(lib_items[item_indx], item_id, item_id_value)
 
+func get_map_name() -> String:
+	return _map_name
+
+
 func remove_lib_item(lib_name: String, item_id: String, item_id_value: Variant, layer_id: int) -> void:
-	if _lib_items_data.has(lib_name): 
+	if _lib_items_data.has(lib_name):
 		var lib_items = _lib_items_data[lib_name]
-		for item in lib_items:
+		var removed: bool = false
+		for item in lib_items.duplicate():
 			if item is Dictionary:
-				if item.has(item_id) and item[item_id] == item_id_value: 
+				if item.has(item_id) and item[item_id] == item_id_value:
 					#remove the matching tiles from the map
 					var required_attributes: Dictionary[String, Variant] = {}
 					if item.has(MapAttributes.UNIT_PLAYER_ID):
@@ -165,13 +170,15 @@ func remove_lib_item(lib_name: String, item_id: String, item_id_value: Variant, 
 					layers[layer_id].remove_attributes(item, item_id, item_id_value, required_attributes)
 					#remove the item from library
 					lib_items.erase(item)
-					_paint_libraries[lib_name].initialize_lib_items(lib_items)
+					removed = true
+		if removed:
+			_paint_libraries[lib_name].initialize_lib_items(lib_items)
 
 
 ##State incrementing / decremeneting functions
 ##A lot of these are called from outside the class
 #adds a new library item to a specific library
-func add_new_lib_item(data: Dictionary[String, Variant], lib_name: String):
+func add_new_lib_item(data: Dictionary[String, Variant], lib_name: String, select_after_add: bool = false):
 	if !_paint_libraries.has(lib_name):
 		return
 	if !_lib_items_data.has(lib_name):
@@ -184,6 +191,8 @@ func add_new_lib_item(data: Dictionary[String, Variant], lib_name: String):
 	if _find_dictionary_item(_lib_items_data[lib_name], item_id, data[item_id]) == -1:
 		_lib_items_data[lib_name].append(data)
 		_paint_libraries[lib_name].initialize_lib_items(_lib_items_data[lib_name])
+		if select_after_add:
+			_paint_libraries[lib_name].select_item_by_id(data[item_id])
 
 #adds a new library to the map painter (look up PaintLibrary)
 func add_library(lib_name: String, overwrite_data: Dictionary[String, Variant], 
@@ -198,12 +207,25 @@ func add_library(lib_name: String, overwrite_data: Dictionary[String, Variant],
 	#add the library to the library map, so we can refrence it later
 	_paint_libraries[lib_name] = (_tile_library)
 	#connect library signals
-	_tile_library.lib_item_pressed.connect(on_lib_item_pressed)
+	_tile_library.lib_item_pressed.connect(_on_library_item_selected.bind(lib_name))
 	_tile_library.lib_item_removed.connect(remove_lib_item)
-	_tile_library.lib_item_added.connect(add_new_lib_item)
+	_tile_library.lib_item_added.connect(add_new_lib_item.bind(true))
 	#as map painter contains the items for the libs, 
 	#set the array of items of this lib to an empty one (basically init it) 
 	_lib_items_data[lib_name] = []
+
+
+func _on_library_item_selected(
+	addable: Dictionary[String, Variant],
+	overwrite: Dictionary[String, Variant],
+	highlight: bool,
+	layer_id: int,
+	source_lib_name: String,
+) -> void:
+	for other_name: String in _paint_libraries:
+		if other_name != source_lib_name:
+			_paint_libraries[other_name].clear_selection()
+	on_lib_item_pressed(addable, overwrite, highlight, layer_id)
 
 #function to remove a library
 func remove_library(lib_name: String) -> void: 

@@ -24,6 +24,8 @@ var _preview_texture_id: String
 var _item_id: String
 
 var _items: Array[Node]
+var _item_datapoints: Dictionary[LibraryItem, Dictionary] = {}
+var _item_names: Array[String] = []
 var _name: String
 
 var _highlight: bool
@@ -58,6 +60,7 @@ func init(lib_name: String, preview_texture_id: String, item_id: String,
 	TooltipHelper.apply(_new_button, "painter", "new_library_tile")
 	TooltipHelper.apply(_remove_button, "painter", "remove_library_tile")
 	if _item_id == MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID:
+		TooltipHelper.apply(_name_ui, "tactical_library", "tactical_map")
 		TooltipHelper.apply(_new_button, "tactical_library", "new_library_tile")
 		TooltipHelper.apply(_remove_button, "tactical_library", "remove_library_tile")
 	elif _item_id == MapAttributes.UNIT_UNIT_LIB_ITEM_ID:
@@ -68,6 +71,7 @@ func init(lib_name: String, preview_texture_id: String, item_id: String,
 	else: 
 		_new_button.pressed.connect(new_button_callback)
 	#connect remove and edit
+	_remove_button.disabled = true
 	_remove_button.pressed.connect(_open_remove_confirm_popup)
 	
 #function that gets called when the new button is pressed
@@ -83,14 +87,16 @@ func _on_new_tile_button_pressed() -> void:
 		display_types[key] = _overwrite_data[key]
 	for key in _addable_data:
 		display_types[key] = _addable_data[key]
-	new_tile_popup.init(display_types, _name)
+	new_tile_popup.init(display_types, _name, _item_names)
 	new_tile_popup.new_tile_confirmed.connect(_on_new_tile_confirmed)
 
 #clears the items on the library
-func _clear_items() -> void: 
-	for item in _items: 
+func _clear_items() -> void:
+	for item in _items:
 		item.queue_free()
 	_items.clear()
+	_item_datapoints.clear()
+	_item_names.clear()
 
 #adds an item to the library 
 #(a button that when clicked can be used to paint the map)
@@ -104,8 +110,10 @@ func _add_lib_item(datapoint: Dictionary[String, Variant]) -> void:
 		if _item_id == MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID:
 			TooltipHelper.apply(new_item.get_node("Label"), "tactical_library", "tactical_map")
 			TooltipHelper.apply(new_item.get_button(), "tactical_library", "tactical_map_thumbnail")
-		new_item.get_button().pressed.connect(_button_callback.bind(datapoint))
+		new_item.get_button().pressed.connect(_button_callback.bind(datapoint, new_item))
 		_items.append(new_item)
+		_item_datapoints[new_item] = datapoint
+		_item_names.append(str(datapoint[_item_id]))
 		
 	
 ## Checks the entries used to build the library and to paint with its items.
@@ -179,11 +187,36 @@ func initialize_lib_items(data: Array[Variant]) -> void:
 ## Clears the item that Remove would act on.
 func clear_selection() -> void:
 	_cur_item_data = {}
+	for item in _items:
+		if is_instance_valid(item) and item is LibraryItem:
+			(item as LibraryItem).set_selected(false)
+	if _remove_button != null:
+		_remove_button.disabled = true
+
+
+func select_item_by_id(id_value: Variant) -> bool:
+	for item in _items:
+		if not is_instance_valid(item) or not (item is LibraryItem):
+			continue
+		var datapoint: Dictionary = _item_datapoints.get(item, {})
+		if datapoint.has(_item_id) and datapoint[_item_id] == id_value:
+			var typed_data: Dictionary[String, Variant] = {}
+			typed_data.assign(datapoint)
+			_button_callback(typed_data, item)
+			return true
+	return false
 
 
 #the callback function for each library button besides the "New button"
-func _button_callback(datapoint: Dictionary[String, Variant]) -> void: 
+func _button_callback(datapoint: Dictionary[String, Variant], selected_item: LibraryItem = null) -> void:
 	_cur_item_data = datapoint
+	for item in _items:
+		if not is_instance_valid(item) or not (item is LibraryItem):
+			continue
+		var is_match: bool = (item == selected_item) if selected_item != null else (_item_datapoints.get(item, {}) == datapoint)
+		(item as LibraryItem).set_selected(is_match)
+	if _remove_button != null:
+		_remove_button.disabled = false
 	var addable: Dictionary[String, Variant] = {}
 	var overwrite: Dictionary[String, Variant] = {}
 	var highlight: bool = _highlight
@@ -201,9 +234,11 @@ func _open_item_dropdown() -> void:
 	var dropdown: DropDown = preload("res://editor/editors/map_editor_refactor/drop_down/drop_down.tscn").instantiate()
 	dropdown.add_to_tree()
 
-func _remove_item() -> void: 
+func _remove_item() -> void:
 	if _cur_item_data.has(_item_id):
-		lib_item_removed.emit(_name, _item_id, _cur_item_data[_item_id], _layer_id)
+		var item_value: Variant = _cur_item_data[_item_id]
+		clear_selection()
+		lib_item_removed.emit(_name, _item_id, item_value, _layer_id)
 
 
 ##getters / setters
@@ -217,6 +252,8 @@ func get_sync_tiles() -> bool:
 	return _sync_tiles
 
 func _open_remove_confirm_popup() -> void:
+	if not _cur_item_data.has(_item_id):
+		return
 	var confirm_popup: ConfirmPopup = preload("res://common/popups/confirm_popup.tscn").instantiate()
 	if not confirm_popup.add_to_tree():
 		return
