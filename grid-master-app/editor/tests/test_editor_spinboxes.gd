@@ -168,3 +168,101 @@ func test_editor_wide_2_new_tile_popup_uses_spinbox_for_numeric_attributes() -> 
 	assert_typeof(data["movement"], TYPE_INT)
 	assert_almost_eq(data["bonus"], 1.5, 0.001)
 	assert_typeof(data["bonus"], TYPE_FLOAT)
+
+
+func test_settings_popup_rejects_out_of_range_after_focus_loss_and_preserves_large_maps() -> void:
+	var prev_manager := Global.popup_manager
+	var manager := PopupManager.new()
+	add_child_autofree(manager)
+
+	var painter: MapPainter = preload("res://editor/editors/map_editor_refactor/user_interfaces/map_painter.tscn").instantiate()
+	add_child_autofree(painter)
+	painter.init_painter(10, 10)
+	painter.add_layer(MapAttributes.STRATEGIC_TEXTURE_ID, MapAttributes.STRATEGIC_TILE_ID)
+
+	painter._settings_button.pressed.emit()
+	var popup: SettingsPopup = manager._popups.get("settings_popup")
+	assert_not_null(popup)
+	if popup == null:
+		Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
+		return
+
+	var width_spin: SpinBox = popup._tiledata_ui_map["width"] as SpinBox
+	for bad_text in ["0", "500"]:
+		width_spin.get_line_edit().grab_focus()
+		width_spin.get_line_edit().text = bad_text
+		width_spin.apply()
+		popup._save_button.grab_focus()
+		popup._save_button.pressed.emit()
+		assert_eq(Vector2i(painter._width, painter._height), Vector2i(10, 10), "Out-of-range '%s' must not resize map" % bad_text)
+		assert_false(popup.is_queued_for_deletion(), "Popup should stay open on invalid dimension '%s'" % bad_text)
+		var dialog: AcceptDialog = popup.get_children().back() as AcceptDialog
+		assert_not_null(dialog)
+		if dialog != null:
+			dialog.hide()
+			dialog.confirmed.emit()
+		await wait_process_frames(1)
+	popup._cancel_button.pressed.emit()
+	await wait_process_frames(1)
+
+	# Large existing map (> 200) keeps its current width when renamed via Settings.
+	painter.resize(250, 2)
+	painter._settings_button.pressed.emit()
+	popup = manager._popups.get("settings_popup")
+	assert_not_null(popup)
+	if popup != null:
+		assert_eq(int((popup._tiledata_ui_map["width"] as SpinBox).value), 250)
+		(popup._tiledata_ui_map["map_name"] as LineEdit).text = "Wide Map"
+		popup._save_button.pressed.emit()
+		await wait_process_frames(1)
+		assert_eq(Vector2i(painter._width, painter._height), Vector2i(250, 2))
+		assert_eq(painter.get_map_name(), "Wide Map")
+
+	Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
+
+
+func test_shrink_blocked_by_placement_check_does_not_open_shrink_confirm() -> void:
+	var prev_manager := Global.popup_manager
+	var manager := PopupManager.new()
+	add_child_autofree(manager)
+
+	var painter: MapPainter = preload("res://editor/editors/map_editor_refactor/user_interfaces/map_painter.tscn").instantiate()
+	add_child_autofree(painter)
+	painter.init_painter(4, 4)
+	painter.add_layer(MapAttributes.STRATEGIC_TEXTURE_ID, MapAttributes.STRATEGIC_TILE_ID)
+	painter.get_layer(0).setItem(3, 3, {MapAttributes.STRATEGIC_TILE_ID: "Forest"})
+	var check_called := [false]
+	painter.can_resize_from_settings = func(_new_size: Vector2i) -> bool:
+		check_called[0] = true
+		return false
+
+	painter._settings_button.pressed.emit()
+	var popup: SettingsPopup = manager._popups.get("settings_popup")
+	(popup._tiledata_ui_map["width"] as SpinBox).value = 2
+	(popup._tiledata_ui_map["height"] as SpinBox).value = 2
+	popup._save_button.pressed.emit()
+	await wait_process_frames(1)
+
+	assert_true(check_called[0])
+	assert_eq(Vector2i(painter._width, painter._height), Vector2i(4, 4))
+	for child in painter.get_children():
+		assert_false(child is ConfirmationDialog, "Placement-blocked shrink must not stack a shrink confirmation dialog")
+
+	Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
+
+
+func test_game_rules_import_sanitizes_invalid_and_out_of_range_combat_rounds() -> void:
+	var rules: GameRules = preload("res://editor/editors/game_editor/game_rules.tscn").instantiate()
+	add_child_autofree(rules)
+
+	rules.import({"combat_rounds": null})
+	assert_eq(int(rules._combat_speed_ui.value), 4)
+	assert_eq(rules.get_rules()["combat_rounds"], 4)
+
+	rules.import({"combat_rounds": "many"})
+	assert_eq(int(rules._combat_speed_ui.value), 4)
+	assert_eq(rules.get_rules()["combat_rounds"], 4)
+
+	rules.import({"combat_rounds": 0})
+	assert_eq(int(rules._combat_speed_ui.value), 1)
+	assert_eq(rules.get_rules()["combat_rounds"], 1)

@@ -178,9 +178,10 @@ func _has_valid_attributes(
 
 #completely recreates the lib items based on the array
 #data is an array of datapoints (Dictionary[String, Variant])
-func initialize_lib_items(data: Array[Variant]) -> void: 
+func initialize_lib_items(data: Array[Variant]) -> void:
+	clear_selection()
 	_clear_items()
-	for datapoint in data: 
+	for datapoint in data:
 		_add_lib_item(datapoint)
 
 

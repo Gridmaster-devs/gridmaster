@@ -154,13 +154,33 @@ func get_map_name() -> String:
 	return _map_name
 
 
+func _brush_matches_removed_item(item: Dictionary, item_id: String, item_id_value: Variant, layer_id: int) -> bool:
+	if _input_state != InputState.PAINT or _active_layer != layer_id:
+		return false
+	var matches_id: bool = (
+		(_overwrite_attribute_list.has(item_id) and _overwrite_attribute_list[item_id] == item_id_value)
+		or (_addable_attribute_list.has(item_id) and _addable_attribute_list[item_id] == item_id_value)
+	)
+	if not matches_id:
+		return false
+	for owner_key: String in [MapAttributes.UNIT_PLAYER_ID, MapAttributes.UNIT_TEAM_ID]:
+		if item.has(owner_key):
+			var active_val: Variant = _overwrite_attribute_list.get(owner_key, _addable_attribute_list.get(owner_key))
+			if active_val != item[owner_key]:
+				return false
+	return true
+
+
 func remove_lib_item(lib_name: String, item_id: String, item_id_value: Variant, layer_id: int) -> void:
 	if _lib_items_data.has(lib_name):
 		var lib_items = _lib_items_data[lib_name]
 		var removed: bool = false
+		var reset_brush: bool = false
 		for item in lib_items.duplicate():
 			if item is Dictionary:
 				if item.has(item_id) and item[item_id] == item_id_value:
+					if _brush_matches_removed_item(item, item_id, item_id_value, layer_id):
+						reset_brush = true
 					#remove the matching tiles from the map
 					var required_attributes: Dictionary[String, Variant] = {}
 					if item.has(MapAttributes.UNIT_PLAYER_ID):
@@ -173,6 +193,8 @@ func remove_lib_item(lib_name: String, item_id: String, item_id_value: Variant, 
 					removed = true
 		if removed:
 			_paint_libraries[lib_name].initialize_lib_items(lib_items)
+			if reset_brush:
+				set_to_default_state()
 
 
 ##State incrementing / decremeneting functions

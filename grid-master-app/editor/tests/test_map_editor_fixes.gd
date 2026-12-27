@@ -206,3 +206,82 @@ func test_map_21_tactical_warnings_shown_up_front() -> void:
 	var tac_lib: PaintLibrary = map_editor._strategic_painter._paint_libraries[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME]
 	assert_true(tac_lib._name_ui.has_node("UnusedFeatureWarning"), "Tactical Library heading should show warning up front")
 	assert_true(tac_lib._new_button.has_node("UnusedFeatureWarning"), "Tactical Library New button should show warning up front")
+
+
+func test_deleting_selected_tile_disarms_brush_and_rebuilding_clears_selection() -> void:
+	var prev_manager := Global.popup_manager
+	var manager := PopupManager.new()
+	add_child_autofree(manager)
+
+	var painter: MapPainter = preload("res://editor/editors/map_editor_refactor/user_interfaces/map_painter.tscn").instantiate()
+	add_child_autofree(painter)
+	painter.init_painter(3, 3)
+	var layer_id: int = painter.add_layer(MapAttributes.STRATEGIC_TEXTURE_ID, MapAttributes.STRATEGIC_TILE_ID)
+	painter.add_library(
+		MapAttributes.STRATEGIC_TILE_LIB_NAME,
+		MapAttributes.STRATEGIC_TILE_LIB_OVERWRITE,
+		MapAttributes.STRATEGIC_TILE_LIB_ADD,
+		MapAttributes.STRATEGIC_TILE_LIB_TEXTURE_ID,
+		MapAttributes.STRATEGIC_TILE_LIB_ITEM_ID,
+		layer_id,
+		true,
+		true,
+	)
+	var library: PaintLibrary = painter._paint_libraries[MapAttributes.STRATEGIC_TILE_LIB_NAME]
+	var grass: Dictionary[String, Variant] = {
+		"name": "Grass", "protection": 0, "movement": 1, "hiding": 0, "texture": _make_tile_texture(Color.GREEN)
+	}
+	var rock: Dictionary[String, Variant] = {
+		"name": "Rock", "protection": 2, "movement": 2, "hiding": 0, "texture": _make_tile_texture(Color.GRAY)
+	}
+	painter.add_new_lib_item(grass, MapAttributes.STRATEGIC_TILE_LIB_NAME)
+	painter.add_new_lib_item(rock, MapAttributes.STRATEGIC_TILE_LIB_NAME)
+
+	# Selecting Grass arms brush; deleting Grass must disarm the brush.
+	library._items[0].get_button().pressed.emit()
+	assert_eq(painter._input_state, MapPainter.InputState.PAINT)
+	library._remove_button.pressed.emit()
+	var confirm: ConfirmPopup = manager._popups.get("ok_popup")
+	confirm._ok_button.pressed.emit()
+	await wait_process_frames(1)
+
+	assert_eq(painter._input_state, MapPainter.InputState.INTERACT, "Deleting the armed tile must disarm PAINT mode")
+	assert_null(painter._paint_tex, "Deleting the armed tile must clear active brush texture")
+
+	# Rebuilding a library clears stale selection and disables REMOVE.
+	library._items[0].get_button().pressed.emit()
+	assert_false(library._remove_button.disabled)
+	library.initialize_lib_items([rock])
+	assert_true(library._cur_item_data.is_empty(), "Rebuilding library must clear stale _cur_item_data")
+	assert_true(library._remove_button.disabled, "Rebuilding library must disable REMOVE")
+
+	Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
+
+
+func test_selecting_item_in_sibling_library_clears_previous_library_selection() -> void:
+	var map_editor: MapEditor = preload("res://editor/editors/map_editor_refactor/map_editor.tscn").instantiate()
+	add_child_autofree(map_editor)
+
+	var painter: MapPainter = map_editor._strategic_painter
+	var tile_lib: PaintLibrary = painter._paint_libraries[MapAttributes.STRATEGIC_TILE_LIB_NAME]
+	var tac_lib: PaintLibrary = painter._paint_libraries[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME]
+
+	var grass: Dictionary[String, Variant] = {
+		"name": "Grass", "protection": 0, "movement": 1, "hiding": 0, "texture": _make_tile_texture(Color.GREEN)
+	}
+	var tac_preview: Dictionary[String, Variant] = {
+		MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID: "Arena",
+		MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID: _make_tile_texture(Color.BLUE),
+	}
+	painter.add_new_lib_item(grass, MapAttributes.STRATEGIC_TILE_LIB_NAME)
+	painter.add_new_lib_item(tac_preview, MapAttributes.STRATEGIC_TACTICAL_LIB_NAME)
+
+	tile_lib._items[0].get_button().pressed.emit()
+	assert_false(tile_lib._remove_button.disabled)
+	assert_true((tile_lib._items[0].get_button() as Button).button_pressed)
+
+	tac_lib._items[0].get_button().pressed.emit()
+	assert_true(tile_lib._cur_item_data.is_empty(), "Selecting a sibling library item must clear the previous library selection")
+	assert_true(tile_lib._remove_button.disabled, "Previous library REMOVE should disable")
+	assert_false((tile_lib._items[0].get_button() as Button).button_pressed, "Previous library button should untoggle")
+	assert_false(tac_lib._remove_button.disabled)

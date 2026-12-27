@@ -11,6 +11,7 @@ const MAX_MAP_DIMENSION: int = 200
 
 var _tiledata_ui_map: Dictionary[String, Node]
 var _settings_types: Dictionary[String, Variant]
+var _int_max_bounds: Dictionary[String, int] = {}
 var tooltip_context: String = "map"
 
 signal saved(data: Dictionary[String, Variant])
@@ -53,7 +54,9 @@ func _init_ui(settings_types: Dictionary[String, Variant]) -> void:
 		##checks what type of attribute the current value in the dictionary is
 		##and approriately creates a matching ui element
 		if value is int:
-			tile_attribute_value_ui = _create_spin_box(float(value), true)
+			var max_dim: int = maxi(MAX_MAP_DIMENSION, int(value))
+			_int_max_bounds[key] = max_dim
+			tile_attribute_value_ui = _create_spin_box(float(value), true, max_dim)
 		elif value is float:
 			tile_attribute_value_ui = _create_spin_box(value, false)
 		elif value is String:
@@ -75,15 +78,15 @@ func _create_line_edit(placeholder: String = "") -> LineEdit:
 		return line_edit
 
 
-func _create_spin_box(default_value: float, is_int: bool) -> SpinBox:
+func _create_spin_box(default_value: float, is_int: bool, int_max: int = MAX_MAP_DIMENSION) -> SpinBox:
 	var spin_box := SpinBox.new()
 	if is_int:
 		spin_box.min_value = float(MIN_MAP_DIMENSION)
-		spin_box.max_value = float(MAX_MAP_DIMENSION)
+		spin_box.max_value = float(int_max)
 		spin_box.step = 1.0
 		spin_box.rounded = true
-		spin_box.allow_greater = false
-		spin_box.allow_lesser = false
+		spin_box.allow_greater = true
+		spin_box.allow_lesser = true
 		spin_box.value = clampf(default_value, spin_box.min_value, spin_box.max_value)
 	else:
 		spin_box.min_value = -9999.0
@@ -114,7 +117,8 @@ func get_settings_data() -> Dictionary[String, Variant]:
 				if not text.is_valid_int() or text.lstrip("+-0").length() > 10:
 					return {}
 				var dimension: int = int(text)
-				if dimension < MIN_MAP_DIMENSION or dimension > MAX_MAP_DIMENSION:
+				var max_dim: int = _int_max_bounds.get(key, MAX_MAP_DIMENSION)
+				if dimension < MIN_MAP_DIMENSION or dimension > max_dim:
 					return {}
 				spin_box.value = float(dimension)
 				out_dict[key] = dimension
@@ -123,19 +127,8 @@ func get_settings_data() -> Dictionary[String, Variant]:
 					return {}
 				spin_box.value = float(text)
 				out_dict[key] = float(text)
-		elif ui_value is LineEdit:
-			if value is int:
-				var text: String = ui_value.text.strip_edges()
-				if not text.is_valid_int() or text.lstrip("+-0").length() > 10:
-					return {}
-				var dimension: int = int(text)
-				if dimension < MIN_MAP_DIMENSION or dimension > MAX_MAP_DIMENSION:
-					return {}
-				out_dict[key] = dimension
-			elif value is float:
-				out_dict[key] = float(ui_value.text)
-			elif value is String:
-				out_dict[key] = String(ui_value.text)
+		elif ui_value is LineEdit and value is String:
+			out_dict[key] = String(ui_value.text)
 	return out_dict
 
 
@@ -143,9 +136,12 @@ func get_settings_data() -> Dictionary[String, Variant]:
 func on_save() -> void:
 	var settings: Dictionary[String, Variant] = get_settings_data()
 	if settings.is_empty():
+		var max_dim: int = MAX_MAP_DIMENSION
+		for bound: int in _int_max_bounds.values():
+			max_dim = maxi(max_dim, bound)
 		var dialog: AcceptDialog = AcceptDialog.new()
 		dialog.title = "Invalid map dimensions"
-		dialog.dialog_text = "Enter whole numbers from %d to %d for width and height." % [MIN_MAP_DIMENSION, MAX_MAP_DIMENSION]
+		dialog.dialog_text = "Enter whole numbers from %d to %d for width and height." % [MIN_MAP_DIMENSION, max_dim]
 		dialog.confirmed.connect(dialog.queue_free)
 		dialog.canceled.connect(dialog.queue_free)
 		add_child(dialog)

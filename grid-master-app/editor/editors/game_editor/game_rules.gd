@@ -98,10 +98,6 @@ func _init_resource_uis() -> void:
 func _rule_changed(rule_value: Variant, rule_id: String) -> void:
 	_rules[rule_id] = rule_value
 	rules_changed.emit(_rules)
-	
-func _integer_rule_changed(raw_rule_value: String, rule_id: String) -> void:
-	_rules[rule_id] = int(raw_rule_value)
-	rules_changed.emit(_rules)
 
 
 func _spinbox_rule_changed(raw_rule_value: float, rule_id: String) -> void:
@@ -207,9 +203,15 @@ func import(new_rules: Dictionary[String, Variant]) -> void:
 		if _rule_uis.has(rule):
 			var ui: Control = _rule_uis[rule]
 			if ui is SpinBox:
-				ui.set_value_no_signal(clampf(float(_rules[rule]), ui.min_value, ui.max_value))
-			elif ui is LineEdit:
-				ui.text = str(_rules[rule])
+				var raw: Variant = _rules[rule]
+				var parsed: float = 4.0
+				if raw is int or raw is float:
+					parsed = float(raw)
+				elif raw is String and (raw as String).strip_edges().is_valid_float():
+					parsed = float((raw as String).strip_edges())
+				var clamped: float = clampf(parsed, ui.min_value, ui.max_value)
+				ui.set_value_no_signal(clamped)
+				_rules[rule] = int(round(clamped))
 	rules_changed.emit(_rules)
 
 ## Returns the names of the defined resources. Empty (None) slots and duplicates are skipped.

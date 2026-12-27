@@ -117,13 +117,8 @@ func get_tile_data() -> Dictionary[String, Variant]:
 				out_dict[key] = int(round(spin_box.value))
 			elif value is float:
 				out_dict[key] = float(spin_box.value)
-		elif ui_value is LineEdit:
-			if value is int:
-				out_dict[key] = int(ui_value.text)
-			elif value is float:
-				out_dict[key] = float(ui_value.text)
-			elif value is String:
-				out_dict[key] = String(ui_value.text)
+		elif ui_value is LineEdit and value is String:
+			out_dict[key] = String(ui_value.text)
 		elif ui_value is HBoxContainer:
 			out_dict[key] = ui_value.get_texture()
 	return out_dict

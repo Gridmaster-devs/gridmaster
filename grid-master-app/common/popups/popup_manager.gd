@@ -2,7 +2,6 @@ extends Control
 class_name PopupManager
 
 var _popups: Dictionary[String, Node]
-var _containers: Dictionary[String, Container]
 var _popup_containers: Dictionary[PopupWindow, Container]
 
 func _ready() -> void:
@@ -20,11 +19,6 @@ func _prune_invalid_popups() -> void:
 		var tracked: Node = _popups[popup_name]
 		if not is_instance_valid(tracked) or tracked.is_queued_for_deletion():
 			_popups.erase(popup_name)
-			if _containers.has(popup_name):
-				var container: Container = _containers[popup_name]
-				_containers.erase(popup_name)
-				if is_instance_valid(container) and not container.is_queued_for_deletion():
-					container.queue_free()
 	for tracked_popup: PopupWindow in _popup_containers.keys():
 		if not is_instance_valid(tracked_popup) or tracked_popup.is_queued_for_deletion():
 			var container: Container = _popup_containers[tracked_popup]
@@ -60,7 +54,6 @@ func add_popup(popup: PopupWindow) -> bool:
 	add_child(new_cont)
 	add_child(popup)
 	_popups[popup_name] = popup
-	_containers[popup_name] = new_cont
 	_popup_containers[popup] = new_cont
 	_update_state()
 	return true
@@ -85,8 +78,6 @@ func close_popup(popup: PopupWindow) -> void:
 	if _popup_containers.has(popup):
 		var container: Container = _popup_containers[popup]
 		_popup_containers.erase(popup)
-		if _containers.get(popup_name) == container:
-			_containers.erase(popup_name)
 		if is_instance_valid(container) and not container.is_queued_for_deletion():
 			container.queue_free()
 	if _popups.get(popup_name) == popup:

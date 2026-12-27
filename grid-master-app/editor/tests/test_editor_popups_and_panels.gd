@@ -100,3 +100,14 @@ func test_r8_move_cost_warning_is_readable_in_both_themes() -> void:
 		var panel_style: StyleBoxFlat = EditorThemes.ACTIVE.get_stylebox("panel", "PanelContainer") as StyleBoxFlat
 		var contrast := _contrast_ratio(fg, panel_style.bg_color)
 		assert_gt(contrast, 4.5, "Warning contrast too low (%.2f) in light_mode=%s" % [contrast, light_mode])
+
+
+func test_popup_window_frees_itself_when_popup_manager_is_missing() -> void:
+	var prev_manager := Global.popup_manager
+	Global.popup_manager = null
+	var popup: ConfirmPopup = preload("res://common/popups/confirm_popup.tscn").instantiate()
+	assert_false(popup.add_to_tree())
+	assert_true(popup.is_queued_for_deletion(), "Popup should queue_free when PopupManager is missing")
+	await wait_process_frames(1)
+	assert_false(is_instance_valid(popup), "Queued popup should be freed on the next frame")
+	Global.popup_manager = prev_manager if is_instance_valid(prev_manager) else null
