@@ -401,7 +401,7 @@ func save_to_file() -> void:
 		and not _sync_map(strategic_map)
 	):
 		return
-	MapEditor.confirm_unpainted_tiles(self, strategic_map.get_attribute_grids()[0], _download_game.bind(map))
+	MapEditor.confirm_unpainted_tiles(self, strategic_map.get_attribute_grids()[0], _download_game.bind(map), _unit_painter.get_layer(_unit_layer_id))
 
 
 func _download_game(map: MapResource) -> void:
@@ -435,6 +435,9 @@ func _on_game_resource_load_failed(reason: String) -> void:
 
 
 func _on_game_resource_uploaded(resource: Resource) -> void:
+	if resource is MapResource:
+		_show_import_error("Map file", "This file is only a map. Open it with Load in the Map Editor.")
+		return
 	if resource is not GameDefinitionResource:
 		_show_import_error("Invalid game file", "Select a Gridmaster game definition.")
 		return

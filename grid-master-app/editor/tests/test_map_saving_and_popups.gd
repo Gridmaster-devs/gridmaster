@@ -208,3 +208,119 @@ func test_saving_tile_while_color_picker_is_open() -> void:
 	await wait_process_frames(1)
 	assert_eq(painter._lib_items_data[library_name].size(), 1)
 	assert_eq(Global.popup_manager.get_child_count(), 0, "The color picker closes with the tile popup")
+
+
+#Test that the save warning counts the units that stand on unpainted tiles
+func test_unpainted_warning_counts_units_on_those_tiles() -> void:
+	await load_shared_unit_game()
+	var units: Array2D = game_editor._unit_painter.get_layer(game_editor._unit_layer_id)
+	var terrain: MapLayer = map_editor._strategic_painter.layers[0]
+	var free_tile: Vector2i = Vector2i(-1, -1)
+	var occupied_tile: Vector2i = Vector2i(-1, -1)
+	for x in units.width:
+		for y in units.height:
+			if units.getItem(x, y).has("unit"):
+				occupied_tile = Vector2i(x, y)
+			else:
+				free_tile = Vector2i(x, y)
+	terrain.erase_tile(free_tile)
+	game_editor.save_to_file()
+	var dialog: AcceptDialog = find_dialog(game_editor)
+	assert_string_contains(dialog.dialog_text, "map: 1.")
+	assert_false(dialog.dialog_text.contains("Units already on them"))
+	dialog.free()
+
+	terrain.erase_tile(occupied_tile)
+	game_editor.save_to_file()
+	dialog = find_dialog(game_editor)
+	assert_string_contains(dialog.dialog_text, "map: 2.")
+	assert_string_contains(dialog.dialog_text, "Units already on them: 1.")
+
+
+#Test that a removed tile can't be painted anymore, and that removing it doesn't affect another tile's brush
+func test_removed_tile_cannot_be_painted() -> void:
+	var painter: MapPainter = map_editor._strategic_painter
+	var library_name: String = MapAttributes.STRATEGIC_TILE_LIB_NAME
+	map_editor.load_map_from_resource(ChessGame.map)
+	var library: PaintLibrary = painter._paint_libraries[library_name]
+	var first_name: String = painter._lib_items_data[library_name][0]["name"]
+	var second_name: String = painter._lib_items_data[library_name][1]["name"]
+
+	library._items[1].get_button().pressed.emit()
+	painter.remove_lib_item(library_name, "name", first_name, 0)
+	assert_eq(painter._input_state, MapPainter.InputState.PAINT)
+	assert_eq(painter._overwrite_attribute_list.get("name"), second_name)
+
+	library._on_remove_confirm()
+	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
+	assert_null(painter._paint_tex)
+	assert_true(painter._overwrite_attribute_list.is_empty())
+	assert_true(library._cur_item_data.is_empty())
+
+#Test that a removed tactical map can't be painted anymore
+func test_removed_tactical_map_cannot_be_painted() -> void:
+	map_editor._on_tactical_map_saved("Cave")
+	map_editor._change_map_mode()
+	var painter: MapPainter = map_editor._strategic_painter
+	var library: PaintLibrary = painter._paint_libraries[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME]
+	library._items[0].get_button().pressed.emit()
+	assert_eq(painter._input_state, MapPainter.InputState.PAINT)
+	library._on_remove_confirm()
+	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
+
+#Test that removing one player's unit keeps another player's unit of the same type on the brush
+func test_removing_unit_keeps_other_players_brush() -> void:
+	await load_shared_unit_game()
+	var painter: MapPainter = game_editor._unit_painter
+	select_unit("White", "Black Pawn")
+	painter.remove_lib_item("Black", "unit", "Black Pawn", game_editor._unit_layer_id)
+	assert_eq(painter._input_state, MapPainter.InputState.PAINT)
+	painter.remove_lib_item("White", "unit", "Black Pawn", game_editor._unit_layer_id)
+	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
+
+
+#Test that a game file opened with the map editor's Load can be opened in the game editor
+func test_map_editor_offers_to_open_a_game_file() -> void:
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	var layer: Array2D = map_editor.get_map_layer()
+	map_editor._ftm.resource_uploaded.emit(ChessGame.duplicate_deep())
+	var dialog: AcceptDialog = find_dialog(map_editor)
+	assert_true(dialog is ConfirmationDialog)
+	if dialog is not ConfirmationDialog:
+		return
+	dialog.canceled.emit()
+	await wait_process_frames(2)
+	assert_same(map_editor.get_map_layer(), layer)
+	assert_eq(tabs.get_current_tab_control(), map_editor)
+	assert_eq(game_editor.get_game_name(), "")
+
+	map_editor._ftm.resource_uploaded.emit(ChessGame.duplicate_deep())
+	find_dialog(map_editor).get_ok_button().pressed.emit()
+	await wait_process_frames(2)
+	assert_eq(tabs.get_current_tab_control(), game_editor)
+	assert_eq(game_editor.get_game_name(), ChessGame.game_name)
+	assert_eq(map_editor.get_map_layer().width, ChessGame.map.get_strategic_map().get_width())
+	var get_owner_and_unit: Callable = func(cell: Dictionary) -> Array: return [cell.get("player"), cell.get("unit")]
+	assert_eq(
+		game_editor._unit_painter.get_layer(game_editor._unit_layer_id).internal_array.map(get_owner_and_unit),
+		ChessGame.unit_layer.internal_array.map(get_owner_and_unit)
+	)
+
+#Test that a broken game file opened from the map editor is refused without changing anything
+func test_map_editor_refuses_a_broken_game_file() -> void:
+	tabs.current_tab = tabs.get_tab_idx_from_control(map_editor)
+	var layer: Array2D = map_editor.get_map_layer()
+	map_editor._ftm.resource_uploaded.emit(GameDefinitionResource.new())
+	var dialog: AcceptDialog = find_dialog(map_editor)
+	assert_not_null(dialog)
+	if dialog == null:
+		return
+	dialog.get_ok_button().pressed.emit()
+	await wait_process_frames(2)
+	assert_not_null(find_dialog(game_editor))
+	assert_same(map_editor.get_map_layer(), layer)
+
+#Test that the game editor tells where a map file can be opened
+func test_game_editor_tells_where_to_open_a_map_file() -> void:
+	game_editor.ftm.resource_uploaded.emit(ChessGame.map)
+	assert_string_contains(find_dialog(game_editor).dialog_text, "Map Editor")
