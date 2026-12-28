@@ -278,6 +278,20 @@ func test_removing_unit_keeps_other_players_brush() -> void:
 	painter.remove_lib_item("White", "unit", "Black Pawn", game_editor._unit_layer_id)
 	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
 
+#Test that a unit placed before its team was renamed is still removed from the map and the brush
+func test_removing_unit_after_team_rename() -> void:
+	await load_shared_unit_game()
+	place_unit("Black", "Black Pawn", Vector2i(0, 0))
+	for team_ui in game_editor._team_uis:
+		if team_ui.get_team_name() == game_editor._unit_painter._overwrite_attribute_list["team"]:
+			team_ui.name_changed.emit("Renamed")
+	game_editor._sync_player_libraries()
+	assert_eq(game_editor._unit_painter._lib_items_data["Black"][0]["team"], "Renamed")
+	select_unit("Black", "Black Pawn")
+	game_editor._unit_painter.remove_lib_item("Black", "unit", "Black Pawn", game_editor._unit_layer_id)
+	assert_eq(count_placements("Black", "Black Pawn"), 0)
+	assert_eq(game_editor._unit_painter._input_state, MapPainter.InputState.INTERACT)
+
 
 #Test that a game file opened with the map editor's Load can be opened in the game editor
 func test_map_editor_offers_to_open_a_game_file() -> void:

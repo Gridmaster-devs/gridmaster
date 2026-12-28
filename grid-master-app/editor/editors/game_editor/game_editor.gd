@@ -181,6 +181,18 @@ func _sync_player_libraries() -> void:
 	for player_name in lib_names: 
 		if !new_lib_names.has(player_name):
 			_unit_painter.remove_library(player_name)
+	_sync_placement_teams()
+
+# Placed units store the team name from when they were placed. Update it after the team was
+# renamed or the player changed teams, so that the units still match their player's library.
+func _sync_placement_teams() -> void:
+	var team_names: Dictionary[String, String] = {}
+	for player in _players:
+		if player.get_team() != null:
+			team_names[player.get_name()] = player.get_team().get_name()
+	for cell: Dictionary in _unit_painter.get_layer(_unit_layer_id).internal_array:
+		if team_names.has(cell.get(MapAttributes.UNIT_PLAYER_ID, "")):
+			cell[MapAttributes.UNIT_TEAM_ID] = team_names[cell[MapAttributes.UNIT_PLAYER_ID]]
 
 #teams#
 func _add_new_team() -> TeamUi: 
