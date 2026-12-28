@@ -285,3 +285,58 @@ func test_selecting_item_in_sibling_library_clears_previous_library_selection() 
 	assert_true(tile_lib._remove_button.disabled, "Previous library REMOVE should disable")
 	assert_false((tile_lib._items[0].get_button() as Button).button_pressed, "Previous library button should untoggle")
 	assert_false(tac_lib._remove_button.disabled)
+
+
+func test_map8_tool_buttons_track_active_state_and_clear_library_selection() -> void:
+	var map_editor: MapEditor = preload("res://editor/editors/map_editor_refactor/map_editor.tscn").instantiate()
+	add_child_autofree(map_editor)
+
+	var painter: MapPainter = map_editor._strategic_painter
+	var tile_lib: PaintLibrary = painter._paint_libraries[MapAttributes.STRATEGIC_TILE_LIB_NAME]
+	var grass: Dictionary[String, Variant] = {
+		"name": "Grass", "protection": 0, "movement": 1, "hiding": 0, "texture": _make_tile_texture(Color.GREEN)
+	}
+	painter.add_new_lib_item(grass, MapAttributes.STRATEGIC_TILE_LIB_NAME)
+
+	# Starts in INTERACT mode.
+	assert_true(painter._interact_button.toggle_mode)
+	assert_true(painter._erase_button.toggle_mode)
+	assert_true(painter._interact_button.button_pressed, "INTERACT should start pressed")
+	assert_false(painter._erase_button.button_pressed, "ERASE should start unpressed")
+
+	# Picking a tile untoggles both tool buttons.
+	tile_lib._items[0].get_button().pressed.emit()
+	assert_eq(painter._input_state, MapPainter.InputState.PAINT)
+	assert_false(painter._interact_button.button_pressed)
+	assert_false(painter._erase_button.button_pressed)
+	assert_true((tile_lib._items[0].get_button() as Button).button_pressed)
+
+	# Pressing ERASE latches ERASE and clears the library tile selection.
+	painter._erase_button.pressed.emit()
+	assert_eq(painter._input_state, MapPainter.InputState.ERASE)
+	assert_true(painter._erase_button.button_pressed)
+	assert_false(painter._interact_button.button_pressed)
+	assert_false((tile_lib._items[0].get_button() as Button).button_pressed)
+	assert_true(tile_lib._remove_button.disabled)
+
+	# Re-pressing ERASE keeps it latched on (never leaves zero active tools).
+	painter._erase_button.button_pressed = false
+	painter._erase_button.pressed.emit()
+	assert_true(painter._erase_button.button_pressed)
+
+	# Pressing INTERACT switches cleanly from ERASE to INTERACT.
+	painter._interact_button.pressed.emit()
+	assert_eq(painter._input_state, MapPainter.InputState.INTERACT)
+	assert_true(painter._interact_button.button_pressed)
+	assert_false(painter._erase_button.button_pressed)
+
+	# ToolToggleButton defines pressed styleboxes in both themes.
+	for light_mode in [false, true]:
+		EditorThemes.apply(light_mode)
+		assert_true(EditorThemes.ACTIVE.has_stylebox("pressed", "ToolToggleButton"))
+		assert_true(EditorThemes.ACTIVE.has_stylebox("hover_pressed", "ToolToggleButton"))
+		var style := EditorThemes.ACTIVE.get_stylebox("pressed", "ToolToggleButton") as StyleBoxFlat
+		assert_not_null(style)
+		if style != null:
+			assert_gt(style.border_width_left, 0)
+	EditorThemes.apply(false)

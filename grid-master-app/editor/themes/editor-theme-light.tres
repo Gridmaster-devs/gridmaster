@@ -124,6 +124,22 @@ corner_radius_top_right = 4
 corner_radius_bottom_right = 4
 corner_radius_bottom_left = 4
 
+[sub_resource type="StyleBoxFlat" id="ttbtn_pressed"]
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 6.0
+bg_color = Color(0.8, 0.9098, 1, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0, 0.498, 0.8314, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
 [sub_resource type="StyleBoxEmpty" id="cb_normal"]
 content_margin_left = 6.0
 content_margin_top = 4.0
@@ -790,5 +806,8 @@ VScrollBar/styles/scroll_focus = SubResource("sb_track")
 MapCanvas/base_type = &"Panel"
 MapCanvas/colors/grid_color = Color(0.5020, 0.5020, 0.5020, 1)
 MapCanvas/styles/panel = SubResource("map_canvas")
+ToolToggleButton/base_type = &"Button"
+ToolToggleButton/styles/hover_pressed = SubResource("ttbtn_pressed")
+ToolToggleButton/styles/pressed = SubResource("ttbtn_pressed")
 WarningLabel/base_type = &"Label"
 WarningLabel/colors/font_color = Color(0.58, 0.34, 0, 1)

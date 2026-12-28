@@ -77,6 +77,7 @@ func _ready() -> void:
 	TooltipHelper.apply(_settings_button, "painter", "settings")
 	TooltipHelper.apply($HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox/TileDescriptorContainer/Label, "painter", "tile_description_value")
 	_connect_ui()
+	_update_tool_buttons()
 	_apply_canvas_theme()
 
 func _notification(what: int) -> void:
@@ -461,12 +462,23 @@ func set_to_default_state() -> void:
 	_dragging_previous = Vector2i(-1, -1)
 
 
+func _update_tool_buttons() -> void:
+	if _interact_button != null:
+		_interact_button.set_pressed_no_signal(_input_state == InputState.INTERACT)
+	if _erase_button != null:
+		_erase_button.set_pressed_no_signal(_input_state == InputState.ERASE)
+
+
 #simple function to change current input state
 func _change_state(new_state: InputState) -> void:
 	_input_state = new_state
-	if new_state != InputState.PAINT && _highlight:
-		_highlight = false
-		_background_grid.regenerate(_width, _height)
+	_update_tool_buttons()
+	if new_state != InputState.PAINT:
+		for library: PaintLibrary in _paint_libraries.values():
+			library.clear_selection()
+		if _highlight:
+			_highlight = false
+			_background_grid.regenerate(_width, _height)
 
 
 ## Counts non-empty cells that would be discarded by resizing to new_size.
