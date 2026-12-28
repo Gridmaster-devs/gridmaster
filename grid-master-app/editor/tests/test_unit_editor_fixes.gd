@@ -129,7 +129,7 @@ func test_unit_11_save_refuses_empty_unit_name() -> void:
 	assert_not_null(dialog, "Saving with an empty unit name should show an AcceptDialog")
 
 
-func test_r2_remove_action_confirms_and_danger_button_is_red_at_rest() -> void:
+func test_r2_remove_action_confirms_and_danger_button_matches_button_at_rest() -> void:
 	var editor: UnitEditor = UNIT_EDITOR_SCENE.instantiate()
 	add_child_autofree(editor)
 	editor.tree_panel.add_unit()
@@ -151,16 +151,24 @@ func test_r2_remove_action_confirms_and_danger_button_is_red_at_rest() -> void:
 		await wait_process_frames(1)
 		assert_true(not is_instance_valid(card) or card.is_queued_for_deletion(), "Confirmed removal should delete action card")
 
-	# DangerButton has a red color at rest in both dark and light themes.
+	# DangerButton matches regular Button styling at rest in both dark and light themes.
 	for light_mode in [false, true]:
 		EditorThemes.apply(light_mode)
-		var font_color: Color = EditorThemes.ACTIVE.get_color("font_color", "DangerButton")
-		assert_gt(font_color.r, font_color.g + 0.25, "DangerButton font should be visibly red at rest in light_mode=%s" % [light_mode])
-		assert_true(EditorThemes.ACTIVE.has_stylebox("normal", "DangerButton"), "DangerButton should define a normal StyleBox in light_mode=%s" % [light_mode])
-		var normal_style := EditorThemes.ACTIVE.get_stylebox("normal", "DangerButton") as StyleBoxFlat
-		assert_not_null(normal_style)
-		if normal_style != null:
-			assert_gt(normal_style.border_color.r, normal_style.border_color.g + 0.25)
+		assert_eq(
+			EditorThemes.ACTIVE.get_type_variation_base("DangerButton"),
+			&"Button",
+			"DangerButton should inherit Button in light_mode=%s" % [light_mode]
+		)
+		assert_eq(
+			EditorThemes.ACTIVE.get_color("font_color", "DangerButton"),
+			EditorThemes.ACTIVE.get_color("font_color", "Button"),
+			"DangerButton font should match Button at rest in light_mode=%s" % [light_mode]
+		)
+		assert_false(
+			EditorThemes.ACTIVE.has_stylebox("normal", "DangerButton"),
+			"DangerButton should not override Button's normal StyleBox in light_mode=%s" % [light_mode]
+		)
+	EditorThemes.apply(false)
 
 
 func test_r3_unit_description_does_not_trap_tab_focus() -> void:
