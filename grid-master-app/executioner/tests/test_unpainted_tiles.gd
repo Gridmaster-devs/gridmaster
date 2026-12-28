@@ -111,6 +111,14 @@ func test_unusable_texture_keeps_all_tile_types():
 	for x in 5:
 		assert_not_null(grid.getTileType(x, 0).texture)
 
+#Test that tile types without a texture share one image, so a small file can't fill the server's memory
+func test_tile_types_without_texture_share_one_image():
+	var tiles: Array = [{"name": "Grass"}, {"name": "Rock"}, {}]
+	var grid: GameGrid = GameGrid.initFromMapResource(create_map(3, 1, tiles))
+	assert_not_null(grid.getTileType(0, 0).texture)
+	assert_same(grid.getTileType(1, 0).texture, grid.getTileType(0, 0).texture)
+	assert_same(grid.getTileType(2, 0).texture, grid.getTileType(0, 0).texture)
+
 #Test that a partly painted game survives the upload format and loads
 func test_partly_painted_game_loads_after_upload():
 	var game: GameDefinitionResource = ProductionGame.duplicate_deep()

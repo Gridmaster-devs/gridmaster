@@ -133,7 +133,7 @@ func _on_game_upload_requested(peer_id: int, file_data: PackedByteArray) -> void
 	var new_state := ServerState.new(game_def)
 	if new_state.data_manager == null or new_state.data_manager.get_grid() == null:
 		GML.log("[Upload] Couldn't set up a game from '%s'." % game_name, GML.LogLevel.ERROR)
-		_reject_upload(peer_id, "The server couldn't set up a game from this file. Check that its map has terrain.")
+		_reject_upload(peer_id, "The server couldn't set up a game from this file. Check that its map has terrain and that its placed units and their players still exist.")
 		return
 	server_state = new_state
 	_game_file_bytes = file_data
