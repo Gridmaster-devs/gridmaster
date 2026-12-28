@@ -203,6 +203,7 @@ func _open_item_dropdown() -> void:
 func _remove_item() -> void: 
 	if _cur_item_data.has(_item_id):
 		lib_item_removed.emit(_name, _item_id, _cur_item_data[_item_id], _layer_id)
+		clear_selection()
 
 
 ##getters / setters
