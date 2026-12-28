@@ -139,7 +139,8 @@ func test_game_without_terrain_is_refused():
 		grid.internal_array[i] = empty_tile
 	assert_null(GameDataManager.initFromGameDefinition(game))
 
-	var previous_popup_manager := Global.popup_manager
+	# An earlier test can have freed its popup manager.
+	var previous_popup_manager: PopupManager = Global.popup_manager if is_instance_valid(Global.popup_manager) else null
 	var game_master: GameMaster = preload("res://executioner/main/game_master/GameMaster.tscn").instantiate()
 	add_child(game_master)
 	game_master.local_init_game(game)
