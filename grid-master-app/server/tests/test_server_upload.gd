@@ -51,6 +51,17 @@ func test_game_without_terrain_is_refused() -> void:
 		terrain.internal_array[i] = empty_tile
 	assert_upload_refused(encode(game), "map has terrain")
 
+#Test that a game is refused if a placed unit's type or player doesn't exist. The setup has to notice
+#it itself, because a script error doesn't stop it in release builds
+func test_game_with_unknown_placed_unit_is_refused() -> void:
+	for key: String in [MapAttributes.UNIT_UNIT_LIB_ITEM_ID, MapAttributes.UNIT_PLAYER_ID]:
+		recorder.sent.clear()
+		var game: GameDefinitionResource = GAME.duplicate_deep()
+		var placed: Array = game.unit_layer.internal_array.filter(func(cell: Dictionary) -> bool: return cell.has(key))
+		assert_gt(placed.size(), 0)
+		placed[0][key] = "Missing"
+		assert_upload_refused(encode(game), "placed units and their players")
+
 #Test that a file that isn't a game doesn't replace the server's game
 func test_unreadable_file_is_refused() -> void:
 	assert_upload_refused("not a game".to_utf8_buffer(), "not valid JSON")

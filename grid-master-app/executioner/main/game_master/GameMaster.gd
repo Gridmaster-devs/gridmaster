@@ -116,7 +116,7 @@ func local_init_game(game_definition_resource: GameDefinitionResource) -> void:
 	if data_manager == null:
 		switch_gui_scene(LOAD_GAME_GUI, null)
 		ui_state = UIState.LOAD_GAME
-		_set_load_game_status("This game can't be played because its map has no terrain.")
+		_set_load_game_status("This game can't be played. Check that its map has terrain and that its placed units and their players still exist.")
 		return
 	
 	switch_gui_scene(IN_GAME_DEFAULT_GUI, data_manager.get_game_name())

@@ -191,7 +191,7 @@ func _sync_placement_teams() -> void:
 		if player.get_team() != null:
 			team_names[player.get_name()] = player.get_team().get_name()
 	for cell: Dictionary in _unit_painter.get_layer(_unit_layer_id).internal_array:
-		if team_names.has(cell.get(MapAttributes.UNIT_PLAYER_ID, "")):
+		if cell.has(MapAttributes.UNIT_PLAYER_ID) and team_names.has(cell[MapAttributes.UNIT_PLAYER_ID]):
 			cell[MapAttributes.UNIT_TEAM_ID] = team_names[cell[MapAttributes.UNIT_PLAYER_ID]]
 
 #teams#
@@ -220,6 +220,8 @@ func _remove_team(team_ui: TeamUi) -> void:
 	var indx: int = _team_uis.find(team_ui)
 	if indx == -1:
 		return
+	# Units of players who already changed to another team must not be removed with this one.
+	_sync_player_libraries()
 	var removed_team: GameTeam = _teams[indx] if indx < _teams.size() else null
 	_team_uis.remove_at(indx)
 	if removed_team != null:

@@ -180,7 +180,7 @@ func test_game_without_terrain_is_refused():
 	assert_eq(game_master.ui_state, GameMaster.UIState.LOAD_GAME)
 	assert_true(game_master.gui_scene is LoadGameGUI)
 	var status: Label = game_master.gui_scene._connection_status_label
-	assert_string_contains(status.text, "no terrain")
+	assert_string_contains(status.text, "map has terrain")
 	assert_true(status.visible)
 	game_master.free()
 	Global.popup_manager = previous_popup_manager

@@ -361,15 +361,51 @@ func test_removing_unit_keeps_other_players_brush() -> void:
 func test_removing_unit_after_team_rename() -> void:
 	await load_shared_unit_game()
 	place_unit("Black", "Black Pawn", Vector2i(0, 0))
+	var game_tabs: TabContainer = game_editor._tab_container
+	game_tabs.current_tab = 0
 	for team_ui in game_editor._team_uis:
 		if team_ui.get_team_name() == game_editor._unit_painter._overwrite_attribute_list["team"]:
-			team_ui.name_changed.emit("Renamed")
-	game_editor._sync_player_libraries()
+			team_ui._team_name_ui.text = "Renamed"
+			team_ui._team_name_ui.text_changed.emit("Renamed")
+	game_tabs.current_tab = GameEditor.MAP_TAB_ID
 	assert_eq(game_editor._unit_painter._lib_items_data["Black"][0]["team"], "Renamed")
+	assert_eq(game_editor._unit_painter.get_layer(game_editor._unit_layer_id).getItem(0, 0)["team"], "Renamed")
 	select_unit("Black", "Black Pawn")
 	game_editor._unit_painter.remove_lib_item("Black", "unit", "Black Pawn", game_editor._unit_layer_id)
 	assert_eq(count_placements("Black", "Black Pawn"), 0)
 	assert_eq(game_editor._unit_painter._input_state, MapPainter.InputState.INTERACT)
+
+#Test that a player whose name is still empty doesn't change the empty tiles of the map
+func test_player_without_name_leaves_empty_tiles_alone() -> void:
+	await load_shared_unit_game()
+	var units: Array2D = game_editor._unit_painter.get_layer(game_editor._unit_layer_id)
+	var before: Array = units.internal_array.duplicate(true)
+	game_editor._tab_container.current_tab = 0
+	var player_ui: PlayerUi = game_editor._add_new_player()
+	player_ui._team_checked(game_editor._teams[0].get_name())
+	assert_eq(game_editor._players[-1].get_name(), "")
+	assert_not_null(game_editor._players[-1].get_team())
+	game_editor._tab_container.current_tab = GameEditor.MAP_TAB_ID
+	assert_eq(game_editor._unit_painter.get_layer(game_editor._unit_layer_id).internal_array, before)
+
+#Test that removing a player's old team keeps the units of the player, who is now in another team
+func test_removing_old_team_keeps_units_of_moved_player() -> void:
+	await load_shared_unit_game()
+	game_editor._tab_container.current_tab = 0
+	var count: int = count_placements("Black", "Black Pawn")
+	assert_gt(count, 0)
+	var old_team: String = ""
+	for i in game_editor._players.size():
+		if game_editor._players[i].get_name() == "Black":
+			old_team = game_editor._players[i].get_team().get_name()
+			for team in game_editor._teams:
+				if team.get_name() != old_team:
+					game_editor._player_uis[i]._team_checked(team.get_name())
+	for team_ui in game_editor._team_uis.duplicate():
+		if team_ui.get_team_name() == old_team:
+			team_ui.remove_requested.emit()
+	assert_eq(game_editor._teams.size(), 1)
+	assert_eq(count_placements("Black", "Black Pawn"), count)
 
 #Test that placed units follow their player to another team and can still be removed
 func test_placed_units_follow_their_player_to_another_team() -> void:
