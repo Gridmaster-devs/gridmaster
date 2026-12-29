@@ -58,6 +58,7 @@ const TEXT := {
     "load_map": "Load a previously saved map.",
     "map_mode": "Switch between strategic and tactical maps.",
     "save_name_confirm": "Save the map file with the chosen name.",
+    "save_name_cancel": "Close without saving the map.",
     "tactical_map": "The tactical map associated with this location.",
     "tactical_map_thumbnail": "The preview image for this tactical map."
   },

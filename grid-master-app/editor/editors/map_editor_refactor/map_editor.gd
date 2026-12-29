@@ -8,6 +8,10 @@ enum MapMode {
 }
 
 
+## Emitted when the user picked a whole game with Load and accepted opening it in the game editor.
+signal game_file_accepted(game: GameDefinitionResource)
+
+
 ## Checks whether the game editor's placements fit a proposed strategic map size.
 var strategic_size_allowed: Callable
 
@@ -130,8 +134,61 @@ func _make_tactical_map_preview(map_name: String) -> Dictionary[String, Variant]
 	}
 
 
-#saves the map by calling fmt
+#saves the map, asks first if some of it is unpainted
 func _save_map(map_name: String) -> void:
+	confirm_unpainted_tiles(self, get_map_layer(), _download_map.bind(map_name))
+
+
+## Calls [param save] at once if the whole strategic map is painted, otherwise after the user accepts it.
+## A map without any tiles counts as unpainted. The units on unpainted tiles are counted from
+## [param unit_grid], which has the same size as the map.
+static func confirm_unpainted_tiles(
+	parent: Node, strategic_grid: Array2D, save: Callable, unit_grid: Array2D = null
+) -> void:
+	var count: int = MapAttributes.count_unpainted_tiles(strategic_grid)
+	if count == 0 and not strategic_grid.internal_array.is_empty():
+		save.call()
+		return
+	var text: String = "The strategic map has no terrain, so a game with it can't be played yet."
+	if count < strategic_grid.internal_array.size():
+		text = "Unpainted tiles on the strategic map: %d. Units can't enter them." % count
+		var unit_count: int = _count_units_on_unpainted_tiles(strategic_grid, unit_grid)
+		if unit_count > 0:
+			text += (
+				"\n\nUnits already on them: %d.\nThey can leave but not return, "
+				+ "and can't move if every tile around them is unpainted."
+			) % unit_count
+	_confirm(parent, "Unpainted tiles", text + "\n\nSave anyway?", save)
+
+
+static func _count_units_on_unpainted_tiles(strategic_grid: Array2D, unit_grid: Array2D) -> int:
+	if unit_grid == null:
+		return 0
+	var count: int = 0
+	for index: int in unit_grid.internal_array.size():
+		if (
+			unit_grid.internal_array[index].has(MapAttributes.UNIT_UNIT_LIB_ITEM_ID)
+			and not MapAttributes.has_terrain(strategic_grid.internal_array[index])
+		):
+			count += 1
+	return count
+
+
+# Calls on_confirmed if the user accepts the question.
+static func _confirm(parent: Node, title: String, text: String, on_confirmed: Callable) -> void:
+	var dialog: ConfirmationDialog = ConfirmationDialog.new()
+	dialog.title = title
+	dialog.dialog_text = text
+	# The callback can open another dialog, which has to wait until this one has closed.
+	dialog.confirmed.connect(on_confirmed, CONNECT_DEFERRED)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	parent.add_child(dialog)
+	dialog.popup_centered()
+
+
+#downloads the map by calling fmt
+func _download_map(map_name: String) -> void:
 	if map_name == "":
 		map_name = "game_map"
 	_strategic_painter.set_map_name(map_name)
@@ -149,6 +206,15 @@ func _on_map_resource_load_failed(reason: String) -> void:
 
 ## Prepares and installs a standalone map received from the file transfer manager.
 func load_map_from_resource(resource: Resource) -> void:
+	if resource is GameDefinitionResource:
+		_confirm(
+			self,
+			"Game file",
+			"This file is a whole game, not only a map.\n\n"
+			+ "Open it in the Game Editor? It replaces the current units, map and game.",
+			game_file_accepted.emit.bind(resource)
+		)
+		return
 	if resource is not MapResource:
 		_show_map_error("Invalid map file", "Select a Gridmaster map.")
 		return

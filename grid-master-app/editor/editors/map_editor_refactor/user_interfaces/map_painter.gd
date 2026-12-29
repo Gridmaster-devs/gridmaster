@@ -163,9 +163,20 @@ func remove_lib_item(lib_name: String, item_id: String, item_id_value: Variant, 
 					if item.has(MapAttributes.UNIT_TEAM_ID):
 						required_attributes[MapAttributes.UNIT_TEAM_ID] = item[MapAttributes.UNIT_TEAM_ID]
 					layers[layer_id].remove_attributes(item, item_id, item_id_value, required_attributes)
+					required_attributes[item_id] = item_id_value
+					if _is_painting_with(required_attributes, layer_id):
+						set_to_default_state()
 					#remove the item from library
 					lib_items.erase(item)
 					_paint_libraries[lib_name].initialize_lib_items(lib_items)
+					return
+
+#checks if the selected library item has all of the attributes
+func _is_painting_with(attributes: Dictionary[String, Variant], layer_id: int) -> bool:
+	if _input_state != InputState.PAINT or _active_layer != layer_id:
+		return false
+	var brush: Dictionary[String, Variant] = _overwrite_attribute_list.merged(_addable_attribute_list)
+	return attributes.keys().all(func(key: String) -> bool: return brush.has(key) and brush[key] == attributes[key])
 
 
 ##State incrementing / decremeneting functions

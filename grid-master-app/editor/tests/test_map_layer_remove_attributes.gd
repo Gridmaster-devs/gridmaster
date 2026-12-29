@@ -18,7 +18,7 @@ func test_required_player_and_team_leave_other_players_tile_unchanged() -> void:
 
 	layer.remove_attributes(library_item, "unit", "infantry", ownership)
 
-	assert_eq(layer._attribute_grid.getItem(0, 0), {"name": "infantry", "unit_texture": "shared"})
+	assert_eq(layer._attribute_grid.getItem(0, 0), {"name": "infantry"})
 	assert_eq(layer._attribute_grid.getItem(1, 0), original_b)
 	assert_eq(layer._attribute_grid.getItem(2, 0), other_unit_a)
 

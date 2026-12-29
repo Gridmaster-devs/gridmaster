@@ -48,13 +48,23 @@ func is_in_bounds(pos: Vector2i) -> bool:
 	return 0 <= pos.x and pos.x < getWidth() and 0 <= pos.y and pos.y < getHeight()
 
 
-## Highest movement cost a tile can have.
-const MAX_MOVEMENT_COST = 1000
+## Highest movement cost, protection or hiding a tile can have.
+const MAX_TILE_VALUE: int = 1000
+
+## Reads a tile's number from a game file. Limited before int(), which traps in
+## browser builds when the number is too large.
+static func _tile_number(tile: Dictionary, key: String, default_value: int) -> int:
+	var value: Variant = tile.get(key)
+	if value is int or (value is float and is_finite(value)):
+		return int(clampf(value, -MAX_TILE_VALUE, MAX_TILE_VALUE))
+	return default_value
 
 func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 	for x in attribute_grid.width: 
 		for y in attribute_grid.height: 
 			var tile = attribute_grid.getItem(x, y)
+			if not MapAttributes.has_terrain(tile):
+				continue
 			var id: int = tile["id"]
 			if strategic_tile_types.has(id):
 				continue
@@ -64,12 +74,12 @@ func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 			# A cost below 0 makes the terrain impassable.
 			# The cost comes from a game file. MoveAction loops once per point
 			# of cost, so an absurd value would stall the turn: it is capped.
-			var movement : int = int(tile["movement"])
-			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, TileType.IMPASSABLE if movement < 0 else clampi(movement, 1, MAX_MOVEMENT_COST))
-			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.HIDING, tile["hiding"])
-			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION, tile["protection"])
+			var movement : int = _tile_number(tile, "movement", 1)
+			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, TileType.IMPASSABLE if movement < 0 else maxi(movement, 1))
+			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.HIDING, _tile_number(tile, "hiding", 0))
+			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION, _tile_number(tile, "protection", 0))
 			grid_tile.type_id = id
-			grid_tile.texture = tile["texture"]
+			grid_tile.texture = tile["texture"] if tile.get("texture") is Texture2D else TileType.plain_texture()
 			grid_tile.tile_name = tile["name"]
 			strategic_tile_types.set(id, grid_tile)
 
@@ -80,6 +90,8 @@ func _generate_ids(strategic: Array2D) -> Array2D:
 	for x in strategic.width:
 		for y in strategic.height:
 			var tile = strategic.getItem(x, y)
+			if not MapAttributes.has_terrain(tile):
+				continue
 			if !id_map.has(tile["name"]):
 				id_map[tile["name"]] = count
 				count += 1
@@ -92,21 +104,24 @@ func fillTiles(fill_func : Callable) -> void:
 	tiles.fill(fill_func)
 
 
-## Initializes a game grid from a map resource
+## Initializes a game grid from a map resource. Tiles without terrain become impassable.
+## Returns null if the map has no terrain at all.
 static func initFromMapResource(map : MapResource) -> GameGrid:
 	assert(map != null, "Map should not be null!")
 	var grid: Array2D = map.get_strategic_map().get_attribute_grids()[0]
 	var game_grid = GameGrid.new(grid.width, grid.height)
 	grid = game_grid._generate_ids(grid)
 	game_grid.initTileTypesFromMapResource(grid)
+	if game_grid.strategic_tile_types.is_empty():
+		return null
+	# Painted tile types use the IDs from 0 up, so the next one is free.
+	var empty_type: TileType = TileType.empty_tile(game_grid.strategic_tile_types.size())
+	game_grid.strategic_tile_types[empty_type.type_id] = empty_type
 	
 	var fill_func = func(x: int, y: int):
-		var grid_tile : GridTile = GridTile.new(
-			game_grid.strategic_tile_types.get(
-				grid.getItem(x, y)["id"]
-			), Vector2i(x, y)
-		)
-		return grid_tile
+		var tile: Variant = grid.getItem(x, y)
+		var tile_type: TileType = game_grid.strategic_tile_types[tile["id"]] if MapAttributes.has_terrain(tile) else empty_type
+		return GridTile.new(tile_type, Vector2i(x, y))
 	
 	game_grid.fillTiles(fill_func)
 	return game_grid

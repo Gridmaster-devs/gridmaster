@@ -47,6 +47,17 @@ static var STRATEGIC_TACTICAL_LIB_OVERWRITE:  Dictionary[String, Variant] = {
 static var STRATEGIC_TACTICAL_LIB_ADD: Dictionary[String, Variant] = {}
 
 
+## Whether a strategic map cell has terrain painted on it. A cell without it can be empty
+## or have only a tactical map.
+static func has_terrain(cell: Variant) -> bool:
+	return cell is Dictionary and (cell.get(STRATEGIC_TILE_ID) is String or cell.get(STRATEGIC_TILE_ID) is StringName)
+
+
+## The number of cells without terrain on a strategic map. Units can't enter them in the game.
+static func count_unpainted_tiles(strategic_grid: Array2D) -> int:
+	return strategic_grid.internal_array.filter(func(cell: Variant) -> bool: return not has_terrain(cell)).size()
+
+
 ##TACTICAL
 const TACTICAL_TILE_ID: String = "name"
 const TACTICAL_TEXTURE_ID: String = "texture"

@@ -22,6 +22,7 @@ func _init(game_state: GameState, game_definition: GameDefinition, client_attrib
 	_client_attributes = client_attributes
 
 ## Initializes game state, game definition and pathfinder objects and assigns them to the respective member variables.
+## Returns null if the map has no terrain, or if the type or player of a placed unit does not exist.
 ## NOTE that the game definition object initialized here ([GameDefinition]) is a distinct type and concept from [GameDefinitionResource].
 static func initFromGameDefinition(game_definition_resource : GameDefinitionResource) -> GameDataManager:
 	## Initialize new game data objects
@@ -36,6 +37,8 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 	new_game_definition.resource_abbreviations = game_definition_resource.load_resource_abbreviations()
 	new_game_definition.resource_visibility = game_definition_resource.load_resource_visibility()
 	new_game_definition._grid = GameGrid.initFromMapResource(game_definition_resource.loadMap())
+	if new_game_definition._grid == null:
+		return null
 	
 	var game_def_teams: Array[TeamUiRes] = game_definition_resource.team_uis
 	var game_def_players: Array[PlayerUiRes] = game_definition_resource.player_uis
@@ -94,6 +97,9 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 				cur_attributes.has(MapAttributes.UNIT_PLAYER_ID)):
 				var unit_name = cur_attributes[MapAttributes.UNIT_UNIT_LIB_ITEM_ID]
 				var player_name = cur_attributes[MapAttributes.UNIT_PLAYER_ID]
+				# A failed lookup stops this function only in debug builds, so check first.
+				if not unit_name_type_dict.has(unit_name) or not player_name_id_dict.has(player_name):
+					return null
 				new_game_state.addUnit(new_game_definition.unit_types.get(unit_name_type_dict[unit_name]), Vector2i(x, y), new_game_definition.get_player_by_id(player_name_id_dict[player_name])) # FIXME redundant way to get unittype in first argument 
 
 	# Initialize GameDataManager with initialized game data objects

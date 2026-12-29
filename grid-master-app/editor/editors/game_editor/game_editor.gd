@@ -181,6 +181,18 @@ func _sync_player_libraries() -> void:
 	for player_name in lib_names: 
 		if !new_lib_names.has(player_name):
 			_unit_painter.remove_library(player_name)
+	_sync_placement_teams()
+
+# Placed units store the team name from when they were placed. Update it after the team was
+# renamed or the player changed teams, so that the units still match their player's library.
+func _sync_placement_teams() -> void:
+	var team_names: Dictionary[String, String] = {}
+	for player in _players:
+		if player.get_team() != null:
+			team_names[player.get_name()] = player.get_team().get_name()
+	for cell: Dictionary in _unit_painter.get_layer(_unit_layer_id).internal_array:
+		if cell.has(MapAttributes.UNIT_PLAYER_ID) and team_names.has(cell[MapAttributes.UNIT_PLAYER_ID]):
+			cell[MapAttributes.UNIT_TEAM_ID] = team_names[cell[MapAttributes.UNIT_PLAYER_ID]]
 
 #teams#
 func _add_new_team() -> TeamUi: 
@@ -208,6 +220,8 @@ func _remove_team(team_ui: TeamUi) -> void:
 	var indx: int = _team_uis.find(team_ui)
 	if indx == -1:
 		return
+	# Units of players who already changed to another team must not be removed with this one.
+	_sync_player_libraries()
 	var removed_team: GameTeam = _teams[indx] if indx < _teams.size() else null
 	_team_uis.remove_at(indx)
 	if removed_team != null:
@@ -401,6 +415,10 @@ func save_to_file() -> void:
 		and not _sync_map(strategic_map)
 	):
 		return
+	MapEditor.confirm_unpainted_tiles(self, strategic_map.get_attribute_grids()[0], _download_game.bind(map), _unit_painter.get_layer(_unit_layer_id))
+
+
+func _download_game(map: MapResource) -> void:
 	var units: Array[UnitResource] = editor_main.get_units()
 	_game_rules.sync_winning_units(units)
 	
@@ -431,6 +449,9 @@ func _on_game_resource_load_failed(reason: String) -> void:
 
 
 func _on_game_resource_uploaded(resource: Resource) -> void:
+	if resource is MapResource:
+		_show_import_error("Map file", "This file is only a map. Open it with Load in the Map Editor.")
+		return
 	if resource is not GameDefinitionResource:
 		_show_import_error("Invalid game file", "Select a Gridmaster game definition.")
 		return

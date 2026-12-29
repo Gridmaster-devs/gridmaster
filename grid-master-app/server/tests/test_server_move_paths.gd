@@ -112,7 +112,7 @@ func test_uploaded_tile_movement_cost_is_capped():
 	huge.init(1, 1)
 	huge.setItem(0, 0, {"id": 0, "name": "Swamp", "movement": 9007199254740992, "hiding": 0, "protection": 0, "texture": null})
 	grid.initTileTypesFromMapResource(huge)
-	assert_eq(grid.strategic_tile_types[0].attributes[TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT], GameGrid.MAX_MOVEMENT_COST)
+	assert_eq(grid.strategic_tile_types[0].attributes[TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT], GameGrid.MAX_TILE_VALUE)
 
 
 func test_friendly_units_swapping_on_free_tiles_finish_their_move():

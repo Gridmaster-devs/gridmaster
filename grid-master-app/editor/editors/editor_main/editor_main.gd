@@ -4,6 +4,7 @@ extends Node
 @onready var unit_editor : UnitEditor = $"TabContainer/Unit Editor"
 @onready var game_editor : GameEditor = $"TabContainer/Game Editor"
 @onready var map_editor : MapEditor =  $"TabContainer/Map Editor"
+@onready var _tab_container: TabContainer = $TabContainer
 @onready var dark_mode_switch : CheckButton = $"TabContainer/Settings/Options/DarkModeSwitch"
 
 
@@ -54,10 +55,16 @@ func _ready() -> void:
 	unit_editor.link_editor_main(self)
 	game_editor.link_editor_main(self) 
 	map_editor.strategic_size_allowed = game_editor.placements_fit_map
+	map_editor.game_file_accepted.connect(_on_game_file_accepted)
 	var light_mode := EditorThemes.load_light_mode()
 	EditorThemes.apply(light_mode)
 	dark_mode_switch.set_pressed_no_signal(not light_mode)
 	dark_mode_switch.toggled.connect(_on_dark_mode_toggled)
+
+
+func _on_game_file_accepted(game: GameDefinitionResource) -> void:
+	_tab_container.current_tab = _tab_container.get_tab_idx_from_control(game_editor)
+	game_editor.load_from_resource(game)
 
 
 func _on_dark_mode_toggled(dark_mode : bool) -> void:
