@@ -60,6 +60,16 @@ func erase_strategic_tile() -> void:
 	map_editor._strategic_painter.layers[0].erase_tile(Vector2i(0, 0))
 
 
+#Helper function to pick a file name in the save dialog. Returns the saved file
+func finish_saving(ftm: FileTransferManager) -> Resource:
+	var path: String = "user://map_saving_test.tres"
+	ftm.current_dialog.file_selected.emit(ProjectSettings.globalize_path(path))
+	var saved: Resource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert_eq(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)), OK)
+	assert_not_null(saved)
+	return saved
+
+
 #Test that removing a player's unit also removes its image and leaves the other player's units
 func test_removing_unit_after_refresh_removes_only_its_own_images() -> void:
 	await load_shared_unit_game()
@@ -152,16 +162,62 @@ func test_saving_partly_painted_map_asks_first() -> void:
 	dialog.get_ok_button().pressed.emit()
 	await wait_process_frames(2)
 	assert_not_null(map_editor._ftm.current_dialog)
+	var saved: MapResource = finish_saving(map_editor._ftm)
+	if saved != null:
+		assert_eq(saved.get_strategic_map(false).get_map_name(), "Test map")
+		assert_eq(MapAttributes.count_unpainted_tiles(saved.get_strategic_map(false).get_attribute_grids()[0]), 1)
+
+#Test that a partly painted game can be saved, opened again and played, and that its unpainted tile can't be entered
+func test_saved_partly_painted_game_can_be_opened_and_played() -> void:
+	game_editor.load_from_resource(ChessGame.duplicate_deep())
+	await wait_process_frames(1)
+	var units: Array2D = game_editor._unit_painter.get_layer(game_editor._unit_layer_id)
+	var start: Vector2i = Vector2i(-1, -1)
+	for x in units.width:
+		for y in units.height - 1:
+			if units.getItem(x, y).has("unit") and not units.getItem(x, y + 1).has("unit"):
+				start = Vector2i(x, y)
+	assert_ne(start, Vector2i(-1, -1))
+	var unpainted: Vector2i = start + Vector2i.DOWN
+	map_editor._strategic_painter.layers[0].erase_tile(unpainted)
+
+	game_editor.save_to_file()
+	find_dialog(game_editor).get_ok_button().pressed.emit()
+	await wait_process_frames(2)
+	var saved: GameDefinitionResource = finish_saving(game_editor.ftm)
+	if saved == null:
+		return
+	game_editor.ftm.resource_uploaded.emit(saved)
+	await wait_process_frames(1)
+	assert_null(find_dialog(game_editor))
+	assert_false(MapAttributes.has_terrain(map_editor.get_map_layer().getItem(unpainted.x, unpainted.y)))
+	assert_eq(MapAttributes.count_unpainted_tiles(map_editor.get_map_layer()), 1)
+
+	var manager: GameDataManager = GameDataManager.initFromGameDefinition(saved)
+	assert_not_null(manager)
+	if manager == null:
+		return
+	GameArgs.initialize(manager, saved.game_rules)
+	assert_true(manager.get_grid().get_tile_vec(unpainted).getTileType().is_impassable())
+	var unit: Unit = manager.get_units().values().filter(func(other: Unit) -> bool: return other.grid_position == start)[0]
+	var path: Array[Vector2i] = [start, unpainted]
+	unit.current_action = MoveAction.new(path, unit.get_player_id(), unit, manager)
+	var turn: int = manager.get_turn_number()
+	manager.process_turn()
+	assert_eq(manager.get_turn_number(), turn + 1)
+	assert_eq(unit.grid_position, start)
 
 
 #Test that the save popup can be closed without saving the strategic or the tactical map
 func test_save_popup_can_be_cancelled() -> void:
+	# Not watch_signals(): GUT can loop forever when several watched objects have been freed.
+	var saved_names: Array[String] = []
 	for mode in 2:
 		map_editor._save_button.pressed.emit()
 		var popup: SaveNamePopup = Global.popup_manager._popups["save_name_popup"]
-		watch_signals(popup)
+		popup.save_confirmed.connect(func(map_name: String) -> void: saved_names.append(map_name))
 		popup._cancel_button.pressed.emit()
-		assert_signal_not_emitted(popup, "save_confirmed")
+		assert_true(saved_names.is_empty())
 		await wait_process_frames(1)
 		assert_false(is_instance_valid(popup))
 		assert_false(Global.popup_manager.visible)
@@ -208,6 +264,29 @@ func test_saving_tile_while_color_picker_is_open() -> void:
 	await wait_process_frames(1)
 	assert_eq(painter._lib_items_data[library_name].size(), 1)
 	assert_eq(Global.popup_manager.get_child_count(), 0, "The color picker closes with the tile popup")
+
+#Test that a tile needs a name, and that an open image picker closes with the tile popup
+func test_tile_without_name_is_refused() -> void:
+	var library_name: String = MapAttributes.STRATEGIC_TILE_LIB_NAME
+	var painter: MapPainter = map_editor._strategic_painter
+	painter._paint_libraries[library_name]._new_button.pressed.emit()
+	var popup: NewTilePopup = Global.popup_manager._popups["new_tile_popup"]
+	popup.get_ui_element("texture")._open_color_picker()
+	(Global.popup_manager._popups["texture_color_picker_popup"] as TextureColorPicker).save_button.pressed.emit()
+	popup._save_button.pressed.emit()
+	await wait_process_frames(1)
+	assert_eq(painter._lib_items_data[library_name].size(), 0)
+	assert_true(is_instance_valid(popup), "The popup stays open while the tile has no name")
+	if not is_instance_valid(popup):
+		return
+	assert_not_null(find_dialog(popup))
+
+	popup.get_ui_element("name").text = "Swamp"
+	popup.get_ui_element("texture")._open_dragndrop()
+	popup._save_button.pressed.emit()
+	await wait_process_frames(1)
+	assert_eq(painter._lib_items_data[library_name].map(func(tile: Dictionary) -> String: return tile["name"]), ["Swamp"])
+	assert_eq(Global.popup_manager.get_child_count(), 0, "The image picker closes with the tile popup")
 
 
 #Test that the save warning counts the units that stand on unpainted tiles
@@ -291,6 +370,30 @@ func test_removing_unit_after_team_rename() -> void:
 	game_editor._unit_painter.remove_lib_item("Black", "unit", "Black Pawn", game_editor._unit_layer_id)
 	assert_eq(count_placements("Black", "Black Pawn"), 0)
 	assert_eq(game_editor._unit_painter._input_state, MapPainter.InputState.INTERACT)
+
+#Test that placed units follow their player to another team and can still be removed
+func test_placed_units_follow_their_player_to_another_team() -> void:
+	await load_shared_unit_game()
+	place_unit("Black", "Black Pawn", Vector2i(0, 0))
+	place_unit("White", "Black Pawn", Vector2i(1, 0))
+	var units: Array2D = game_editor._unit_painter.get_layer(game_editor._unit_layer_id)
+	var old_team: String = units.getItem(0, 0)["team"]
+	var new_team: String = units.getItem(1, 0)["team"]
+	assert_ne(old_team, new_team)
+	for player_ui in game_editor._player_uis:
+		if player_ui.get_selected_team_name() == old_team:
+			player_ui._team_checked(new_team)
+	await revisit_game_editor()
+
+	units = game_editor._unit_painter.get_layer(game_editor._unit_layer_id)
+	for cell: Dictionary in units.internal_array:
+		if cell.has("unit"):
+			assert_eq(cell["team"], new_team)
+	assert_eq(units.getItem(0, 0)["player"], "Black")
+	var white_count: int = count_placements("White", "Black Pawn")
+	game_editor._unit_painter.remove_lib_item("Black", "unit", "Black Pawn", game_editor._unit_layer_id)
+	assert_eq(count_placements("Black", "Black Pawn"), 0)
+	assert_eq(count_placements("White", "Black Pawn"), white_count)
 
 
 #Test that a game file opened with the map editor's Load can be opened in the game editor

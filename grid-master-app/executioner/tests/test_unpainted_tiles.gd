@@ -58,6 +58,7 @@ func test_tiles_without_terrain_are_impassable():
 		assert_not_null(tile_type.texture)
 		assert_ne(tile_type.type_id, grid.getTileType(0, 0).type_id)
 		assert_eq(grid.getTile(x, 0).protection, 0)
+		assert_eq(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.HIDING), 0)
 
 #Test that a turn ends when a unit was ordered to move onto an unpainted tile
 func test_turn_ends_when_moving_to_unpainted_tile():
@@ -94,6 +95,38 @@ func test_tile_numbers_are_limited():
 		assert_eq(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT), expected[value], str(value))
 		assert_between(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION), -GameGrid.MAX_TILE_VALUE, GameGrid.MAX_TILE_VALUE)
 		assert_between(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.HIDING), -GameGrid.MAX_TILE_VALUE, GameGrid.MAX_TILE_VALUE)
+
+#Test that each tile number is read from its own field, and keeps its value up to the limit
+func test_tile_numbers_are_read_from_their_own_fields():
+	var limit: int = GameGrid.MAX_TILE_VALUE
+	for values: Array in [[3, 5, 7], [limit - 1, limit, limit + 1], [limit, limit + 1, limit - 1], [limit + 1, limit - 1, limit]]:
+		var tile: Dictionary[String, Variant] = create_tile(values[0])
+		tile["protection"] = values[1]
+		tile["hiding"] = values[2]
+		var tile_type: TileType = GameGrid.initFromMapResource(create_map(1, 1, [tile])).getTileType(0, 0)
+		assert_eq(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT), mini(values[0], limit))
+		assert_eq(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION), mini(values[1], limit))
+		assert_eq(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.HIDING), mini(values[2], limit))
+
+#Test that missing or unusable tile numbers get their defaults
+func test_unusable_tile_numbers_get_defaults():
+	var unusable: Dictionary[String, Variant] = create_tile(NAN)
+	unusable["protection"] = INF
+	unusable["hiding"] = "text"
+	for tile: Dictionary[String, Variant] in [{"name": "Grass"} as Dictionary[String, Variant], unusable]:
+		var tile_type: TileType = GameGrid.initFromMapResource(create_map(1, 1, [tile])).getTileType(0, 0)
+		assert_eq(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT), 1)
+		assert_eq(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION), 0)
+		assert_eq(tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.HIDING), 0)
+
+#Test that a tile whose name is a StringName counts as painted
+func test_string_name_counts_as_terrain():
+	var tile: Dictionary[String, Variant] = create_tile()
+	tile["name"] = &"Grass"
+	var grid: GameGrid = GameGrid.initFromMapResource(create_map(1, 1, [tile]))
+	assert_not_null(grid)
+	if grid != null:
+		assert_false(grid.getTileType(0, 0).is_impassable())
 
 #Test that a terrain type without a usable texture doesn't break the types after it
 func test_unusable_texture_keeps_all_tile_types():
@@ -146,5 +179,8 @@ func test_game_without_terrain_is_refused():
 	game_master.local_init_game(game)
 	assert_eq(game_master.ui_state, GameMaster.UIState.LOAD_GAME)
 	assert_true(game_master.gui_scene is LoadGameGUI)
+	var status: Label = game_master.gui_scene._connection_status_label
+	assert_string_contains(status.text, "no terrain")
+	assert_true(status.visible)
 	game_master.free()
 	Global.popup_manager = previous_popup_manager
