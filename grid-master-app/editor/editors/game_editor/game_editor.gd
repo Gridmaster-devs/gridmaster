@@ -607,9 +607,12 @@ func _commit_pending_team_and_player_names() -> bool:
 
 func _on_tab_changed(tab_id: int) -> void:
 	if tab_id == MAP_TAB_ID:
+		_set_default_state()
 		_sync_player_libraries()
-	elif tab_id == GAME_RULES_TAB_ID:
-		_game_rules.sync_winning_units(editor_main.get_units())
+	else:
+		_set_default_state()
+		if tab_id == GAME_RULES_TAB_ID:
+			_game_rules.sync_winning_units(editor_main.get_units())
 
 #resources#
 func _on_resources_changed(resources: Array[String], old_name: String, new_name: String) -> void:
@@ -636,6 +639,16 @@ func save_to_file() -> void:
 		(placements.width != strategic_map.get_width() or placements.height != strategic_map.get_height())
 		and not _sync_map(strategic_map)
 	):
+		return
+	var unpainted_tiles: int = count_unpainted_strategic_tiles(strategic_map)
+	if unpainted_tiles > 0:
+		_show_import_error(
+			"Unpainted map tiles",
+			"The strategic map has %d unpainted %s. Paint every tile in the Map Editor before saving the game." % [
+				unpainted_tiles,
+				"tile" if unpainted_tiles == 1 else "tiles",
+			]
+		)
 		return
 	var units: Array[UnitResource] = editor_main.get_units()
 	_game_rules.sync_winning_units(units)
@@ -779,15 +792,42 @@ func _get_player_uis_res() -> Array[PlayerUiRes]:
 		out.append(player_ui.export())
 	return out
 
+## Returns the number of unpainted cells on the strategic map.
+static func count_unpainted_strategic_tiles(strategic_map: MapPainterRes) -> int:
+	if strategic_map == null:
+		return 0
+	var grids: Array[Array2D] = strategic_map.get_attribute_grids()
+	if grids.is_empty() or grids[0] == null:
+		return 0
+	var grid: Array2D = grids[0]
+	var unpainted: int = 0
+	for x in grid.width:
+		for y in grid.height:
+			var cell: Variant = grid.getItem(x, y)
+			if (
+				cell is not Dictionary
+				or cell.is_empty()
+				or not cell.has(MapAttributes.STRATEGIC_TILE_ID)
+				or cell[MapAttributes.STRATEGIC_TILE_ID] is not String
+				or (cell[MapAttributes.STRATEGIC_TILE_ID] as String).strip_edges() == ""
+				or not cell.has(MapAttributes.STRATEGIC_TEXTURE_ID)
+				or cell[MapAttributes.STRATEGIC_TEXTURE_ID] == null
+			):
+				unpainted += 1
+	return unpainted
+
+
 ##Utility functions
 func _generate_team_lib_data(team: GameTeam) -> Array: 
 	var data: Array = []
 	var team_units = team.get_units()
 	for unit in editor_main.get_units():
-		var unit_name: String = unit.get_attribute_value("name")
-		var unit_texture_img: Texture2D = unit.get_attribute_value("texture")
-		if unit_name == null or unit_texture_img == null: 
+		var raw_name: Variant = unit.get_attribute_value("name")
+		var raw_texture: Variant = unit.get_attribute_value("texture")
+		if raw_name is not String or raw_name == "" or raw_texture is not Texture2D or raw_texture == null: 
 			continue
+		var unit_name: String = raw_name
+		var unit_texture_img: Texture2D = raw_texture
 		if !team_units.has(unit_name):
 			continue
 		var unit_texture: Texture2D = _generate_colored_unit_texture(team.get_color(), unit_texture_img)
@@ -811,8 +851,9 @@ func _generate_player_lib_data(player: GamePlayer) -> Array:
 func _get_unit_names() -> Array:
 	var data: Array = []
 	for unit in editor_main.get_units():
-		var unit_name: String = unit.get_attribute("name").attribute_value
-		data.append(unit_name)
+		var raw_name: Variant = unit.get_attribute_value("name")
+		if raw_name is String and raw_name != "":
+			data.append(raw_name)
 	return data
 
 func _order_unit_names(unit_names: Array) -> Array:

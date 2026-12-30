@@ -336,6 +336,8 @@ func sync_library(data: Array, lib_name: String) -> void:
 		add_new_lib_item(item, lib_name)
 	for layer in layers:
 		layer.update_tile_map()
+	if _input_state == InputState.PAINT and _active_layer == layer_id:
+		set_to_default_state()
 	_update_libraries()
 
 func reset(width, height) -> void: 
@@ -583,11 +585,13 @@ func _highlight_with_attributes(addable: Dictionary[String, Variant],
 								overwrite: Dictionary[String, Variant], layer_id: int) -> void: 
 	if (layer_id >= layers.size()): 
 		print("trying to highlight with nonexistent layer " + str(layer_id))
+		return
 	var attribute_grid: Array2D = layers[layer_id].get_attribute_grid()
+	var texture_key: Variant = layers[layer_id].get_tile_texture_id()
 	for x in attribute_grid.width:
 		for y in attribute_grid.height: 
-			if (_has_all_keys_and_values(overwrite, attribute_grid.getItem(x, y)) and 
-				_has_all_keys_and_values(addable, attribute_grid.getItem(x, y))):
+			if (_has_all_keys_and_values(overwrite, attribute_grid.getItem(x, y), texture_key) and 
+				_has_all_keys_and_values(addable, attribute_grid.getItem(x, y), texture_key)):
 					_background_grid.set_cell(Vector2i(x, y), _paint_highlight_value, _PAINT_TILE_ATLAS_CORD)
 
 
@@ -753,9 +757,13 @@ func _get_image_average_color(img: Image) -> Color:
 
 #checks if outer dictionary contains all the keys of inner 
 #and if the values for those keys match
-func _has_all_keys_and_values(inner: Dictionary, outer: Dictionary) -> bool: 
+func _has_all_keys_and_values(inner: Dictionary, outer: Dictionary, ignore_texture_key: Variant = null) -> bool: 
 	if outer.has_all(inner.keys()):
 		for key in inner.keys(): 
+			if key == ignore_texture_key:
+				continue
+			if inner[key] is Texture2D and outer[key] is Texture2D:
+				continue
 			if outer[key] is Array: 
 				if !outer[key].has(inner[key]):
 					return false

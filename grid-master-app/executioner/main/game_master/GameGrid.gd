@@ -50,13 +50,44 @@ func is_in_bounds(pos: Vector2i) -> bool:
 
 ## Highest movement cost a tile can have.
 const MAX_MOVEMENT_COST = 1000
+const UNPAINTED_TILE_NAME := "Unpainted"
+
+static func _is_unpainted_tile(tile: Variant) -> bool:
+	return (
+		tile is not Dictionary
+		or tile.is_empty()
+		or not tile.has("name")
+		or tile["name"] is not String
+		or (tile["name"] as String).strip_edges() == ""
+	)
+
+static func _create_fallback_texture() -> Texture2D:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.12, 0.12, 0.14, 1.0))
+	return ImageTexture.create_from_image(img)
+
+static func _create_unpainted_tile_type(type_id: int) -> TileType:
+	var tile_type := TileType.new()
+	tile_type.type_id = type_id
+	tile_type.tile_name = UNPAINTED_TILE_NAME
+	tile_type.description = "Unpainted tile"
+	tile_type.texture = _create_fallback_texture()
+	tile_type.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, TileType.IMPASSABLE)
+	tile_type.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.HIDING, 0)
+	tile_type.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION, 0)
+	return tile_type
 
 func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 	for x in attribute_grid.width: 
 		for y in attribute_grid.height: 
-			var tile = attribute_grid.getItem(x, y)
-			var id: int = tile["id"]
+			var tile: Variant = attribute_grid.getItem(x, y)
+			if tile is not Dictionary or not tile.has("id"):
+				continue
+			var id: int = int(tile["id"])
 			if strategic_tile_types.has(id):
+				continue
+			if _is_unpainted_tile(tile):
+				strategic_tile_types.set(id, _create_unpainted_tile_type(id))
 				continue
 			var grid_tile : TileType = TileType.new()
 			# Entering a tile costs at least one movement point. Maps made with older editors can have 0,
@@ -64,12 +95,13 @@ func initTileTypesFromMapResource(attribute_grid: Array2D) -> void:
 			# A cost below 0 makes the terrain impassable.
 			# The cost comes from a game file. MoveAction loops once per point
 			# of cost, so an absurd value would stall the turn: it is capped.
-			var movement : int = int(tile["movement"])
+			var movement : int = int(tile.get("movement", 1))
 			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT, TileType.IMPASSABLE if movement < 0 else clampi(movement, 1, MAX_MOVEMENT_COST))
-			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.HIDING, tile["hiding"])
-			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION, tile["protection"])
+			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.HIDING, int(tile.get("hiding", 0)))
+			grid_tile.attributes.set(TileType.TILE_ATTRIBUTE_TYPE.PROTECTION, int(tile.get("protection", 0)))
 			grid_tile.type_id = id
-			grid_tile.texture = tile["texture"]
+			var raw_tex: Variant = tile.get("texture", null)
+			grid_tile.texture = raw_tex if raw_tex is Texture2D and raw_tex != null else _create_fallback_texture()
 			grid_tile.tile_name = tile["name"]
 			strategic_tile_types.set(id, grid_tile)
 
@@ -77,13 +109,25 @@ func _generate_ids(strategic: Array2D) -> Array2D:
 	#TODO: add ids inside tactical maps as well
 	var id_map: Dictionary[String, int] = {}
 	var count: int = 0
+	var unpainted_id: int = -1
 	for x in strategic.width:
 		for y in strategic.height:
-			var tile = strategic.getItem(x, y)
-			if !id_map.has(tile["name"]):
-				id_map[tile["name"]] = count
+			var tile: Variant = strategic.getItem(x, y)
+			if tile is not Dictionary:
+				var empty_dict: Dictionary[String, Variant] = {}
+				strategic.setItem(x, y, empty_dict)
+				tile = empty_dict
+			if _is_unpainted_tile(tile):
+				if unpainted_id == -1:
+					unpainted_id = count
+					count += 1
+				tile["id"] = unpainted_id
+				continue
+			var tile_name: String = tile["name"]
+			if !id_map.has(tile_name):
+				id_map[tile_name] = count
 				count += 1
-			tile["id"] = id_map[tile["name"]]
+			tile["id"] = id_map[tile_name]
 	return strategic
 	
 
@@ -101,11 +145,15 @@ static func initFromMapResource(map : MapResource) -> GameGrid:
 	game_grid.initTileTypesFromMapResource(grid)
 	
 	var fill_func = func(x: int, y: int):
-		var grid_tile : GridTile = GridTile.new(
-			game_grid.strategic_tile_types.get(
-				grid.getItem(x, y)["id"]
-			), Vector2i(x, y)
-		)
+		var tile_dict: Variant = grid.getItem(x, y)
+		var tile_type: TileType = null
+		if tile_dict is Dictionary and tile_dict.has("id"):
+			tile_type = game_grid.strategic_tile_types.get(int(tile_dict["id"]))
+		if tile_type == null:
+			var fallback_id: int = game_grid.strategic_tile_types.size()
+			tile_type = _create_unpainted_tile_type(fallback_id)
+			game_grid.strategic_tile_types.set(fallback_id, tile_type)
+		var grid_tile : GridTile = GridTile.new(tile_type, Vector2i(x, y))
 		return grid_tile
 	
 	game_grid.fillTiles(fill_func)

@@ -259,7 +259,7 @@ func remove_attributes(data: Dictionary[String, Variant], item_id: String, item_
 								tile_attributes.erase(key)
 							else:
 								tile_attributes[key] = val
-						elif val == remove_val:
+						elif val == remove_val or key == _tile_texture_id or (val is Texture2D and remove_val is Texture2D):
 							tile_attributes.erase(key)
 	update_tile_map()
 
