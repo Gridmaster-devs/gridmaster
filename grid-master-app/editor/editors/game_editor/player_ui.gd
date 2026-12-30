@@ -1,3 +1,11 @@
+## Game Editor player card UI.
+##
+## Links this player to teams by stable `team_id` (`_selected_team_id`, `-1`
+## when unassigned); `team_selected` / `team_unselected` emit `team_id`.
+## `_teams` and `_team_uis` (keyed by team name) are kept only as compatibility
+## mirrors for legacy exports/callers — prefer `_selected_team_id` and
+## `_team_ui_by_id`. Note: placed units on the map's unit layer still store
+## team/player names rather than numeric IDs.
 extends Node
 class_name PlayerUi
 
@@ -267,9 +275,11 @@ func set_player_name_text(text_value: String) -> void:
 func get_player_name() -> String:
 	return _player_name_ui.text
 
+## Returns the authoritative selected editor team ID (`-1` if none).
 func get_selected_team_id() -> int:
 	return _selected_team_id
 
+## Returns the display name of the selected team (for UI/legacy callers; prefer `get_selected_team_id()`).
 func get_selected_team_name() -> String:
 	for entry in _team_entries:
 		if int(entry["id"]) == _selected_team_id:

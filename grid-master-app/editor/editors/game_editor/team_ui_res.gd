@@ -1,3 +1,11 @@
+## Serialized Game Editor team definition.
+##
+## `_team_id` is the authoritative stable identifier within the editor and saved
+## game file (`-1` marks legacy files saved before stable IDs existed, which fall
+## back to matching by `_team_name`). Editor team IDs are remapped to runtime
+## team IDs in `GameDataManager.initFromGameDefinition()`.
+## Note: placed units on the map's unit layer still store team/player names
+## rather than numeric IDs.
 class_name TeamUiRes
 extends Resource
 
@@ -7,6 +15,7 @@ extends Resource
 @export var _unit_information: Dictionary[String, bool]
 @export var _team_name: String
 @export var _team_color: Color
+## Stable editor team ID (`-1` for legacy saves without IDs).
 @export var _team_id: int = -1
 
 

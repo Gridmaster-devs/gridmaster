@@ -1,14 +1,25 @@
+## Serialized Game Editor player definition.
+##
+## `_player_id` and `_team_id` are the authoritative stable identifiers within
+## the editor and saved game file (`-1` means unassigned or a legacy save without
+## IDs, which falls back to matching `_team_information` by team name).
+## `_team_information` is kept only for backward compatibility with older saves
+## and callers. Note: placed units on the map's unit layer still store
+## team/player names rather than numeric IDs.
 class_name PlayerUiRes
 extends Resource
 
 
 
 
+## Legacy team-name selection map kept for backward compatibility; prefer `_team_id`.
 @export var _team_information: Dictionary[String, bool]
 @export var _player_name: String
 @export var _key_unit_type_name: String = ""
 @export var _starting_resources: Dictionary[String, int] = {}
+## Stable editor player ID (`-1` for legacy saves without IDs).
 @export var _player_id: int = -1
+## Authoritative selected `TeamUiRes._team_id` (`-1` if unassigned or legacy).
 @export var _team_id: int = -1
 
 
