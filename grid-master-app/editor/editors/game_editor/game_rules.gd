@@ -9,9 +9,9 @@ class_name GameRules
 #constants
 const MAX_RESOURCES = 10
 const RESOURCE_ICON_SIZE = Vector2(32, 32)
+const DEFAULT_COMBAT_ROUNDS = 4
 
 var _rules: Dictionary[String, Variant] = {}
-var _rule_uis: Dictionary[String, Control] = {}
 var _resource_name_uis: Array[LineEdit] = []
 var _resource_names: Array[String] = []
 var _resource_remove_buttons: Array[Button] = []
@@ -33,8 +33,7 @@ signal resources_changed(resources: Array[String], old_name: String, new_name: S
 func _ready() -> void:
 	TooltipHelper.apply($"EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Combat speed/Label", "game", "combat_rounds")
 	#combat speed
-	_combat_speed_ui.value_changed.connect(_spinbox_rule_changed.bind("combat_rounds"))
-	_rule_uis["combat_rounds"] = _combat_speed_ui
+	_combat_speed_ui.value_changed.connect(_on_combat_rounds_changed)
 	#resources
 	_abbreviation_regex.compile("^[A-Za-z]{1,4}$")
 	_init_resource_uis()
@@ -95,13 +94,8 @@ func _init_resource_uis() -> void:
 
 
 ##signal response
-func _rule_changed(rule_value: Variant, rule_id: String) -> void:
-	_rules[rule_id] = rule_value
-	rules_changed.emit(_rules)
-
-
-func _spinbox_rule_changed(raw_rule_value: float, rule_id: String) -> void:
-	_rules[rule_id] = int(round(raw_rule_value))
+func _on_combat_rounds_changed(raw_value: float) -> void:
+	_rules["combat_rounds"] = int(round(raw_value))
 	rules_changed.emit(_rules)
 
 func _on_resource_name_submitted(_text: String, slot: int) -> void:
@@ -191,27 +185,21 @@ func _on_resource_icon_saved(texture: Texture2D, slot: int) -> void:
 	_resource_icon_uis[slot].texture = texture
 
 func get_rules() -> Dictionary[String, Variant]:
-	for rule_id: String in _rule_uis:
-		var ui: Control = _rule_uis[rule_id]
-		if ui is SpinBox and ui.get_line_edit().is_editing():
-			ui.apply()
+	if _combat_speed_ui.get_line_edit().is_editing():
+		_combat_speed_ui.apply()
 	return _rules
 
 func import(new_rules: Dictionary[String, Variant]) -> void:
 	_rules = new_rules
-	for rule in _rules.keys():
-		if _rule_uis.has(rule):
-			var ui: Control = _rule_uis[rule]
-			if ui is SpinBox:
-				var raw: Variant = _rules[rule]
-				var parsed: float = 4.0
-				if raw is int or raw is float:
-					parsed = float(raw)
-				elif raw is String and (raw as String).strip_edges().is_valid_float():
-					parsed = float((raw as String).strip_edges())
-				var clamped: float = clampf(parsed, ui.min_value, ui.max_value)
-				ui.set_value_no_signal(clamped)
-				_rules[rule] = int(round(clamped))
+	if _rules.has("combat_rounds"):
+		var raw: Variant = _rules["combat_rounds"]
+		var normalized: int = DEFAULT_COMBAT_ROUNDS
+		if (raw is int or raw is float) and is_finite(float(raw)):
+			normalized = int(clampf(float(raw), _combat_speed_ui.min_value, _combat_speed_ui.max_value))
+		_combat_speed_ui.set_value_no_signal(float(normalized))
+		_rules["combat_rounds"] = normalized
+	else:
+		_combat_speed_ui.set_value_no_signal(float(DEFAULT_COMBAT_ROUNDS))
 	rules_changed.emit(_rules)
 
 ## Returns the names of the defined resources. Empty (None) slots and duplicates are skipped.

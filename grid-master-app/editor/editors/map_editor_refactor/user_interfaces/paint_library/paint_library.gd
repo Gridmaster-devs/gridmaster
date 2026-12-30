@@ -25,7 +25,6 @@ var _item_id: String
 
 var _items: Array[Node]
 var _item_datapoints: Dictionary[LibraryItem, Dictionary] = {}
-var _item_names: Array[String] = []
 var _name: String
 
 var _highlight: bool
@@ -87,7 +86,11 @@ func _on_new_tile_button_pressed() -> void:
 		display_types[key] = _overwrite_data[key]
 	for key in _addable_data:
 		display_types[key] = _addable_data[key]
-	new_tile_popup.init(display_types, _name, _item_names)
+	var existing_names: Array[String] = []
+	for datapoint: Dictionary in _item_datapoints.values():
+		if datapoint.has(_item_id):
+			existing_names.append(str(datapoint[_item_id]))
+	new_tile_popup.init(display_types, _name, existing_names)
 	new_tile_popup.new_tile_confirmed.connect(_on_new_tile_confirmed)
 
 #clears the items on the library
@@ -96,7 +99,6 @@ func _clear_items() -> void:
 		item.queue_free()
 	_items.clear()
 	_item_datapoints.clear()
-	_item_names.clear()
 
 #adds an item to the library 
 #(a button that when clicked can be used to paint the map)
@@ -113,7 +115,6 @@ func _add_lib_item(datapoint: Dictionary[String, Variant]) -> void:
 		new_item.get_button().pressed.connect(_button_callback.bind(datapoint, new_item))
 		_items.append(new_item)
 		_item_datapoints[new_item] = datapoint
-		_item_names.append(str(datapoint[_item_id]))
 		
 	
 ## Checks the entries used to build the library and to paint with its items.

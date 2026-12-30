@@ -255,14 +255,27 @@ func test_game_rules_import_sanitizes_invalid_and_out_of_range_combat_rounds() -
 	var rules: GameRules = preload("res://editor/editors/game_editor/game_rules.tscn").instantiate()
 	add_child_autofree(rules)
 
-	rules.import({"combat_rounds": null})
-	assert_eq(int(rules._combat_speed_ui.value), 4)
-	assert_eq(rules.get_rules()["combat_rounds"], 4)
+	# Matches GameArgs.initialize(): truncates floats instead of rounding.
+	rules.import({"combat_rounds": 2.9})
+	assert_eq(int(rules._combat_speed_ui.value), 2)
+	assert_eq(rules.get_rules()["combat_rounds"], 2)
 
-	rules.import({"combat_rounds": "many"})
+	# Missing combat_rounds resets the visible SpinBox to default 4 without adding the key.
+	rules.import({"combat_rounds": 10})
+	assert_eq(int(rules._combat_speed_ui.value), 10)
+	rules.import({})
 	assert_eq(int(rules._combat_speed_ui.value), 4)
-	assert_eq(rules.get_rules()["combat_rounds"], 4)
+	assert_false(rules.get_rules().has("combat_rounds"))
+
+	for invalid_value in [null, "many", "5", NAN, INF]:
+		rules.import({"combat_rounds": invalid_value})
+		assert_eq(int(rules._combat_speed_ui.value), 4)
+		assert_eq(rules.get_rules()["combat_rounds"], 4)
 
 	rules.import({"combat_rounds": 0})
 	assert_eq(int(rules._combat_speed_ui.value), 1)
 	assert_eq(rules.get_rules()["combat_rounds"], 1)
+
+	rules.import({"combat_rounds": 5000})
+	assert_eq(int(rules._combat_speed_ui.value), 1000)
+	assert_eq(rules.get_rules()["combat_rounds"], 1000)
