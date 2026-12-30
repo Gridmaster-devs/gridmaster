@@ -42,6 +42,7 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 	
 	
 	var team_id_dict: Dictionary[String, int] = {}
+	var team_editor_id_dict: Dictionary[int, int] = {}
 	
 	var player_name_id_dict: Dictionary[String, int] = {}
 	#teams and players
@@ -55,24 +56,29 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 				team_units.append(new_game_definition.unit_types[cur_unit_type_id])
 		var team_id = new_game_definition.add_team(team_name, team.get_team_color(), team_units)
 		team_id_dict[team_name] = team_id
+		if team.get_team_id() >= 0 and not team_editor_id_dict.has(team.get_team_id()):
+			team_editor_id_dict[team.get_team_id()] = team_id
 	
 	var client_player_added: bool = false
 	for player in game_def_players: 
-		var player_team = null
-		var ptdict = player.get_teams()
-		var player_name = player.get_player_name()
-		#get the team of the player
-		for t_name in ptdict.keys():
-			if ptdict[t_name]:
-				player_team = t_name
-		if player_team == null:
+		var runtime_team_id: int = -1
+		if player.get_team_id() >= 0 and team_editor_id_dict.has(player.get_team_id()):
+			runtime_team_id = team_editor_id_dict[player.get_team_id()]
+		else:
+			var ptdict = player.get_teams()
+			for t_name in ptdict.keys():
+				if ptdict[t_name] and team_id_dict.has(t_name):
+					runtime_team_id = team_id_dict[t_name]
+					break
+		if runtime_team_id == -1:
 			continue
+		var player_name = player.get_player_name()
 		var key_unit_type: UnitType = null
 		var key_unit_name := player.get_key_unit_type_name()
 		if key_unit_name != "" and unit_name_type_dict.has(key_unit_name):
 			key_unit_type = new_game_definition.unit_types[unit_name_type_dict[key_unit_name]]
 		#add the player 
-		var p_id = new_game_definition.add_player(player_name, team_id_dict[player_team], false, key_unit_type)
+		var p_id = new_game_definition.add_player(player_name, runtime_team_id, false, key_unit_type)
 		var starting_resources := player.get_starting_resources()
 		for resource_name in new_game_definition.resources:
 			var starting_amount: int = maxi(0, starting_resources.get(resource_name, 0))

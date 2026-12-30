@@ -55,4 +55,9 @@ text = "Starting resources"
 layout_mode = 2
 visible = false
 
+[node name="RemovePlayerButton" type="Button" parent="EditorPanel/TopVBox/ScrollContainer/ContentsVBox" index="5"]
+layout_mode = 2
+theme_type_variation = &"DangerButton"
+text = "Remove player"
+
 [editable path="EditorPanel"]

@@ -246,6 +246,7 @@ func _enc_team_ui(team: TeamUiRes) -> Variant:
 		"unit_information": _enc_bool_dictionary(team._unit_information, "team '%s'" % team._team_name),
 		"team_name": team._team_name,
 		"team_color": [color.r, color.g, color.b, color.a],
+		"team_id": team._team_id,
 	}
 
 
@@ -257,6 +258,8 @@ func _enc_player_ui(player: PlayerUiRes) -> Variant:
 		"player_name": player._player_name,
 		"key_unit_type_name": player._key_unit_type_name,
 		"starting_resources": _enc_typed_dictionary(player._starting_resources, TYPE_INT, "player '%s'" % player._player_name),
+		"player_id": player._player_id,
+		"team_id": player._team_id,
 	}
 
 
@@ -689,12 +692,13 @@ func _dec_array2d(value: Variant, where: String) -> Array2D:
 
 
 func _dec_team_ui(value: Variant, where: String) -> TeamUiRes:
-	var data := _object(value, where, ["unit_information", "team_name", "team_color"], [])
+	var data := _object(value, where, ["unit_information", "team_name", "team_color", "team_id"], [])
 	if _error != "":
 		return null
 	var team := TeamUiRes.new()
 	team._unit_information = _dec_bool_dictionary(data.get("unit_information", {}), where + ".unit_information")
 	team._team_name = _string(data.get("team_name", ""), where + ".team_name")
+	team._team_id = _int(data.get("team_id", -1.0), where + ".team_id", -1, MAX_SAFE_INT)
 	var color := _array(data.get("team_color", [0.0, 0.0, 0.0, 1.0]), where + ".team_color", 4)
 	if _error == "" and color.size() != 4:
 		_fail("%s.team_color: expected [r, g, b, a]." % where)
@@ -707,13 +711,15 @@ func _dec_team_ui(value: Variant, where: String) -> TeamUiRes:
 
 
 func _dec_player_ui(value: Variant, where: String) -> PlayerUiRes:
-	var data := _object(value, where, ["team_information", "player_name", "key_unit_type_name", "starting_resources"], [])
+	var data := _object(value, where, ["team_information", "player_name", "key_unit_type_name", "starting_resources", "player_id", "team_id"], [])
 	if _error != "":
 		return null
 	var player := PlayerUiRes.new()
 	player._team_information = _dec_bool_dictionary(data.get("team_information", {}), where + ".team_information")
 	player._player_name = _string(data.get("player_name", ""), where + ".player_name")
 	player._key_unit_type_name = _string(data.get("key_unit_type_name", ""), where + ".key_unit_type_name")
+	player._player_id = _int(data.get("player_id", -1.0), where + ".player_id", -1, MAX_SAFE_INT)
+	player._team_id = _int(data.get("team_id", -1.0), where + ".team_id", -1, MAX_SAFE_INT)
 
 	var starting_resources: Dictionary[String, int] = {}
 	var starting_data := _object_any(data.get("starting_resources", {}), where + ".starting_resources")

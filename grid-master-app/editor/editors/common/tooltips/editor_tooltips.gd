@@ -94,6 +94,7 @@ const TEXT := {
     "new_team": "Add a new team.",
     "remove_team": "Remove this team. Its players are left without a team and its units are removed from the map.",
     "new_player": "Add a new player.",
+    "remove_player": "Remove this player and their placed units from the map.",
     "unit_placement": "Select a unit, then click the map to place it."
   },
   "tactical": {

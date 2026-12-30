@@ -230,7 +230,7 @@ func add_library(lib_name: String, overwrite_data: Dictionary[String, Variant],
 	#add the library to the library map, so we can refrence it later
 	_paint_libraries[lib_name] = (_tile_library)
 	#connect library signals
-	_tile_library.lib_item_pressed.connect(_on_library_item_selected.bind(lib_name))
+	_tile_library.lib_item_pressed.connect(_on_library_item_selected.bind(_tile_library))
 	_tile_library.lib_item_removed.connect(remove_lib_item)
 	_tile_library.lib_item_added.connect(add_new_lib_item.bind(true))
 	#as map painter contains the items for the libs, 
@@ -238,16 +238,35 @@ func add_library(lib_name: String, overwrite_data: Dictionary[String, Variant],
 	_lib_items_data[lib_name] = []
 
 
+func has_library(lib_name: String) -> bool:
+	return _paint_libraries.has(lib_name)
+
+
+func rename_library(old_lib_name: String, new_lib_name: String, display_name: String = "") -> void:
+	if not _paint_libraries.has(old_lib_name):
+		return
+	var library: PaintLibrary = _paint_libraries[old_lib_name]
+	if old_lib_name != new_lib_name:
+		if _paint_libraries.has(new_lib_name):
+			return
+		_paint_libraries.erase(old_lib_name)
+		_paint_libraries[new_lib_name] = library
+		var items: Array = _lib_items_data.get(old_lib_name, [])
+		_lib_items_data.erase(old_lib_name)
+		_lib_items_data[new_lib_name] = items
+	library.set_library_name(new_lib_name, display_name)
+
+
 func _on_library_item_selected(
 	addable: Dictionary[String, Variant],
 	overwrite: Dictionary[String, Variant],
 	highlight: bool,
 	layer_id: int,
-	source_lib_name: String,
+	source_library: PaintLibrary,
 ) -> void:
-	for other_name: String in _paint_libraries:
-		if other_name != source_lib_name:
-			_paint_libraries[other_name].clear_selection()
+	for library: PaintLibrary in _paint_libraries.values():
+		if library != source_library:
+			library.clear_selection()
 	on_lib_item_pressed(addable, overwrite, highlight, layer_id)
 
 #function to remove a library

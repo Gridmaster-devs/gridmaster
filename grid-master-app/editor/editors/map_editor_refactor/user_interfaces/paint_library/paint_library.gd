@@ -253,6 +253,11 @@ func get_layer_id() -> int:
 func get_sync_tiles() -> bool: 
 	return _sync_tiles
 
+func set_library_name(new_lib_name: String, display_name: String = "") -> void:
+	_name = new_lib_name
+	if _name_ui != null:
+		_name_ui.text = " " + (display_name if display_name != "" else new_lib_name)
+
 func _open_remove_confirm_popup() -> void:
 	if not _cur_item_data.has(_item_id):
 		return

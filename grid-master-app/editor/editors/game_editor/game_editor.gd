@@ -27,6 +27,9 @@ var _team_uis: Array[TeamUi] = []
 var _teams: Array[GameTeam] = []
 var _player_uis: Array[PlayerUi] = []
 var _players: Array[GamePlayer] = []
+var _next_team_id: int = 0
+var _next_player_id: int = 0
+var _player_library_keys: Dictionary[int, String] = {}
 
 #units
 @export var unit_outline_thickeness: int = 3
@@ -93,21 +96,21 @@ func _sync_player_key_units() -> void:
 		_sync_player_key_units_for(player_ui)
 
 func _sync_player_key_units_for(player_ui: PlayerUi) -> void:
-	var team_name: String = player_ui.get_selected_team_name()
-	if team_name == "":
+	var team_id: int = player_ui.get_selected_team_id()
+	if team_id == -1:
 		player_ui.sync_key_units([])
 	else:
-		player_ui.sync_key_units(_get_team_unit_names(team_name))
+		player_ui.sync_key_units(_get_team_unit_names_by_id(team_id))
 
-func _get_team_unit_names(team_name: String) -> Array:
+func _get_team_unit_names_by_id(team_id: int) -> Array:
 	var team_units: Array = []
 	for team_ui in _team_uis:
-		if team_ui.get_team_name() == team_name:
+		if team_ui.get_team_id() == team_id:
 			team_units = team_ui.get_team_units()
 			break
 	if team_units.is_empty():
 		for team in _teams:
-			if team.get_name() == team_name:
+			if team.get_id() == team_id:
 				team_units = team.get_units()
 				break
 	return _order_unit_names(team_units)
@@ -161,43 +164,137 @@ func _sync_team_libraries() -> void:
 		if !new_lib_names.has(team_name):
 			_unit_painter.remove_library(team_name)
 
-func _sync_player_libraries() -> void: 
-	var lib_names = _unit_painter.get_library_names()
-	var new_lib_names: Array = []
+func _sync_player_libraries() -> void:
+	# Drop stale tracked keys if the painter was cleared externally.
+	for player_id: int in _player_library_keys.keys():
+		if not _unit_painter.has_library(_player_library_keys[player_id]):
+			_player_library_keys.erase(player_id)
+
+	var active_players: Array[GamePlayer] = []
+	var active_lib_data: Dictionary[int, Array] = {}
+	var name_counts: Dictionary[String, int] = {}
 	for player in _players:
-		var player_name = player.get_name()
-		var player_lib_data = _generate_player_lib_data(player)
+		var player_lib_data: Array = _generate_player_lib_data(player)
 		if player_lib_data.is_empty():
 			continue
-		if lib_names.has(player_name):
-			_unit_painter.sync_library(player_lib_data, player_name)
-		else: 
-			_unit_painter.add_library(player_name, MapAttributes.UNIT_UNIT_LIB_OVERWRITE, MapAttributes.UNIT_UNIT_LIB_ADD,
+		active_players.append(player)
+		active_lib_data[player.get_id()] = player_lib_data
+		var pname: String = player.get_name()
+		name_counts[pname] = name_counts.get(pname, 0) + 1
+
+	var desired_keys: Dictionary[int, String] = {}
+	var used_keys: Dictionary[String, bool] = {}
+	for player in active_players:
+		var pid: int = player.get_id()
+		var pname: String = player.get_name()
+		var base_key: String = pname
+		if pname == "" or name_counts.get(pname, 0) > 1:
+			base_key = "Player %d" % (pid + 1) if pname == "" else "%s (%d)" % [pname, pid + 1]
+		var candidate: String = base_key
+		var suffix: int = 2
+		while used_keys.has(candidate):
+			candidate = "%s (%d)" % [base_key, suffix]
+			suffix += 1
+		desired_keys[pid] = candidate
+		used_keys[candidate] = true
+
+	# Remove libraries belonging to players that are no longer active, plus any untracked libraries.
+	var tracked_active_old_keys: Dictionary[String, bool] = {}
+	for pid: int in desired_keys:
+		if _player_library_keys.has(pid):
+			tracked_active_old_keys[_player_library_keys[pid]] = true
+	for lib_name: String in _unit_painter.get_library_names().duplicate():
+		if not tracked_active_old_keys.has(lib_name):
+			_unit_painter.remove_library(lib_name)
+	for pid: int in _player_library_keys.keys():
+		if not desired_keys.has(pid):
+			_player_library_keys.erase(pid)
+
+	# Rename existing libraries in place (two-phase via temp keys to avoid swap collisions).
+	var pending_renames: Array[Dictionary] = []
+	for pid: int in desired_keys:
+		if _player_library_keys.has(pid):
+			var old_key: String = _player_library_keys[pid]
+			var new_key: String = desired_keys[pid]
+			if old_key != new_key and _unit_painter.has_library(old_key):
+				var temp_key: String = "__rename_player_%d__" % pid
+				_unit_painter.rename_library(old_key, temp_key, new_key)
+				_player_library_keys[pid] = temp_key
+				pending_renames.append({"pid": pid, "temp_key": temp_key, "new_key": new_key})
+	for item: Dictionary in pending_renames:
+		_unit_painter.rename_library(item["temp_key"], item["new_key"], item["new_key"])
+		_player_library_keys[int(item["pid"])] = item["new_key"]
+
+	# Sync existing libraries and add missing ones.
+	for player in active_players:
+		var pid: int = player.get_id()
+		var lib_key: String = desired_keys[pid]
+		var player_lib_data: Array = active_lib_data[pid]
+		if _unit_painter.has_library(lib_key):
+			_unit_painter.sync_library(player_lib_data, lib_key)
+		else:
+			_unit_painter.add_library(lib_key, MapAttributes.UNIT_UNIT_LIB_OVERWRITE, MapAttributes.UNIT_UNIT_LIB_ADD,
 									MapAttributes.UNIT_UNIT_LIB_TEXTURE_ID,
 									MapAttributes.UNIT_UNIT_LIB_ITEM_ID, _unit_layer_id, false, true, false)
-			_unit_painter.sync_library(player_lib_data, player_name)
-		new_lib_names.append(player_name)
-	#remove libs that are in the painter but not in teams
-	for player_name in lib_names: 
-		if !new_lib_names.has(player_name):
-			_unit_painter.remove_library(player_name)
+			_unit_painter.sync_library(player_lib_data, lib_key)
+		_player_library_keys[pid] = lib_key
 
 #teams#
-func _add_new_team() -> TeamUi: 
+func _allocate_team_id(requested_id: int = -1) -> int:
+	if requested_id >= 0:
+		var used: bool = false
+		for team in _teams:
+			if team.get_id() == requested_id:
+				used = true
+				break
+		if not used:
+			_next_team_id = maxi(_next_team_id, requested_id + 1)
+			return requested_id
+	var allocated: int = _next_team_id
+	_next_team_id += 1
+	return allocated
+
+
+func _allocate_player_id(requested_id: int = -1) -> int:
+	if requested_id >= 0:
+		var used: bool = false
+		for player in _players:
+			if player.get_id() == requested_id:
+				used = true
+				break
+		if not used:
+			_next_player_id = maxi(_next_player_id, requested_id + 1)
+			return requested_id
+	var allocated: int = _next_player_id
+	_next_player_id += 1
+	return allocated
+
+
+func _build_team_descriptors() -> Array:
+	var descriptors: Array = []
+	for team in _teams:
+		descriptors.append({"id": team.get_id(), "name": team.get_name()})
+	return descriptors
+
+
+func _add_new_team(requested_id: int = -1) -> TeamUi: 
+	var team_id: int = _allocate_team_id(requested_id)
 	#add team ui
 	var team_ui: TeamUi = preload("res://editor/editors/game_editor/team_ui.tscn").instantiate()
 	_teams_container.add_child(team_ui)
+	team_ui.set_team_id(team_id)
 	team_ui.init_units(_get_unit_names())
 	#team signals
 	team_ui.unit_added.connect(_on_team_unit_added.bind(team_ui))
 	team_ui.unit_removed.connect(_on_team_unit_removed.bind(team_ui))
 	team_ui.name_changed.connect(_on_team_name_changed.bind(team_ui))
+	team_ui.name_committed.connect(_on_team_name_committed.bind(team_ui))
 	team_ui.color_changed.connect(_on_team_color_changed.bind(team_ui))
 	team_ui.units_changed.connect(_on_team_units_changed.bind(team_ui))
 	team_ui.remove_requested.connect(_remove_team.bind(team_ui))
 	_team_uis.append(team_ui)
-	#add GameTeam
-	var new_team: GameTeam = GameTeam.new("", Color.RED, _teams.size(), [])
+	#add GameTeam using the single default color from TeamUi
+	var new_team: GameTeam = GameTeam.new("", team_ui.get_team_color(), team_id, [])
 	_teams.append(new_team)
 	_sync_player_uis()
 	return team_ui
@@ -209,32 +306,93 @@ func _remove_team(team_ui: TeamUi) -> void:
 	if indx == -1:
 		return
 	var removed_team: GameTeam = _teams[indx] if indx < _teams.size() else null
+	var removed_team_name: String = removed_team.get_name() if removed_team != null else team_ui.get_team_name()
 	_team_uis.remove_at(indx)
 	if removed_team != null:
 		_teams.remove_at(indx)
 	_teams_container.remove_child(team_ui)
 	team_ui.queue_free()
+	var affected_player_names: Array[String] = []
 	for player in _players:
 		if player.get_team() == removed_team:
+			affected_player_names.append(player.get_name())
 			player.set_team(null)
-	_remove_team_units_from_map(team_ui.get_team_name())
+	_remove_team_units_from_map(removed_team_name, affected_player_names)
 	_sync_player_uis()
 	_sync_player_key_units()
 	_sync_player_libraries()
 
 ## Erases the units of the team from the unit layer of the map
-func _remove_team_units_from_map(team_name: String) -> void:
+func _remove_team_units_from_map(team_name: String, affected_player_names: Array[String] = []) -> void:
 	var unit_layer: Array2D = _unit_painter.get_layer(_unit_layer_id)
 	for x in unit_layer.width:
 		for y in unit_layer.height:
 			var tile = unit_layer.getItem(x, y)
 			if tile is Dictionary and tile.get(MapAttributes.UNIT_TEAM_ID) == team_name:
+				if team_name == "" and not affected_player_names.is_empty():
+					if not affected_player_names.has(str(tile.get(MapAttributes.UNIT_PLAYER_ID, ""))):
+						continue
 				var empty_tile: Dictionary[String, Variant] = {}
 				unit_layer.setItem(x, y, empty_tile)
 	_unit_painter.reload_layer(unit_layer, _unit_layer_id)
 
+## Removes the player, its unit placement library, and its placed units from the map.
+func _remove_player(player_ui: PlayerUi) -> void:
+	var indx: int = _player_uis.find(player_ui)
+	if indx == -1:
+		return
+	var removed_player: GamePlayer = _players[indx] if indx < _players.size() else null
+	var removed_name: String = removed_player.get_name() if removed_player != null else player_ui.get_player_name()
+	var removed_id: int = removed_player.get_id() if removed_player != null else player_ui.get_player_id()
+	_player_uis.remove_at(indx)
+	if removed_player != null:
+		_players.remove_at(indx)
+	player_ui.apply_pending_resource_edits()
+	_players_container.remove_child(player_ui)
+	player_ui.queue_free()
+	if _player_library_keys.has(removed_id):
+		var lib_key: String = _player_library_keys[removed_id]
+		_player_library_keys.erase(removed_id)
+		if _unit_painter.has_library(lib_key):
+			_unit_painter.remove_library(lib_key)
+	if removed_name != "":
+		_remove_player_units_from_map(removed_name)
+	_sync_player_libraries()
+
+func _remove_player_units_from_map(player_name: String) -> void:
+	var unit_layer: Array2D = _unit_painter.get_layer(_unit_layer_id)
+	for x in unit_layer.width:
+		for y in unit_layer.height:
+			var tile = unit_layer.getItem(x, y)
+			if tile is Dictionary and tile.get(MapAttributes.UNIT_PLAYER_ID) == player_name:
+				var empty_tile: Dictionary[String, Variant] = {}
+				unit_layer.setItem(x, y, empty_tile)
+	_unit_painter.reload_layer(unit_layer, _unit_layer_id)
+
+func _rename_team_units_on_map(old_team_name: String, new_team_name: String) -> void:
+	if old_team_name == "" or old_team_name == new_team_name:
+		return
+	var unit_layer: Array2D = _unit_painter.get_layer(_unit_layer_id)
+	for x in unit_layer.width:
+		for y in unit_layer.height:
+			var tile = unit_layer.getItem(x, y)
+			if tile is Dictionary and tile.get(MapAttributes.UNIT_TEAM_ID) == old_team_name:
+				tile[MapAttributes.UNIT_TEAM_ID] = new_team_name
+
+func _rename_player_units_on_map(old_player_name: String, new_player_name: String) -> void:
+	if old_player_name == "" or old_player_name == new_player_name:
+		return
+	var unit_layer: Array2D = _unit_painter.get_layer(_unit_layer_id)
+	for x in unit_layer.width:
+		for y in unit_layer.height:
+			var tile = unit_layer.getItem(x, y)
+			if tile is Dictionary and tile.get(MapAttributes.UNIT_PLAYER_ID) == old_player_name:
+				tile[MapAttributes.UNIT_PLAYER_ID] = new_player_name
+
 func _clear_players() -> void:
 	_players.clear()
+	_next_player_id = 0
+	_player_library_keys.clear()
 	for player_ui in _player_uis:
 		player_ui.apply_pending_resource_edits()
 		_players_container.remove_child(player_ui)
@@ -243,6 +401,7 @@ func _clear_players() -> void:
 
 func _clear_teams() -> void: 
 	_teams.clear()
+	_next_team_id = 0
 	for team_ui in _team_uis: 
 		_teams_container.remove_child(team_ui)
 		team_ui.queue_free()
@@ -251,12 +410,7 @@ func _clear_teams() -> void:
 #update team_uis based on unit editor units
 func _sync_team_uis() -> void: 
 	#load units from unit editor
-	var arr: Array = []
-	for unit in editor_main.get_units():
-		var unit_name = unit.get_attribute_value("name")
-		if unit_name == null: 
-			continue
-		arr.append(unit_name)
+	var arr: Array = _get_unit_names()
 	#sync units
 	for i in range(_team_uis.size()):
 		_team_uis[i].sync_units(arr)
@@ -264,16 +418,15 @@ func _sync_team_uis() -> void:
 			_teams[i].set_units(_team_uis[i].get_team_units())
 
 #players#
-func _add_new_player() -> PlayerUi: 
-	var team_names: Array = []
-	for team in _teams:
-		team_names.append(team.get_name())
+func _add_new_player(requested_id: int = -1) -> PlayerUi: 
+	var player_id: int = _allocate_player_id(requested_id)
 	var new_player_ui: PlayerUi = preload("res://editor/editors/game_editor/player_ui.tscn").instantiate() as PlayerUi
 	if new_player_ui == null:
 		push_error("Failed to instantiate PlayerUi.")
 		return null
 	_players_container.add_child(new_player_ui)
-	new_player_ui.init_teams(team_names)
+	new_player_ui.set_player_id(player_id)
+	new_player_ui.init_teams(_build_team_descriptors())
 	new_player_ui.sync_resources(_game_rules.get_resources())
 	_sync_player_key_units_for(new_player_ui)
 	_player_uis.append(new_player_ui)
@@ -281,17 +434,17 @@ func _add_new_player() -> PlayerUi:
 	new_player_ui.team_selected.connect(_on_player_team_selected.bind(new_player_ui))
 	new_player_ui.team_unselected.connect(_on_player_team_unselected.bind(new_player_ui))
 	new_player_ui.name_changed.connect(_on_player_name_changed.bind(new_player_ui))
-	var new_player: GamePlayer = GamePlayer.new("", _players.size(), null)
+	new_player_ui.name_committed.connect(_on_player_name_committed.bind(new_player_ui))
+	new_player_ui.remove_requested.connect(_remove_player.bind(new_player_ui))
+	var new_player: GamePlayer = GamePlayer.new("", player_id, null)
 	_players.append(new_player)
 	return new_player_ui
 
 #update player uis based on _teams
 func _sync_player_uis() -> void: 
-	var team_names: Array = []
-	for team in _teams:
-		team_names.append(team.get_name())
+	var team_descriptors: Array = _build_team_descriptors()
 	for player_ui in _player_uis: 
-		player_ui.sync_teams(team_names)
+		player_ui.sync_teams(team_descriptors)
 
 func _set_default_state() -> void: 
 	_unit_painter.set_to_default_state()
@@ -318,14 +471,59 @@ func _on_team_unit_removed(unit_name: String, sender: TeamUi) -> void:
 		return
 	_teams[indx].remove_unit(unit_name)
 
+func _has_other_team_with_name(candidate: String, exclude_indx: int) -> bool:
+	var trimmed: String = candidate.strip_edges()
+	if trimmed == "":
+		return false
+	for i in range(_teams.size()):
+		if i != exclude_indx and _teams[i].get_name().strip_edges() == trimmed:
+			return true
+	return false
+
+func _has_other_player_with_name(candidate: String, exclude_indx: int) -> bool:
+	var trimmed: String = candidate.strip_edges()
+	if trimmed == "":
+		return false
+	for i in range(_players.size()):
+		if i != exclude_indx and _players[i].get_name().strip_edges() == trimmed:
+			return true
+	return false
+
 func _on_team_name_changed(new_team_name: String, sender: TeamUi) -> void: 
 	var indx = _team_uis.find(sender)
 	if indx == -1 or indx >= _teams.size():
 		print("untracked team's signal catched")
 		return
+	if _has_other_team_with_name(new_team_name, indx):
+		return
+	var old_name: String = _teams[indx].get_name()
 	_teams[indx].set_name(new_team_name)
+	sender.set_committed_name(new_team_name)
+	_rename_team_units_on_map(old_name, new_team_name)
 	_sync_player_uis()
 	_sync_player_key_units()
+
+func _on_team_name_committed(new_team_name: String, sender: TeamUi) -> bool:
+	var indx = _team_uis.find(sender)
+	if indx == -1 or indx >= _teams.size():
+		return true
+	var trimmed: String = new_team_name.strip_edges()
+	if _has_other_team_with_name(trimmed, indx):
+		var previous_name: String = _teams[indx].get_name()
+		sender.set_team_name_text(previous_name)
+		_show_import_error(
+			"Duplicate team name",
+			"A team named '%s' already exists. Team names must be unique." % trimmed
+		)
+		return false
+	var old_name: String = _teams[indx].get_name()
+	if old_name != new_team_name:
+		_teams[indx].set_name(new_team_name)
+		sender.set_committed_name(new_team_name)
+		_rename_team_units_on_map(old_name, new_team_name)
+		_sync_player_uis()
+		_sync_player_key_units()
+	return true
 
 func _on_team_color_changed(new_team_color: Color, sender: TeamUi) -> void: 
 	var indx = _team_uis.find(sender)
@@ -340,36 +538,72 @@ func _on_team_units_changed(new_units: Array, sender: TeamUi) -> void:
 		print("untracked team's signal catched")
 		return
 	_teams[indx].set_units(new_units)
-	var team_name: String = sender.get_team_name()
+	var team_id: int = sender.get_team_id()
 	for player_ui in _player_uis:
-		if player_ui.get_selected_team_name() == team_name:
+		if player_ui.get_selected_team_id() == team_id:
 			_sync_player_key_units_for(player_ui)
 
 #player#
-func _on_player_team_selected(team_name: String, sender: PlayerUi) -> void: 
+func _on_player_team_selected(team_id: int, sender: PlayerUi) -> void: 
 	var indx = _player_uis.find(sender)
 	if indx == -1 or indx >= _players.size():
 		print("untracked player's signal catched")
 		return
 	for team in _teams: 
-		if team.get_name() == team_name:
+		if team.get_id() == team_id:
 			_players[indx].set_team(team)
+			break
 	_sync_player_key_units_for(sender)
 
-func _on_player_team_unselected(team_name: String, sender: PlayerUi) -> void: 
+func _on_player_team_unselected(team_id: int, sender: PlayerUi) -> void: 
 	var indx = _player_uis.find(sender)
 	if indx == -1 or indx >= _players.size():
 		print("untracked player's signal catched")
 		return
-	if _players[indx].get_team() != null and _players[indx].get_team().get_name() == team_name:
+	if _players[indx].get_team() != null and _players[indx].get_team().get_id() == team_id:
 		_players[indx].set_team(null)
 	_sync_player_key_units_for(sender)
+
 func _on_player_name_changed(new_player_name: String, sender: PlayerUi) -> void: 
 	var indx = _player_uis.find(sender)
 	if indx == -1 or indx >= _players.size():
 		print("untracked player's signal catched")
 		return
+	if _has_other_player_with_name(new_player_name, indx):
+		return
+	var old_name: String = _players[indx].get_name()
 	_players[indx].set_name(new_player_name)
+	sender.set_committed_name(new_player_name)
+	_rename_player_units_on_map(old_name, new_player_name)
+
+func _on_player_name_committed(new_player_name: String, sender: PlayerUi) -> bool:
+	var indx = _player_uis.find(sender)
+	if indx == -1 or indx >= _players.size():
+		return true
+	var trimmed: String = new_player_name.strip_edges()
+	if _has_other_player_with_name(trimmed, indx):
+		var previous_name: String = _players[indx].get_name()
+		sender.set_player_name_text(previous_name)
+		_show_import_error(
+			"Duplicate player name",
+			"A player named '%s' already exists. Player names must be unique." % trimmed
+		)
+		return false
+	var old_name: String = _players[indx].get_name()
+	if old_name != new_player_name:
+		_players[indx].set_name(new_player_name)
+		sender.set_committed_name(new_player_name)
+		_rename_player_units_on_map(old_name, new_player_name)
+	return true
+
+func _commit_pending_team_and_player_names() -> bool:
+	for team_ui in _team_uis:
+		if not _on_team_name_committed(team_ui.get_team_name(), team_ui):
+			return false
+	for player_ui in _player_uis:
+		if not _on_player_name_committed(player_ui.get_player_name(), player_ui):
+			return false
+	return true
 
 func _on_tab_changed(tab_id: int) -> void:
 	if tab_id == MAP_TAB_ID:
@@ -387,6 +621,8 @@ func _on_resources_changed(resources: Array[String], old_name: String, new_name:
 ##IMPORT / EXPORT 
 # called by pressing the save button
 func save_to_file() -> void:
+	if not _commit_pending_team_and_player_names():
+		return
 	if not _game_rules.commit_pending_resource_names():
 		return
 	var abbreviation_error := _game_rules.validate_resource_abbreviations()
@@ -487,9 +723,15 @@ func load_from_resource(resource: GameDefinitionResource) -> void:
 	_clear_players()
 	_clear_teams()
 	for team_ui_res: TeamUiRes in team_uis:
-		_add_new_team().import(team_ui_res)
+		if team_ui_res.get_team_id() >= 0:
+			_next_team_id = maxi(_next_team_id, team_ui_res.get_team_id() + 1)
 	for player_ui_res: PlayerUiRes in player_uis:
-		_add_new_player().import(player_ui_res)
+		if player_ui_res.get_player_id() >= 0:
+			_next_player_id = maxi(_next_player_id, player_ui_res.get_player_id() + 1)
+	for team_ui_res: TeamUiRes in team_uis:
+		_add_new_team(team_ui_res.get_team_id()).import(team_ui_res)
+	for player_ui_res: PlayerUiRes in player_uis:
+		_add_new_player(player_ui_res.get_player_id()).import(player_ui_res)
 	_reload()
 
 
@@ -513,8 +755,14 @@ func _show_import_error(title: String, message: String) -> void:
 	var dialog: AcceptDialog = AcceptDialog.new()
 	dialog.title = title
 	dialog.dialog_text = message
-	dialog.confirmed.connect(dialog.queue_free)
-	dialog.canceled.connect(dialog.queue_free)
+	dialog.confirmed.connect(func() -> void:
+		dialog.hide()
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(func() -> void:
+		dialog.hide()
+		dialog.queue_free()
+	)
 	add_child(dialog)
 	dialog.popup_centered()
 
