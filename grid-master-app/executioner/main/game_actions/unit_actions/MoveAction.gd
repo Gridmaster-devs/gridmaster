@@ -29,7 +29,10 @@ static func is_valid_path(raw_path: Variant, unit: Unit, grid: GameGrid) -> bool
 			var delta: Vector2i = position - previous
 			if absi(delta.x) + absi(delta.y) != 1:
 				return false
-			var tile_type: TileType = grid.get_tile_vec(position).getTileType()
+			var tile: GridTile = grid.get_tile_vec(position)
+			if tile == null or tile.getTileType() == null:
+				return false
+			var tile_type: TileType = tile.getTileType()
 			var cost: int = tile_type.get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT)
 			if tile_type.is_impassable() or cost <= 0 or cost > remaining:
 				return false
@@ -126,6 +129,9 @@ func step() -> void:
 			return
 		
 		var next_tile = _game_data_provider.get_grid().get_tile_vec(path[next_tile_index])
+		if next_tile == null or next_tile.getTileType() == null:
+			stop()
+			return
 
 		# Paths come from the clients, so impassable terrain is checked here too and not only in the pathfinder.
 		# Its negative movement cost would otherwise give the unit movement.
@@ -134,7 +140,11 @@ func step() -> void:
 			return
 
 		# Add next tile to movement requirements
-		movement_req += next_tile.getTileType().get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT)
+		var raw_cost: Variant = next_tile.getTileType().get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT)
+		if raw_cost == null:
+			stop()
+			return
+		movement_req += int(raw_cost)
 		
 		# Unit does not have enough movement to move to the tile
 		if (movement_req > built_up_movement): return
@@ -280,6 +290,9 @@ func next_movement_tile() -> Vector2i:
 				return path[current_tile]
 			
 			var tile = _game_data_provider.get_grid().get_tile_vec(path[tile_index])
+			if tile == null:
+				searching_next_tile = false
+				return path[current_tile]
 			var tile_unit = _game_data_provider.get_unit_by_position_nullable(tile.position)
 			
 			# If there is no unit on the tile we try to move to it

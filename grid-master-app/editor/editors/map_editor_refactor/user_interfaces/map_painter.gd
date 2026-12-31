@@ -164,8 +164,14 @@ func _brush_matches_removed_item(item: Dictionary, item_id: String, item_id_valu
 	)
 	if not matches_id:
 		return false
-	for owner_key: String in [MapAttributes.UNIT_PLAYER_ID, MapAttributes.UNIT_TEAM_ID]:
-		if item.has(owner_key):
+	for owner_pair: Array in [
+		[MapAttributes.UNIT_OWNER_PLAYER_ID, MapAttributes.UNIT_PLAYER_ID],
+		[MapAttributes.UNIT_OWNER_TEAM_ID, MapAttributes.UNIT_TEAM_ID],
+	]:
+		var id_key: String = owner_pair[0]
+		var name_key: String = owner_pair[1]
+		var owner_key: String = id_key if item.has(id_key) else (name_key if item.has(name_key) else "")
+		if owner_key != "":
 			var active_val: Variant = _overwrite_attribute_list.get(owner_key, _addable_attribute_list.get(owner_key))
 			if active_val != item[owner_key]:
 				return false
@@ -182,11 +188,15 @@ func remove_lib_item(lib_name: String, item_id: String, item_id_value: Variant, 
 				if item.has(item_id) and item[item_id] == item_id_value:
 					if _brush_matches_removed_item(item, item_id, item_id_value, layer_id):
 						reset_brush = true
-					#remove the matching tiles from the map
+					#remove the matching tiles from the map (prefer stable owner IDs, fallback to names)
 					var required_attributes: Dictionary[String, Variant] = {}
-					if item.has(MapAttributes.UNIT_PLAYER_ID):
+					if item.has(MapAttributes.UNIT_OWNER_PLAYER_ID):
+						required_attributes[MapAttributes.UNIT_OWNER_PLAYER_ID] = item[MapAttributes.UNIT_OWNER_PLAYER_ID]
+					elif item.has(MapAttributes.UNIT_PLAYER_ID):
 						required_attributes[MapAttributes.UNIT_PLAYER_ID] = item[MapAttributes.UNIT_PLAYER_ID]
-					if item.has(MapAttributes.UNIT_TEAM_ID):
+					if item.has(MapAttributes.UNIT_OWNER_TEAM_ID):
+						required_attributes[MapAttributes.UNIT_OWNER_TEAM_ID] = item[MapAttributes.UNIT_OWNER_TEAM_ID]
+					elif item.has(MapAttributes.UNIT_TEAM_ID):
 						required_attributes[MapAttributes.UNIT_TEAM_ID] = item[MapAttributes.UNIT_TEAM_ID]
 					layers[layer_id].remove_attributes(item, item_id, item_id_value, required_attributes)
 					#remove the item from library
@@ -220,17 +230,18 @@ func add_new_lib_item(data: Dictionary[String, Variant], lib_name: String, selec
 #adds a new library to the map painter (look up PaintLibrary)
 func add_library(lib_name: String, overwrite_data: Dictionary[String, Variant], 
 				addable_data: Dictionary[String, Variant], preview_texture_id: String, name_id: String, layer_id: int,
-				new_button: bool = false, highlight: bool = false, sync_tiles: bool = true, lib_new_button_callback: Callable = Callable()) -> void: 
+				new_button: bool = false, highlight: bool = false, sync_tiles: bool = true, lib_new_button_callback: Callable = Callable(),
+				display_name: String = "") -> void: 
 	var _tile_library: PaintLibrary = preload("res://editor/editors/map_editor_refactor/user_interfaces/paint_library/paint_library.tscn").instantiate()
 	_content_vbox.add_child(_tile_library)
 	##CAN USE AFTER ADDED TO TREE
 	#init the library
 	_tile_library.init(lib_name, preview_texture_id, name_id, 
-						overwrite_data, addable_data, layer_id, new_button, highlight, lib_new_button_callback, sync_tiles)
+						overwrite_data, addable_data, layer_id, new_button, highlight, lib_new_button_callback, sync_tiles, display_name)
 	#add the library to the library map, so we can refrence it later
 	_paint_libraries[lib_name] = (_tile_library)
 	#connect library signals
-	_tile_library.lib_item_pressed.connect(_on_library_item_selected.bind(lib_name))
+	_tile_library.lib_item_pressed.connect(_on_library_item_selected.bind(_tile_library))
 	_tile_library.lib_item_removed.connect(remove_lib_item)
 	_tile_library.lib_item_added.connect(add_new_lib_item.bind(true))
 	#as map painter contains the items for the libs, 
@@ -238,16 +249,39 @@ func add_library(lib_name: String, overwrite_data: Dictionary[String, Variant],
 	_lib_items_data[lib_name] = []
 
 
+func has_library(lib_name: String) -> bool:
+	return _paint_libraries.has(lib_name)
+
+
+func set_library_display_name(lib_name: String, display_name: String) -> void:
+	if not _paint_libraries.has(lib_name):
+		return
+	_paint_libraries[lib_name].set_display_name(display_name)
+
+
+func get_library_display_name(lib_name: String) -> String:
+	if not _paint_libraries.has(lib_name):
+		return ""
+	return _paint_libraries[lib_name].get_display_name()
+
+
+func get_library_display_names() -> Array[String]:
+	var names: Array[String] = []
+	for library: PaintLibrary in _paint_libraries.values():
+		names.append(library.get_display_name())
+	return names
+
+
 func _on_library_item_selected(
 	addable: Dictionary[String, Variant],
 	overwrite: Dictionary[String, Variant],
 	highlight: bool,
 	layer_id: int,
-	source_lib_name: String,
+	source_library: PaintLibrary,
 ) -> void:
-	for other_name: String in _paint_libraries:
-		if other_name != source_lib_name:
-			_paint_libraries[other_name].clear_selection()
+	for library: PaintLibrary in _paint_libraries.values():
+		if library != source_library:
+			library.clear_selection()
 	on_lib_item_pressed(addable, overwrite, highlight, layer_id)
 
 #function to remove a library
@@ -317,6 +351,8 @@ func sync_library(data: Array, lib_name: String) -> void:
 		add_new_lib_item(item, lib_name)
 	for layer in layers:
 		layer.update_tile_map()
+	if _input_state == InputState.PAINT and _active_layer == layer_id:
+		set_to_default_state()
 	_update_libraries()
 
 func reset(width, height) -> void: 
@@ -564,11 +600,13 @@ func _highlight_with_attributes(addable: Dictionary[String, Variant],
 								overwrite: Dictionary[String, Variant], layer_id: int) -> void: 
 	if (layer_id >= layers.size()): 
 		print("trying to highlight with nonexistent layer " + str(layer_id))
+		return
 	var attribute_grid: Array2D = layers[layer_id].get_attribute_grid()
+	var texture_key: Variant = layers[layer_id].get_tile_texture_id()
 	for x in attribute_grid.width:
 		for y in attribute_grid.height: 
-			if (_has_all_keys_and_values(overwrite, attribute_grid.getItem(x, y)) and 
-				_has_all_keys_and_values(addable, attribute_grid.getItem(x, y))):
+			if (_has_all_keys_and_values(overwrite, attribute_grid.getItem(x, y), texture_key) and 
+				_has_all_keys_and_values(addable, attribute_grid.getItem(x, y), texture_key)):
 					_background_grid.set_cell(Vector2i(x, y), _paint_highlight_value, _PAINT_TILE_ATLAS_CORD)
 
 
@@ -734,17 +772,42 @@ func _get_image_average_color(img: Image) -> Color:
 
 #checks if outer dictionary contains all the keys of inner 
 #and if the values for those keys match
-func _has_all_keys_and_values(inner: Dictionary, outer: Dictionary) -> bool: 
-	if outer.has_all(inner.keys()):
-		for key in inner.keys(): 
-			if outer[key] is Array: 
-				if !outer[key].has(inner[key]):
-					return false
-			elif inner[key] != outer[key]:
+func _has_all_keys_and_values(inner: Dictionary, outer: Dictionary, ignore_texture_key: Variant = null) -> bool: 
+	var match_player_by_id: bool = (
+		inner.has(MapAttributes.UNIT_OWNER_PLAYER_ID)
+		and outer.has(MapAttributes.UNIT_OWNER_PLAYER_ID)
+	)
+	var match_team_by_id: bool = (
+		inner.has(MapAttributes.UNIT_OWNER_TEAM_ID)
+		and outer.has(MapAttributes.UNIT_OWNER_TEAM_ID)
+	)
+	for key in inner.keys():
+		if key == ignore_texture_key:
+			continue
+		if key == MapAttributes.UNIT_PLAYER_ID and match_player_by_id:
+			continue
+		if key == MapAttributes.UNIT_TEAM_ID and match_team_by_id:
+			continue
+		if key == MapAttributes.UNIT_OWNER_PLAYER_ID and not outer.has(key):
+			# Legacy tile without player_id falls back to UNIT_PLAYER_ID.
+			if not inner.has(MapAttributes.UNIT_PLAYER_ID):
 				return false
-		return true
-	else:
-		return false
+			continue
+		if key == MapAttributes.UNIT_OWNER_TEAM_ID and not outer.has(key):
+			# Legacy tile without team_id falls back to UNIT_TEAM_ID.
+			if not inner.has(MapAttributes.UNIT_TEAM_ID):
+				return false
+			continue
+		if not outer.has(key):
+			return false
+		if inner[key] is Texture2D and outer[key] is Texture2D:
+			continue
+		if outer[key] is Array:
+			if !outer[key].has(inner[key]):
+				return false
+		elif inner[key] != outer[key]:
+			return false
+	return true
 
 func set_active_layer(layer_id: int) -> void: 
 	if layer_id < layers.size():

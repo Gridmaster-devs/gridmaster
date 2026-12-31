@@ -2,6 +2,8 @@ extends Node
 class_name TeamUi
 
 
+const DEFAULT_COLOR: Color = Color.RED
+
 @onready var _color_button: Button = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/ColorButton
 @onready var _team_color_rect: TextureRect = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/HBoxContainer/TeamColor
 @onready var _team_name_ui: LineEdit = $EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Name/TeamName
@@ -10,7 +12,9 @@ class_name TeamUi
 
 
 
-var _color: Color
+var _color: Color = DEFAULT_COLOR
+var _team_id: int = -1
+var _committed_name: String = ""
 var _units: Dictionary[String, bool] = {}
 var _unit_uis: Dictionary[String, LabelCheckbox] = {}
 
@@ -18,6 +22,7 @@ var _unit_uis: Dictionary[String, LabelCheckbox] = {}
 signal unit_added(unit: String)
 signal unit_removed(unit: String)
 signal name_changed(new_name: String)
+signal name_committed(new_name: String)
 signal color_changed(new_color: Color)
 
 signal units_changed(units: Array)
@@ -31,8 +36,11 @@ func _ready() -> void:
 	TooltipHelper.apply(_color_button, "game", "team_color")
 	_color_button.pressed.connect(_open_color_picker)
 	_team_name_ui.text_changed.connect(_on_name_changed)
+	_team_name_ui.text_submitted.connect(_on_name_committed)
+	_team_name_ui.focus_exited.connect(_on_name_focus_exited)
 	TooltipHelper.apply(_remove_team_button, "game", "remove_team")
 	_remove_team_button.pressed.connect(remove_requested.emit)
+	_sync_color_preview()
 
 func reload_units(units: Dictionary) -> void:
 	_units = units.duplicate()
@@ -54,11 +62,17 @@ func sync_units(units: Array) -> void:
 		_units.erase(rem)
 	_sync_ui()
 
-func _sync_ui() -> void:
-	#color
+func _sync_color_preview() -> void:
+	if _team_color_rect == null:
+		return
 	var img = Image.create_empty(Global.tile_width, Global.tile_height, false, Image.FORMAT_RGBA8)
 	img.fill(_color)
 	_team_color_rect.texture = ImageTexture.create_from_image(img)
+
+
+func _sync_ui() -> void:
+	#color
+	_sync_color_preview()
 	#units
 	for unit_name in _unit_uis:
 		var unit_ui: LabelCheckbox = _unit_uis[unit_name]
@@ -85,7 +99,16 @@ func _sync_ui() -> void:
 ##Signal response
 func _on_name_changed(new_name: String) -> void:
 	name_changed.emit(new_name)
-	
+
+
+func _on_name_committed(new_name: String) -> void:
+	name_committed.emit(new_name)
+
+
+func _on_name_focus_exited() -> void:
+	name_committed.emit(_team_name_ui.text)
+
+
 func _open_color_picker() -> void:
 	var color_picker_popup: TextureColorPicker = preload("res://common/popups/color_picker.tscn").instantiate()
 	color_picker_popup.add_to_tree()
@@ -112,23 +135,41 @@ func _unit_unchecked(unit_name: String) -> void:
 ##IMPORT / EXPORT
 func export() -> TeamUiRes: 
 	var res: TeamUiRes = TeamUiRes.new()
-	res.init(_units.duplicate(), _team_name_ui.text, _color)
+	res.init(_units.duplicate(), _team_name_ui.text, _color, _team_id)
 	return res
 
 
-## Copies the team's membership into the editor controls.
+## Copies the team's membership into the editor controls without overwriting an already-allocated ID.
 func import(res: TeamUiRes) -> void:
 	_units = res.get_units().duplicate()
 	_color = res.get_team_color()
-	_team_name_ui.text = res.get_team_name()
+	if _team_id < 0 and res.get_team_id() >= 0:
+		_team_id = res.get_team_id()
+	_committed_name = res.get_team_name()
+	_team_name_ui.text = _committed_name
 	
-	name_changed.emit(res.get_team_name())
+	name_changed.emit(_committed_name)
 	color_changed.emit(_color)
 	units_changed.emit(get_team_units())
 	_sync_ui()
 
 
 ##Getters / Setters
+func set_team_id(id: int) -> void:
+	_team_id = id
+
+func get_team_id() -> int:
+	return _team_id
+
+func set_committed_name(committed_name: String) -> void:
+	_committed_name = committed_name
+
+func get_committed_name() -> String:
+	return _committed_name
+
+func set_team_name_text(text_value: String) -> void:
+	_team_name_ui.text = text_value
+
 func get_team_color() -> Color:
 	return _color
 

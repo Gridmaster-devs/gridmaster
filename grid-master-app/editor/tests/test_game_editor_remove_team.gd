@@ -39,12 +39,12 @@ func test_remove_team():
 	var removed_libraries: Dictionary = {}
 	var retained_libraries: Dictionary = {}
 	for player in game_editor._players:
-		var player_name: String = player.get_name()
-		if painter._paint_libraries.has(player_name):
+		var lib_key: String = GameEditor.player_library_key(player.get_id())
+		if painter._paint_libraries.has(lib_key):
 			if player.get_team().get_name() == "China":
-				removed_libraries[player_name] = painter._paint_libraries[player_name]
+				removed_libraries[lib_key] = painter._paint_libraries[lib_key]
 			else:
-				retained_libraries[player_name] = painter._paint_libraries[player_name]
+				retained_libraries[lib_key] = painter._paint_libraries[lib_key]
 	assert_gt(removed_libraries.size(), 0)
 	assert_gt(retained_libraries.size(), 0)
 	find_team_ui("China")._remove_team_button.pressed.emit()

@@ -138,6 +138,27 @@ func test_games_without_unit_ids_keep_having_no_ids():
 	assert_null(decoded.units[0].get_attribute_value("id"), "Decoding must not invent ids the file doesn't have")
 
 
+func test_legacy_json_without_team_and_player_ids_decodes_cleanly():
+	var payload := {
+		"format": GameDefinitionCodec.FORMAT_NAME,
+		"version": GameDefinitionCodec.FORMAT_VERSION,
+		"images": [],
+		"game": {
+			"game_name": "Legacy IDs",
+			"team_uis": [{"unit_information": {"Tank": true}, "team_name": "Red", "team_color": [1.0, 0.0, 0.0, 1.0]}],
+			"player_uis": [{"team_information": {"Red": true}, "player_name": "P1", "key_unit_type_name": "", "starting_resources": {}}],
+		},
+	}
+	var decoded := GameDefinitionCodec.decode(JSON.stringify(payload).to_utf8_buffer())
+	assert_true(decoded["ok"], "Legacy JSON lacking team_id/player_id should decode: %s" % decoded["reason"])
+	if not decoded["ok"]:
+		return
+	var game: GameDefinitionResource = decoded["game"]
+	assert_eq(game.team_uis[0].get_team_id(), -1)
+	assert_eq(game.player_uis[0].get_player_id(), -1)
+	assert_eq(game.player_uis[0].get_team_id(), -1)
+
+
 func test_int_and_float_values_keep_their_type():
 	var unit := UnitResource.new()
 	unit.attributes = {}
@@ -638,11 +659,14 @@ func _probe_game() -> GameDefinitionResource:
 	team._unit_information = {"Tank": true} as Dictionary[String, bool]
 	team._team_name = "Red"
 	team._team_color = Color(0.25, 0.5, 0.75, 1.0)
+	team._team_id = 11
 	var player := PlayerUiRes.new()
 	player._team_information = {"Red": true} as Dictionary[String, bool]
 	player._player_name = "Player 1"
 	player._key_unit_type_name = "Tank"
 	player._starting_resources = {"Gold": 25} as Dictionary[String, int]
+	player._player_id = 22
+	player._team_id = 11
 
 	var game := GameDefinitionResource.new()
 	game.game_name = "Probe"

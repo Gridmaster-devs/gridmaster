@@ -43,6 +43,7 @@ func test_distinct_legacy_unit_files_keep_names_and_round_trip_repaired_ids() ->
 	assert_between(installed[1].id, 0, UnitResource.MAX_ID)
 	var repaired_ids: Array[int] = [installed[0].id, installed[1].id]
 
+	_paint_strategic_map()
 	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
 	game_editor.save_to_file()
 	var path: String = "user://legacy_standalone_import_test.tres"
@@ -494,6 +495,7 @@ func test_production_picker_preserves_full_unit_ids() -> void:
 		_press_enter(viewport)
 		assert_eq(options.chosen_list, ids.slice(0, index + 1), "Adding twice creates one reference.")
 
+	_paint_strategic_map()
 	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
 	game_editor.save_to_file()
 	var path: String = "user://production_picker_ids_test.tres"
@@ -935,6 +937,7 @@ func test_save_game_includes_edits_to_imported_tactical_map(
 	var source_path: String = directory.get_current_dir().path_join("original.tres")
 	var incoming: GameDefinitionResource = GameDefinitionResource.new()
 	incoming.game_name = "Tactical game"
+	_paint_strategic_map()
 	var map: MapResource = _map_with_tactical_tile()
 	var tactical_key: String = "Original tactical key"
 	var tactical_map: MapPainterRes = map.get_tactical_maps()["Tactical map"]
@@ -947,7 +950,7 @@ func test_save_game_includes_edits_to_imported_tactical_map(
 	var original_thumbnail: Texture2D = ImageTexture.create_from_image(original_image)
 	var preview: Dictionary[String, Variant] = {item_key: tactical_key, texture_key: original_thumbnail}
 	strategic_map.get_lib_items()[library_name].append(preview)
-	strategic_map.get_attribute_grids()[0].setItem(0, 0, preview.duplicate())
+	strategic_map.get_attribute_grids()[0].getItem(0, 0).merge(preview.duplicate(), true)
 	map.init(strategic_map, {tactical_key: tactical_map})
 	incoming.map = map
 	incoming.unit_layer = Array2D.new()
@@ -1023,6 +1026,8 @@ func test_tactical_preview_refresh_on_save(
 	assert_not_null(directory)
 	if directory == null:
 		return
+	if edit == "paint":
+		_paint_strategic_map()
 	var map: MapResource = _map_with_tactical_tile()
 	var tactical_key: String = "Tactical map"
 	var texture_key: String = MapAttributes.STRATEGIC_TACTICAL_LIB_TEXTURE_ID
@@ -1051,7 +1056,7 @@ func test_tactical_preview_refresh_on_save(
 		texture_key: null if edit == "missing preview" else ImageTexture.create_from_image(red_image),
 	}
 	strategic.get_lib_items()[library_key].append(existing_preview)
-	strategic.get_attribute_grids()[0].setItem(0, 0, existing_preview.duplicate())
+	strategic.get_attribute_grids()[0].getItem(0, 0).merge(existing_preview.duplicate(), true)
 	if edit == "metadata":
 		strategic.get_attribute_grids()[0].setItem(1, 0, {
 			MapAttributes.STRATEGIC_TACTICAL_LIB_ITEM_ID: tactical_key,
@@ -2158,6 +2163,7 @@ func test_zero_width_map_reopens_standalone_and_in_game_draft(
 	await wait_process_frames(1)
 
 	if tactical:
+		_paint_strategic_map()
 		var strategic_painter: MapPainter = map_editor._strategic_painter
 		var library: PaintLibrary = strategic_painter._paint_libraries[MapAttributes.STRATEGIC_TACTICAL_LIB_NAME]
 		assert_eq(library._items.size(), 1)
@@ -2485,9 +2491,9 @@ func test_chess_switch_to_different_players_preserves_all_placements() -> void:
 
 	game_editor.load_from_resource(original)
 	var painter: MapPainter = game_editor._unit_painter
-	assert_eq(painter.get_library_names(), player_names.keys())
+	assert_eq(painter.get_library_display_names(), player_names.keys())
 	game_editor.load_from_resource(incoming)
-	assert_eq(painter.get_library_names(), player_names.values())
+	assert_eq(painter.get_library_display_names(), player_names.values())
 
 	var directory: DirAccess = DirAccess.create_temp("gridmaster_chess_player_switch", false)
 	assert_not_null(directory)
@@ -2777,6 +2783,7 @@ func test_rename_updates_all_units_and_active_save_round_trip() -> void:
 	unit_editor.info_panel.description_box.text = "Pending edit"
 	var player := game_editor._add_new_player()
 	player._resource_amount_uis["Gold"].value = 19
+	_paint_strategic_map()
 	rules._resource_name_uis[0].text = "Silver"
 	game_editor.save_to_file()
 	assert_eq(first.get_attribute_value("description"), "Pending edit")
@@ -2807,6 +2814,7 @@ func test_rename_updates_all_units_and_active_save_round_trip() -> void:
 
 
 func test_winning_units_are_set_in_the_game_editor_and_saved_with_the_game() -> void:
+	_paint_strategic_map()
 	assert_true(editor.set_units([_make_unit("Castle", 3), _make_unit("Farm", 4)] as Array[UnitResource]))
 	game_editor._tab_container.current_tab = GameEditor.GAME_RULES_TAB_ID
 	var checkboxes: Array[Node] = game_editor._game_rules._winning_units_box.get_children()
@@ -2828,6 +2836,7 @@ func test_winning_units_are_set_in_the_game_editor_and_saved_with_the_game() -> 
 
 
 func test_old_game_with_unit_attribute_opens_with_the_unit_checked_and_saves_it_in_the_game() -> void:
+	_paint_strategic_map()
 	var castle: UnitResource = _make_unit("Castle", 3)
 	castle.set_attribute("wins_when_produced", true)
 	var farm: UnitResource = _make_unit("Farm", 4)
@@ -2889,8 +2898,29 @@ func test_unit_editor_no_longer_has_the_winning_checkbox() -> void:
 	assert_null(unit_editor.find_child("Wins when produced", true, false))
 
 
+## Paints every strategic map cell with a valid terrain tile so GameEditor.save_to_file() accepts the map.
+func _paint_strategic_map() -> void:
+	var img := Image.create(Global.tile_width, Global.tile_height, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.25, 0.55, 0.25, 1.0))
+	var tex := ImageTexture.create_from_image(img)
+	var painter: MapPainter = editor.map_editor._strategic_painter
+	var grid: Array2D = painter.get_layer(0)
+	for x in grid.width:
+		for y in grid.height:
+			var tile: Dictionary[String, Variant] = {
+				"name": "Grass",
+				"movement": 1,
+				"hiding": 0,
+				"protection": 0,
+				"texture": tex,
+			}
+			grid.setItem(x, y, tile)
+	painter.reload_layer(grid, 0)
+
+
 ## Saves the game through the save dialog, loads the saved file back into the editor and returns it
 func _save_and_reload_game(file_name: String) -> GameDefinitionResource:
+	_paint_strategic_map()
 	tabs.current_tab = tabs.get_tab_idx_from_control(game_editor)
 	game_editor.save_to_file()
 	var path: String = "user://%s.tres" % file_name
