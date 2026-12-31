@@ -26,16 +26,21 @@ func set_popup_name(new_name: String) -> void:
 func get_popup_name() -> String: 
 	return _name
 
-func add_to_tree() -> void:
-	if _blocking: 
-		Global.popup_manager.add_popup(self)
-	else:
-		Global.popup_manager.add_popup_non_blocking(self)
+func add_to_tree() -> bool:
+	if not is_instance_valid(Global.popup_manager):
+		if is_instance_valid(self) and not is_queued_for_deletion():
+			queue_free()
+		return false
+	if _blocking:
+		return Global.popup_manager.add_popup(self)
+	return Global.popup_manager.add_popup_non_blocking(self)
 
 
-
-func remove_from_tree() -> void: 
-	Global.popup_manager.close_popup(self)
+func remove_from_tree() -> void:
+	if is_instance_valid(Global.popup_manager):
+		Global.popup_manager.close_popup(self)
+	elif is_instance_valid(self) and not is_queued_for_deletion():
+		queue_free()
 
 func set_blocking() -> void:
 	_blocking = true

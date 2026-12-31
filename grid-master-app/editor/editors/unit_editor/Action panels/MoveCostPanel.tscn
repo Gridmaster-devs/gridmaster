@@ -1,6 +1,6 @@
 [gd_scene load_steps=3 format=3]
 
-[ext_resource type="Theme" uid="uid://yxekjv7f7m0g" path="res://themes/editor-theme.tres" id="1_theme"]
+[ext_resource type="Theme" uid="uid://yxekjv7f7m0g" path="res://editor/themes/editor-theme.tres" id="1_theme"]
 [ext_resource type="Script" path="res://editor/editors/unit_editor/Action panels/move_cost_panel.gd" id="2_script"]
 
 [node name="MoveCostPanel" type="VBoxContainer"]
@@ -50,6 +50,6 @@ size_flags_stretch_ratio = 3.0
 [node name="NoneWarning" type="Label" parent="."]
 visible = false
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.75, 0.2, 1)
+theme_type_variation = &"WarningLabel"
 text = "No resource is selected, so moving this unit is free."
 autowrap_mode = 3

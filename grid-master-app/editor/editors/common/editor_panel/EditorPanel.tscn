@@ -23,7 +23,7 @@ layout_mode = 2
 size_flags_vertical = 0
 theme = ExtResource("1_38p7f")
 theme_type_variation = &"TopLabel"
-text = "EditorPanel"
+text = ""
 
 [node name="ScrollContainer" type="ScrollContainer" parent="TopVBox"]
 layout_mode = 2

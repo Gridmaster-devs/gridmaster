@@ -59,9 +59,10 @@ func _array_to_string(data: Array) -> String:
 	return out
 
 
-func _create_line_edit() -> LineEdit: 
+func _create_line_edit() -> LineEdit:
 		var line_edit = LineEdit.new()
 		line_edit.placeholder_text = ""
+		line_edit.editable = false
 		line_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		return line_edit
 func _create_texture_rect() -> TextureRect:

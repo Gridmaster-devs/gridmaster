@@ -108,6 +108,38 @@ corner_radius_top_right = 4
 corner_radius_bottom_right = 4
 corner_radius_bottom_left = 4
 
+[sub_resource type="StyleBoxFlat" id="ltbtn_pressed"]
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+bg_color = Color(0.8, 0.9098, 1, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0, 0.498, 0.8314, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="ttbtn_pressed"]
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 6.0
+bg_color = Color(0.8, 0.9098, 1, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0, 0.498, 0.8314, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
 [sub_resource type="StyleBoxEmpty" id="cb_normal"]
 content_margin_left = 6.0
 content_margin_top = 4.0
@@ -630,6 +662,15 @@ HScrollBar/styles/grabber_pressed = SubResource("sb_grabber_pressed")
 HScrollBar/styles/scroll = SubResource("sb_track")
 HScrollBar/styles/scroll_focus = SubResource("sb_track")
 Label/colors/font_color = Color(0.3804, 0.3804, 0.3804, 1)
+LibraryTileButton/base_type = &"Button"
+LibraryTileButton/colors/icon_disabled_color = Color(1, 1, 1, 0.5)
+LibraryTileButton/colors/icon_focus_color = Color(1, 1, 1, 1)
+LibraryTileButton/colors/icon_hover_color = Color(1, 1, 1, 1)
+LibraryTileButton/colors/icon_hover_pressed_color = Color(1, 1, 1, 1)
+LibraryTileButton/colors/icon_normal_color = Color(1, 1, 1, 1)
+LibraryTileButton/colors/icon_pressed_color = Color(1, 1, 1, 1)
+LibraryTileButton/styles/hover_pressed = SubResource("ltbtn_pressed")
+LibraryTileButton/styles/pressed = SubResource("ltbtn_pressed")
 LineEdit/colors/caret_color = Color(0.0667, 0.0667, 0.0667, 1)
 LineEdit/colors/font_color = Color(0.2, 0.2, 0.2, 1)
 LineEdit/colors/font_placeholder_color = Color(0.4627, 0.4627, 0.4627, 1)
@@ -748,3 +789,8 @@ VScrollBar/styles/scroll_focus = SubResource("sb_track")
 MapCanvas/base_type = &"Panel"
 MapCanvas/colors/grid_color = Color(0.5020, 0.5020, 0.5020, 1)
 MapCanvas/styles/panel = SubResource("map_canvas")
+ToolToggleButton/base_type = &"Button"
+ToolToggleButton/styles/hover_pressed = SubResource("ttbtn_pressed")
+ToolToggleButton/styles/pressed = SubResource("ttbtn_pressed")
+WarningLabel/base_type = &"Label"
+WarningLabel/colors/font_color = Color(0.58, 0.34, 0, 1)

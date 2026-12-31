@@ -24,16 +24,22 @@ text = ""
 [node name="Combat speed" parent="EditorPanel/TopVBox/ScrollContainer/ContentsVBox" index="0" instance=ExtResource("3_7gh5y")]
 layout_mode = 2
 text = "Combat speed"
+type = 3
+default_number = 4.0
 
 [node name="Label" type="Label" parent="EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Combat speed"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "combat rounds"
 
-[node name="LineEdit" type="LineEdit" parent="EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Combat speed"]
+[node name="SpinBox" type="SpinBox" parent="EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Combat speed"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "4"
+min_value = 1.0
+max_value = 1000.0
+step = 1.0
+value = 4.0
+rounded = true
 
 [node name="Resources" type="VBoxContainer" parent="EditorPanel/TopVBox/ScrollContainer/ContentsVBox" index="1"]
 layout_mode = 2

@@ -27,8 +27,14 @@ func _input(event: InputEvent) -> void:
 			item_right_clicked.emit()
 	
 
-func get_button() -> Node: 
+func get_button() -> Node:
 	return _button
+
+
+func set_selected(selected: bool) -> void:
+	_button.toggle_mode = true
+	_button.set_pressed_no_signal(selected)
+
 
 func _ready() -> void:
 	TooltipHelper.apply(_button_label, "painter", "library_tile")

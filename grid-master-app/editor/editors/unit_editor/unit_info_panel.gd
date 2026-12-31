@@ -51,6 +51,17 @@ func get_save_button() -> Button:
 func get_load_button() -> Button:
 	return load_button
 	
+func set_form_locked(locked: bool) -> void:
+	name_line.editable = not locked
+	description_box.editable = not locked
+	save_button.disabled = locked
+	load_button.disabled = false
+	var dim_color := Color(1, 1, 1, 0.55 if locked else 1.0)
+	name_line.modulate = dim_color
+	description_box.modulate = dim_color
+	(_unit_image_cont.get_parent() as Control).modulate = dim_color
+
+
 func reset():
 	name_line.text = ""
 	description_box.text = ""
@@ -77,6 +88,8 @@ func _notification(what: int) -> void:
 		_unit_image_cont.texture = EditorThemes.placeholder()
 
 func _on_files_dropped(files: Array) -> void:
+	if unit_editor == null or unit_editor.unit_resource == null:
+		return
 	for path in files:
 		if _is_valid_image_file(path):
 			_handle_file(path)

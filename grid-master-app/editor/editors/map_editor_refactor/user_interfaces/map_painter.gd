@@ -77,6 +77,7 @@ func _ready() -> void:
 	TooltipHelper.apply(_settings_button, "painter", "settings")
 	TooltipHelper.apply($HBoxContainer/RightPanel/TopVBox/ScrollContainer/ContentsVBox/TileDescriptorContainer/Label, "painter", "tile_description_value")
 	_connect_ui()
+	_update_tool_buttons()
 	_apply_canvas_theme()
 
 func _notification(what: int) -> void:
@@ -150,12 +151,37 @@ func sync_lib_item(lib_name: String, item_id: String, item_id_value: Variant, la
 			(func(item): return item is Dictionary and item.has(item_id) and item[item_id] == item_id_value)) 
 		layers[layer_id].sync_attributes(lib_items[item_indx], item_id, item_id_value)
 
+func get_map_name() -> String:
+	return _map_name
+
+
+func _brush_matches_removed_item(item: Dictionary, item_id: String, item_id_value: Variant, layer_id: int) -> bool:
+	if _input_state != InputState.PAINT or _active_layer != layer_id:
+		return false
+	var matches_id: bool = (
+		(_overwrite_attribute_list.has(item_id) and _overwrite_attribute_list[item_id] == item_id_value)
+		or (_addable_attribute_list.has(item_id) and _addable_attribute_list[item_id] == item_id_value)
+	)
+	if not matches_id:
+		return false
+	for owner_key: String in [MapAttributes.UNIT_PLAYER_ID, MapAttributes.UNIT_TEAM_ID]:
+		if item.has(owner_key):
+			var active_val: Variant = _overwrite_attribute_list.get(owner_key, _addable_attribute_list.get(owner_key))
+			if active_val != item[owner_key]:
+				return false
+	return true
+
+
 func remove_lib_item(lib_name: String, item_id: String, item_id_value: Variant, layer_id: int) -> void:
-	if _lib_items_data.has(lib_name): 
+	if _lib_items_data.has(lib_name):
 		var lib_items = _lib_items_data[lib_name]
-		for item in lib_items:
+		var removed: bool = false
+		var reset_brush: bool = false
+		for item in lib_items.duplicate():
 			if item is Dictionary:
-				if item.has(item_id) and item[item_id] == item_id_value: 
+				if item.has(item_id) and item[item_id] == item_id_value:
+					if _brush_matches_removed_item(item, item_id, item_id_value, layer_id):
+						reset_brush = true
 					#remove the matching tiles from the map
 					var required_attributes: Dictionary[String, Variant] = {}
 					if item.has(MapAttributes.UNIT_PLAYER_ID):
@@ -165,13 +191,17 @@ func remove_lib_item(lib_name: String, item_id: String, item_id_value: Variant, 
 					layers[layer_id].remove_attributes(item, item_id, item_id_value, required_attributes)
 					#remove the item from library
 					lib_items.erase(item)
-					_paint_libraries[lib_name].initialize_lib_items(lib_items)
+					removed = true
+		if removed:
+			_paint_libraries[lib_name].initialize_lib_items(lib_items)
+			if reset_brush:
+				set_to_default_state()
 
 
 ##State incrementing / decremeneting functions
 ##A lot of these are called from outside the class
 #adds a new library item to a specific library
-func add_new_lib_item(data: Dictionary[String, Variant], lib_name: String):
+func add_new_lib_item(data: Dictionary[String, Variant], lib_name: String, select_after_add: bool = false):
 	if !_paint_libraries.has(lib_name):
 		return
 	if !_lib_items_data.has(lib_name):
@@ -184,6 +214,8 @@ func add_new_lib_item(data: Dictionary[String, Variant], lib_name: String):
 	if _find_dictionary_item(_lib_items_data[lib_name], item_id, data[item_id]) == -1:
 		_lib_items_data[lib_name].append(data)
 		_paint_libraries[lib_name].initialize_lib_items(_lib_items_data[lib_name])
+		if select_after_add:
+			_paint_libraries[lib_name].select_item_by_id(data[item_id])
 
 #adds a new library to the map painter (look up PaintLibrary)
 func add_library(lib_name: String, overwrite_data: Dictionary[String, Variant], 
@@ -198,12 +230,25 @@ func add_library(lib_name: String, overwrite_data: Dictionary[String, Variant],
 	#add the library to the library map, so we can refrence it later
 	_paint_libraries[lib_name] = (_tile_library)
 	#connect library signals
-	_tile_library.lib_item_pressed.connect(on_lib_item_pressed)
+	_tile_library.lib_item_pressed.connect(_on_library_item_selected.bind(lib_name))
 	_tile_library.lib_item_removed.connect(remove_lib_item)
-	_tile_library.lib_item_added.connect(add_new_lib_item)
+	_tile_library.lib_item_added.connect(add_new_lib_item.bind(true))
 	#as map painter contains the items for the libs, 
 	#set the array of items of this lib to an empty one (basically init it) 
 	_lib_items_data[lib_name] = []
+
+
+func _on_library_item_selected(
+	addable: Dictionary[String, Variant],
+	overwrite: Dictionary[String, Variant],
+	highlight: bool,
+	layer_id: int,
+	source_lib_name: String,
+) -> void:
+	for other_name: String in _paint_libraries:
+		if other_name != source_lib_name:
+			_paint_libraries[other_name].clear_selection()
+	on_lib_item_pressed(addable, overwrite, highlight, layer_id)
 
 #function to remove a library
 func remove_library(lib_name: String) -> void: 
@@ -417,12 +462,70 @@ func set_to_default_state() -> void:
 	_dragging_previous = Vector2i(-1, -1)
 
 
+func _update_tool_buttons() -> void:
+	if _interact_button != null:
+		_interact_button.set_pressed_no_signal(_input_state == InputState.INTERACT)
+	if _erase_button != null:
+		_erase_button.set_pressed_no_signal(_input_state == InputState.ERASE)
+
+
 #simple function to change current input state
 func _change_state(new_state: InputState) -> void:
 	_input_state = new_state
-	if new_state != InputState.PAINT && _highlight:
-		_highlight = false
-		_background_grid.regenerate(_width, _height)
+	_update_tool_buttons()
+	if new_state != InputState.PAINT:
+		for library: PaintLibrary in _paint_libraries.values():
+			library.clear_selection()
+		if _highlight:
+			_highlight = false
+			_background_grid.regenerate(_width, _height)
+
+
+## Counts non-empty cells that would be discarded by resizing to new_size.
+func count_painted_tiles_outside(new_size: Vector2i) -> int:
+	if new_size.x >= _width and new_size.y >= _height:
+		return 0
+	var count: int = 0
+	for layer: MapLayer in layers:
+		var grid: Array2D = layer.get_attribute_grid()
+		for x: int in range(grid.width):
+			for y: int in range(grid.height):
+				if x >= new_size.x or y >= new_size.y:
+					var cell: Variant = grid.getItem(x, y)
+					if cell is Dictionary and not cell.is_empty():
+						count += 1
+	return count
+
+
+func _on_settings_popup_saved(settings: Dictionary[String, Variant]) -> void:
+	if can_edit_map_size:
+		var new_size: Vector2i = Vector2i(settings.get("width", _width), settings.get("height", _height))
+		var lost_tiles: int = count_painted_tiles_outside(new_size)
+		if lost_tiles > 0:
+			if can_resize_from_settings.is_valid() and not can_resize_from_settings.call(new_size):
+				return
+			var dialog: ConfirmationDialog = ConfirmationDialog.new()
+			dialog.title = "Shrink map?"
+			dialog.dialog_text = "Shrinking the map to %dx%d will delete %d painted %s outside the new bounds. Continue?" % [
+				new_size.x,
+				new_size.y,
+				lost_tiles,
+				"tile" if lost_tiles == 1 else "tiles",
+			]
+			dialog.ok_button_text = "Shrink"
+			dialog.confirmed.connect(func() -> void:
+				dialog.hide()
+				update_settings(settings)
+				dialog.queue_free()
+			)
+			dialog.canceled.connect(func() -> void:
+				dialog.hide()
+				dialog.queue_free()
+			)
+			add_child(dialog)
+			dialog.popup_centered()
+			return
+	update_settings(settings)
 
 
 ## Applies settings and preserves existing cells inside the requested dimensions.
@@ -544,12 +647,13 @@ func _paint_tile(hovered_tile: Vector2i) -> void:
 
 
 ##POPUPS
-func open_settings_popup() -> void: 
+func open_settings_popup() -> void:
 	var settings_popup: SettingsPopup = preload("res://editor/editors/map_editor_refactor/popup_windows/settings_popup.tscn").instantiate()
-	settings_popup.add_to_tree()
+	if not settings_popup.add_to_tree():
+		return
 	settings_popup.tooltip_context = settings_tooltip_context
 	settings_popup.init(_generate_settigns_dict())
-	settings_popup.saved.connect(update_settings)
+	settings_popup.saved.connect(_on_settings_popup_saved)
 
 #popup manager callback, returns true if map painter is active
 func is_active() -> bool: 

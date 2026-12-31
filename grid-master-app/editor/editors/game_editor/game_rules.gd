@@ -2,16 +2,16 @@ extends Control
 class_name GameRules
 
 
-@onready var _combat_speed_ui: LineEdit = $"EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Combat speed/LineEdit"
+@onready var _combat_speed_ui: SpinBox = $"EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Combat speed/SpinBox"
 @onready var _resources_box: VBoxContainer = $"EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Resources"
 @onready var _winning_units_box: VBoxContainer = $"EditorPanel/TopVBox/ScrollContainer/ContentsVBox/WinningConditions/Units"
 
 #constants
 const MAX_RESOURCES = 10
 const RESOURCE_ICON_SIZE = Vector2(32, 32)
+const DEFAULT_COMBAT_ROUNDS = 4
 
 var _rules: Dictionary[String, Variant] = {}
-var _rule_uis: Dictionary[String, LineEdit] = {}
 var _resource_name_uis: Array[LineEdit] = []
 var _resource_names: Array[String] = []
 var _resource_remove_buttons: Array[Button] = []
@@ -33,8 +33,7 @@ signal resources_changed(resources: Array[String], old_name: String, new_name: S
 func _ready() -> void:
 	TooltipHelper.apply($"EditorPanel/TopVBox/ScrollContainer/ContentsVBox/Combat speed/Label", "game", "combat_rounds")
 	#combat speed
-	_combat_speed_ui.text_changed.connect(_integer_rule_changed.bind("combat_rounds"))
-	_rule_uis["combat_rounds"] = _combat_speed_ui
+	_combat_speed_ui.value_changed.connect(_on_combat_rounds_changed)
 	#resources
 	_abbreviation_regex.compile("^[A-Za-z]{1,4}$")
 	_init_resource_uis()
@@ -95,12 +94,8 @@ func _init_resource_uis() -> void:
 
 
 ##signal response
-func _rule_changed(rule_value: Variant, rule_id: String) -> void:
-	_rules[rule_id] = rule_value
-	rules_changed.emit(_rules)
-	
-func _integer_rule_changed(raw_rule_value: String, rule_id: String) -> void:
-	_rules[rule_id] = int(raw_rule_value)
+func _on_combat_rounds_changed(raw_value: float) -> void:
+	_rules["combat_rounds"] = int(round(raw_value))
 	rules_changed.emit(_rules)
 
 func _on_resource_name_submitted(_text: String, slot: int) -> void:
@@ -189,14 +184,22 @@ func _open_resource_icon_picker(slot: int) -> void:
 func _on_resource_icon_saved(texture: Texture2D, slot: int) -> void:
 	_resource_icon_uis[slot].texture = texture
 
-func get_rules() -> Dictionary[String, Variant]: 
+func get_rules() -> Dictionary[String, Variant]:
+	if _combat_speed_ui.get_line_edit().is_editing():
+		_combat_speed_ui.apply()
 	return _rules
 
-func import(new_rules: Dictionary[String, Variant]) -> void: 
+func import(new_rules: Dictionary[String, Variant]) -> void:
 	_rules = new_rules
-	for rule in _rules.keys(): 
-		if _rule_uis.has(rule):
-			_rule_uis[rule].text = str(_rules[rule])
+	if _rules.has("combat_rounds"):
+		var raw: Variant = _rules["combat_rounds"]
+		var normalized: int = DEFAULT_COMBAT_ROUNDS
+		if (raw is int or raw is float) and is_finite(float(raw)):
+			normalized = int(clampf(float(raw), _combat_speed_ui.min_value, _combat_speed_ui.max_value))
+		_combat_speed_ui.set_value_no_signal(float(normalized))
+		_rules["combat_rounds"] = normalized
+	else:
+		_combat_speed_ui.set_value_no_signal(float(DEFAULT_COMBAT_ROUNDS))
 	rules_changed.emit(_rules)
 
 ## Returns the names of the defined resources. Empty (None) slots and duplicates are skipped.

@@ -45,6 +45,25 @@ func create_move_cost_panel():
 	scene.initiate(resources)
 	child_panel = scene
 
+func _confirm_remove_action() -> void:
+	var dialog := ConfirmationDialog.new()
+	var action_label := action_name_line.text.strip_edges()
+	dialog.title = "Remove action"
+	dialog.dialog_text = "Remove action '%s'?" % action_label if not action_label.is_empty() else "Remove this action?"
+	dialog.ok_button_text = "Remove"
+	dialog.confirmed.connect(func() -> void:
+		dialog.hide()
+		dialog.queue_free()
+		self_destruct()
+	)
+	dialog.canceled.connect(func() -> void:
+		dialog.hide()
+		dialog.queue_free()
+	)
+	add_child(dialog)
+	dialog.popup_centered()
+
+
 func self_destruct():
 	queue_free()
 	
@@ -89,6 +108,6 @@ func _ready() -> void:
 	TooltipHelper.apply(action_name_line, "unit", "action_name", false)
 	TooltipHelper.apply($HBoxContainer/Label, "unit", "action_type")
 	TooltipHelper.apply(remove_action_button, "unit", "remove_action")
-	remove_action_button.button_up.connect(self_destruct)
+	remove_action_button.button_up.connect(_confirm_remove_action)
 	panel_type_box.item_selected.connect(update_panel_type)
 	self.add_to_group("action_panel_items")

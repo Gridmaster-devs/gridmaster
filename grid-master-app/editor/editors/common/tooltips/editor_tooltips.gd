@@ -56,7 +56,7 @@ const TEXT := {
     "tile.texture": "The image used to display this terrain.",
     "save_map": "Save the strategic map and its saved tactical maps to a file.",
     "load_map": "Load a previously saved map.",
-    "map_mode": "Switch between strategic and tactical maps.",
+    "map_mode": "Switch between the strategic map and tactical maps (zoomed-in battle maps linked to strategic tiles).",
     "save_name_confirm": "Save the map file with the chosen name.",
     "tactical_map": "The tactical map associated with this location.",
     "tactical_map_thumbnail": "The preview image for this tactical map."
@@ -117,9 +117,9 @@ const TEXT := {
 
 const WARNINGS := {
  "unit": ["movement_type", "capturable", "morale", "victory_points", "perception", "attack_range"],
- "map": ["tile.hiding", "tactical_map"],
+ "map": ["tile.hiding", "tactical_map", "map_mode"],
  "painter": ["crop_image"],
- "tactical_library": ["tactical_map"],
+ "tactical_library": ["tactical_map", "new_library_tile"],
  "game_painter": ["settings"],
 }
 const WARNING_TEXT := "This feature is not fully implemented yet."

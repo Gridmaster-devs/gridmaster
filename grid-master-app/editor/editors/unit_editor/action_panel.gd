@@ -27,6 +27,8 @@ func add_action():
 	var scene : ActionPanelItem = preload("res://editor/editors/unit_editor/Action panels/ActionPanelItem.tscn").instantiate()
 	scene.initiate(resources, save_to_action_array)
 	actions_box.add_child(scene)
+	scene.panel_type_box.select(Action.Type.CONSUMEPRODUCE as int)
+	scene.update_panel_type(Action.Type.CONSUMEPRODUCE as int)
 
 # solely for loading from a resource
 func add_action_from_resource(action : Action):

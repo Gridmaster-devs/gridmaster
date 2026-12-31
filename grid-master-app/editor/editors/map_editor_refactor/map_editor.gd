@@ -97,11 +97,20 @@ func _change_map_mode() -> void:
 
 #opens the save popup
 #which will prompt a name to save with
-func _open_save_popup() -> void: 
+func _open_save_popup() -> void:
 	var save_popup: SaveNamePopup = preload("res://editor/editors/map_editor_refactor/popup_windows/save_name_popup.tscn").instantiate()
 	save_popup.save_confirmed.connect(_on_save_popup_confirmed)
-	save_popup.add_to_tree()
+	if not save_popup.add_to_tree():
+		return
 	save_popup.set_tooltip_context("tactical" if _map_mode == MapMode.TACTICAL else "map")
+	var initial_name: String = ""
+	if _map_mode == MapMode.STRATEGIC:
+		initial_name = _strategic_painter.get_map_name()
+	elif _imported_tactical_map_name != null:
+		initial_name = str(_imported_tactical_map_name)
+	else:
+		initial_name = _tactical_painter.get_map_name()
+	save_popup.set_initial_name(initial_name)
 	
 
 #when save_tactical_popup is finished with a named tactical map
@@ -132,8 +141,10 @@ func _make_tactical_map_preview(map_name: String) -> Dictionary[String, Variant]
 
 #saves the map by calling fmt
 func _save_map(map_name: String) -> void:
-	if map_name == "":
-		map_name = "game_map"
+	map_name = map_name.strip_edges()
+	if map_name.is_empty():
+		var current_name: String = _strategic_painter.get_map_name().strip_edges()
+		map_name = current_name if not current_name.is_empty() else "game_map"
 	_strategic_painter.set_map_name(map_name)
 	var res: MapResource = get_map_as_resource(true)
 	_ftm.download_data(res, map_name + ".tres", "*.tres", true)

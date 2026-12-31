@@ -22,11 +22,12 @@ var state = unit_resources
 
 
 ## Adds a tree row for a unit in the installed collection.
-func add_to_tree(unit: UnitResource) -> void:
+func add_to_tree(unit: UnitResource) -> TreeItem:
 	var item: TreeItem = tree.create_item(null, units)
 	var unit_name: String = unit.name
 	item.set_text(0, unit_name if not unit_name.is_empty() else "Unnamed unit")
 	units += 1
+	return item
 	
 func remove_selected_from_tree():
 	var selected : TreeItem = tree.get_selected()
@@ -44,11 +45,10 @@ func add_unit() -> void:
 	unit_editor.save_to_resource.emit(unit_editor.unit_resource)
 	var new_unit_resource: UnitResource = _new_unit_with_unused_id(_reserved_ids(unit_resources))
 	unit_resources.append(new_unit_resource)
-	
-	
-	add_to_tree(new_unit_resource)
-	
+	var new_item: TreeItem = add_to_tree(new_unit_resource)
 	units_changed.emit()
+	if new_item != null:
+		new_item.select(0)
 
 
 ## Imports a standalone unit into an editor-owned copy while sharing external assets.
@@ -85,6 +85,28 @@ func add_unit_from_resource(
 	return true
 
 
+func _confirm_remove_unit() -> void:
+	var selected: TreeItem = tree.get_selected()
+	if selected == null:
+		return
+	var unit_name: String = selected.get_text(0)
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Remove unit"
+	dialog.dialog_text = "Remove '%s'? This cannot be undone." % unit_name
+	dialog.ok_button_text = "Remove"
+	dialog.confirmed.connect(func() -> void:
+		dialog.hide()
+		dialog.queue_free()
+		remove_unit()
+	)
+	dialog.canceled.connect(func() -> void:
+		dialog.hide()
+		dialog.queue_free()
+	)
+	add_child(dialog)
+	dialog.popup_centered()
+
+
 # removes a unit from the tree and the array
 func remove_unit():
 	var index = remove_selected_from_tree()
@@ -97,6 +119,11 @@ func remove_unit():
 				unit.set_attribute("producible_units", saved_ids.filter(func(id: Variant) -> bool: return UnitResource.parse_id(id) != deleted_id))
 		unit_editor.unit_resource_removed()
 		units_changed.emit()
+		if units > 0:
+			var next_index: int = mini(index, units - 1)
+			var neighbor: TreeItem = tree_root.get_child(next_index)
+			if neighbor != null:
+				neighbor.select(0)
 
 
 # called by the unit editor when the user changes the unit's name
@@ -256,4 +283,4 @@ func _ready() -> void:
 	tree.item_selected.connect(new_selection)
 	
 	add_button.button_up.connect(add_unit)
-	remove_button.button_up.connect(remove_unit)
+	remove_button.button_up.connect(_confirm_remove_unit)

@@ -248,7 +248,7 @@ func test_registry_and_warning_set() -> void:
 			if EditorTooltips.has_warning(context, key):
 				warnings += 1
 	assert_eq(count, 96)
-	assert_eq(warnings, 11)
+	assert_eq(warnings, 13)
 	assert_eq(EditorTooltips.WARNING_TEXT, "This feature is not fully implemented yet.")
 	assert_eq(EditorTooltips.get_tooltip("unit", "health"), "How much damage the unit can take before being destroyed.")
 	assert_eq(EditorTooltips.get_tooltip("unit", "morale"), "The unit's starting morale.")
@@ -418,6 +418,7 @@ func test_unit_editor_production_cost_spin_box() -> void:
 	assert_eq(cost.value, 1.0)
 
 	resource.set_attribute("production_cost", 0.0)
+	editor.new_unit_resource(resource)
 	item.load_from_unit_resource(resource)
 	assert_eq(cost.value, 1.0)
 	await wait_process_frames(1)
@@ -746,7 +747,7 @@ func test_cats_and_dogs_legacy_units_import() -> void:
 
 
 func test_warning_keys() -> void:
-	assert_eq(EditorTooltips.WARNINGS, {"unit": ["movement_type", "capturable", "morale", "victory_points", "perception", "attack_range"], "map": ["tile.hiding", "tactical_map"], "painter": ["crop_image"], "tactical_library": ["tactical_map"], "game_painter": ["settings"]})
+	assert_eq(EditorTooltips.WARNINGS, {"unit": ["movement_type", "capturable", "morale", "victory_points", "perception", "attack_range"], "map": ["tile.hiding", "tactical_map", "map_mode"], "painter": ["crop_image"], "tactical_library": ["tactical_map", "new_library_tile"], "game_painter": ["settings"]})
 
 
 func test_save_tooltips_follow_map_mode() -> void:
@@ -809,8 +810,9 @@ func test_library_tooltips_use_item_kind() -> void:
 		assert_eq(library._remove_button.tooltip_text, EditorTooltips.get_tooltip(context, "remove_library_tile"))
 		assert_false(library._remove_button.has_node("UnusedFeatureWarning"))
 		if kind == "tactical_map":
+			assert_true(library._name_ui.has_node("UnusedFeatureWarning"))
 			assert_eq(library._new_button.tooltip_text, EditorTooltips.get_tooltip(context, "new_library_tile"))
-			assert_false(library._new_button.has_node("UnusedFeatureWarning"))
+			assert_true(library._new_button.has_node("UnusedFeatureWarning"))
 			var item_data: Dictionary[String, Variant] = {"tactical_map": "Test", "texture": GradientTexture2D.new()}
 			library._add_lib_item(item_data)
 			var item = library._items[0]
