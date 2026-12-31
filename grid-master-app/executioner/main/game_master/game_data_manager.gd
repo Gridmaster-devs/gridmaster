@@ -45,6 +45,7 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 	var team_editor_id_dict: Dictionary[int, int] = {}
 	
 	var player_name_id_dict: Dictionary[String, int] = {}
+	var player_editor_id_dict: Dictionary[int, int] = {}
 	#teams and players
 	for team in game_def_teams: 
 		var team_name = team.get_team_name()
@@ -85,6 +86,8 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 			if starting_amount > 0:
 				new_game_state.set_resource_amount(p_id, resource_name, starting_amount)
 		player_name_id_dict[player_name] = p_id
+		if player.get_player_id() >= 0 and not player_editor_id_dict.has(player.get_player_id()):
+			player_editor_id_dict[player.get_player_id()] = p_id
 		#add the client player as the first one
 		if !client_player_added: 
 			new_client_attributes.client_player_id = p_id
@@ -95,12 +98,29 @@ static func initFromGameDefinition(game_definition_resource : GameDefinitionReso
 	for x in unit_layer.width:
 		for y in unit_layer.height:
 			var cur_attributes = unit_layer.getItem(x, y)
-			if (cur_attributes.has(MapAttributes.UNIT_UNIT_LIB_ITEM_ID) and 
-				cur_attributes.has(MapAttributes.UNIT_TEAM_ID) and 
-				cur_attributes.has(MapAttributes.UNIT_PLAYER_ID)):
+			if cur_attributes is Dictionary and cur_attributes.has(MapAttributes.UNIT_UNIT_LIB_ITEM_ID):
 				var unit_name = cur_attributes[MapAttributes.UNIT_UNIT_LIB_ITEM_ID]
-				var player_name = cur_attributes[MapAttributes.UNIT_PLAYER_ID]
-				new_game_state.addUnit(new_game_definition.unit_types.get(unit_name_type_dict[unit_name]), Vector2i(x, y), new_game_definition.get_player_by_id(player_name_id_dict[player_name])) # FIXME redundant way to get unittype in first argument 
+				if not unit_name_type_dict.has(unit_name):
+					continue
+				var runtime_player_id: int = -1
+				if (
+					cur_attributes.has(MapAttributes.UNIT_OWNER_PLAYER_ID)
+					and (cur_attributes[MapAttributes.UNIT_OWNER_PLAYER_ID] is int or cur_attributes[MapAttributes.UNIT_OWNER_PLAYER_ID] is float)
+				):
+					var editor_player_id: int = int(cur_attributes[MapAttributes.UNIT_OWNER_PLAYER_ID])
+					if player_editor_id_dict.has(editor_player_id):
+						runtime_player_id = player_editor_id_dict[editor_player_id]
+				if (
+					runtime_player_id == -1
+					and cur_attributes.has(MapAttributes.UNIT_TEAM_ID)
+					and cur_attributes.has(MapAttributes.UNIT_PLAYER_ID)
+				):
+					var player_name = cur_attributes[MapAttributes.UNIT_PLAYER_ID]
+					if player_name_id_dict.has(player_name):
+						runtime_player_id = player_name_id_dict[player_name]
+				if runtime_player_id == -1:
+					continue
+				new_game_state.addUnit(new_game_definition.unit_types.get(unit_name_type_dict[unit_name]), Vector2i(x, y), new_game_definition.get_player_by_id(runtime_player_id)) # FIXME redundant way to get unittype in first argument 
 
 	# Initialize GameDataManager with initialized game data objects
 	return GameDataManager.new(new_game_state, new_game_definition, new_client_attributes)

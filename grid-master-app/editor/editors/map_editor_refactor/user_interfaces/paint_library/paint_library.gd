@@ -26,6 +26,7 @@ var _item_id: String
 var _items: Array[Node]
 var _item_datapoints: Dictionary[LibraryItem, Dictionary] = {}
 var _name: String
+var _display_name: String
 
 var _highlight: bool
 
@@ -41,11 +42,13 @@ var _sync_tiles: bool
 func init(lib_name: String, preview_texture_id: String, item_id: String,
 				overwrite_data: Dictionary[String, Variant], addable_data: Dictionary[String, Variant], 
 				layer_id: int, new_button: bool = false, highlight: bool = false, 
-				new_button_callback: Callable = Callable(), sync_tiles: bool = true) -> void: 
+				new_button_callback: Callable = Callable(), sync_tiles: bool = true,
+				display_name: String = "") -> void: 
 	if !new_button: 
 		_new_button_container.visible = false
 	_highlight = highlight
 	_name = lib_name
+	_display_name = display_name if display_name != "" else lib_name
 	_preview_texture_id = preview_texture_id
 	_item_id = item_id
 	_overwrite_data = overwrite_data
@@ -54,7 +57,7 @@ func init(lib_name: String, preview_texture_id: String, item_id: String,
 	_sync_tiles = sync_tiles
 	
 	#Ui
-	_name_ui.text = " " + _name
+	_name_ui.text = " " + _display_name
 	TooltipHelper.apply(_name_ui, "painter", "library_tile")
 	TooltipHelper.apply(_new_button, "painter", "new_library_tile")
 	TooltipHelper.apply(_remove_button, "painter", "remove_library_tile")
@@ -253,10 +256,13 @@ func get_layer_id() -> int:
 func get_sync_tiles() -> bool: 
 	return _sync_tiles
 
-func set_library_name(new_lib_name: String, display_name: String = "") -> void:
-	_name = new_lib_name
+func set_display_name(display_name: String) -> void:
+	_display_name = display_name if display_name != "" else _name
 	if _name_ui != null:
-		_name_ui.text = " " + (display_name if display_name != "" else new_lib_name)
+		_name_ui.text = " " + _display_name
+
+func get_display_name() -> String:
+	return _display_name
 
 func _open_remove_confirm_popup() -> void:
 	if not _cur_item_data.has(_item_id):

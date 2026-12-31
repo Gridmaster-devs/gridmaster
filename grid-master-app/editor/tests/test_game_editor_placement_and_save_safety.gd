@@ -38,6 +38,8 @@ func test_remove_after_resync_clears_both_unit_data_and_picture() -> void:
 
 	var painter: MapPainter = game_editor._unit_painter
 	var unit_layer_obj: MapLayer = painter.layers[game_editor._unit_layer_id]
+	var first_player_id: int = game_editor._players[0].get_id()
+	var first_player_key: String = GameEditor.player_library_key(first_player_id)
 	var first_player_name: String = game_editor._players[0].get_name()
 	var second_player_name: String = game_editor._players[1].get_name()
 	var first_pos: Vector2i = _find_placed_unit_cell(first_player_name)
@@ -52,7 +54,7 @@ func test_remove_after_resync_clears_both_unit_data_and_picture() -> void:
 	game_editor._on_tab_changed(GameEditor.TEAMS_TAB_ID)
 	game_editor._on_tab_changed(GameEditor.MAP_TAB_ID)
 
-	var lib: PaintLibrary = painter._paint_libraries[first_player_name]
+	var lib: PaintLibrary = painter._paint_libraries[first_player_key]
 	assert_true(lib.select_item_by_id(unit_name))
 	lib._remove_item()
 
@@ -68,6 +70,7 @@ func test_highlight_after_resync_marks_previously_placed_units() -> void:
 	await wait_process_frames(1)
 
 	var painter: MapPainter = game_editor._unit_painter
+	var first_player_key: String = GameEditor.player_library_key(game_editor._players[0].get_id())
 	var first_player_name: String = game_editor._players[0].get_name()
 	var second_player_name: String = game_editor._players[1].get_name()
 	var first_pos: Vector2i = _find_placed_unit_cell(first_player_name)
@@ -78,7 +81,7 @@ func test_highlight_after_resync_marks_previously_placed_units() -> void:
 	game_editor._on_tab_changed(GameEditor.TEAMS_TAB_ID)
 	game_editor._on_tab_changed(GameEditor.MAP_TAB_ID)
 
-	var lib: PaintLibrary = painter._paint_libraries[first_player_name]
+	var lib: PaintLibrary = painter._paint_libraries[first_player_key]
 	assert_true(lib.select_item_by_id(unit_name))
 
 	# Highlight must mark player 0's previously placed unit cell and not player 1's cell.
@@ -91,11 +94,12 @@ func test_tab_switch_sync_clears_active_brush_and_selection() -> void:
 	await wait_process_frames(1)
 
 	var painter: MapPainter = game_editor._unit_painter
+	var first_player_key: String = GameEditor.player_library_key(game_editor._players[0].get_id())
 	var first_player_name: String = game_editor._players[0].get_name()
 	var first_pos: Vector2i = _find_placed_unit_cell(first_player_name)
 	var unit_name: String = str(painter.get_layer(game_editor._unit_layer_id).getItem(first_pos.x, first_pos.y)[MapAttributes.UNIT_UNIT_LIB_ITEM_ID])
 
-	var lib: PaintLibrary = painter._paint_libraries[first_player_name]
+	var lib: PaintLibrary = painter._paint_libraries[first_player_key]
 	assert_true(lib.select_item_by_id(unit_name))
 	assert_eq(painter._input_state, MapPainter.InputState.PAINT)
 	assert_not_null(painter._paint_tex)
@@ -108,7 +112,7 @@ func test_tab_switch_sync_clears_active_brush_and_selection() -> void:
 	assert_null(painter._paint_tex)
 	assert_eq(painter._overwrite_attribute_list, {})
 	assert_eq(painter._addable_attribute_list, {})
-	assert_true(painter._paint_libraries[first_player_name]._remove_button.disabled)
+	assert_true(painter._paint_libraries[first_player_key]._remove_button.disabled)
 
 
 func test_unnamed_unit_does_not_break_new_team_key_units_or_library_sync() -> void:
@@ -138,7 +142,9 @@ func test_unnamed_unit_does_not_break_new_team_key_units_or_library_sync() -> vo
 	var key_option: OptionButton = player_ui._get_key_unit_option()
 	assert_eq(key_option.item_count, 2)
 	assert_eq(key_option.get_item_text(1), "Scout")
-	assert_true(game_editor._unit_painter.has_library("P1"))
+	var p1_key: String = GameEditor.player_library_key(player_ui.get_player_id())
+	assert_true(game_editor._unit_painter.has_library(p1_key))
+	assert_eq(game_editor._unit_painter.get_library_display_name(p1_key), "P1")
 
 
 func test_save_game_refuses_unpainted_strategic_map_with_warning() -> void:
@@ -236,3 +242,51 @@ func test_move_action_stops_safely_on_null_tile_or_null_tile_type() -> void:
 	manager.process_turn()
 	assert_true(action.stopped)
 	assert_eq(mover.getPosition(), start_pos)
+
+
+func test_unpainted_tile_helper_handles_named_tile_without_texture() -> void:
+	var named_no_texture: Dictionary[String, Variant] = {
+		"name": "Grass",
+		"movement": 1,
+		"hiding": 0,
+		"protection": 0,
+		"texture": null,
+	}
+	var blank_name_with_texture: Dictionary[String, Variant] = {
+		"name": "   ",
+		"movement": 1,
+		"hiding": 0,
+		"protection": 0,
+		"texture": _make_solid_texture(Color.GREEN),
+	}
+
+	# Editor save safety requires a Texture2D; runtime allows textureless named tiles (headless server maps).
+	assert_true(MapAttributes.is_unpainted_strategic_tile(named_no_texture, true))
+	assert_false(MapAttributes.is_unpainted_strategic_tile(named_no_texture, false))
+	assert_true(MapAttributes.is_unpainted_strategic_tile(blank_name_with_texture, true))
+	assert_true(MapAttributes.is_unpainted_strategic_tile(blank_name_with_texture, false))
+	assert_true(MapAttributes.is_unpainted_strategic_tile({}, true))
+	assert_true(MapAttributes.is_unpainted_strategic_tile({}, false))
+
+	var terrain := Array2D.new()
+	terrain.init(2, 2)
+	terrain.setItem(0, 0, named_no_texture.duplicate())
+	terrain.setItem(1, 0, blank_name_with_texture.duplicate())
+	terrain.setItem(0, 1, named_no_texture.duplicate())
+	terrain.setItem(1, 1, blank_name_with_texture.duplicate())
+	var strategic_map := MapPainterRes.new()
+	strategic_map.init(2, 2, [terrain], {}, "Missing Texture Map")
+	var map_res := MapResource.new()
+	map_res.init(strategic_map, {})
+
+	# Editor counts all 4 cells as unpainted (refusing to save incomplete textures).
+	assert_eq(GameEditor.count_unpainted_strategic_tiles(strategic_map), 4)
+
+	# GameGrid keeps the named textureless tile traversable with a fallback texture,
+	# and makes the blank-name tile impassable.
+	var grid: GameGrid = GameGrid.initFromMapResource(map_res)
+	assert_false(grid.getTileType(0, 0).is_impassable())
+	assert_eq(grid.getTileType(0, 0).get_attribute(TileType.TILE_ATTRIBUTE_TYPE.MOVEMENT), 1)
+	assert_not_null(grid.getTileType(0, 0).texture)
+	assert_true(grid.getTileType(1, 0).is_impassable())
+	assert_not_null(grid.getTileType(1, 0).texture)

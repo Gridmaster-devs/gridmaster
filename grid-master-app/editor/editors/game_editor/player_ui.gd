@@ -4,8 +4,8 @@
 ## when unassigned); `team_selected` / `team_unselected` emit `team_id`.
 ## `_teams` and `_team_uis` (keyed by team name) are kept only as compatibility
 ## mirrors for legacy exports/callers — prefer `_selected_team_id` and
-## `_team_ui_by_id`. Note: placed units on the map's unit layer still store
-## team/player names rather than numeric IDs.
+## `_team_ui_by_id`. Placed units on the map's unit layer also store `player_id`
+## and `team_id` alongside display names, with name fallback for legacy saves.
 extends Node
 class_name PlayerUi
 
@@ -332,7 +332,7 @@ func _set_selected_key_unit_name(unit_name: String) -> void:
 
 ##IMPORT / EXPORT
 func import(res: PlayerUiRes) -> void: 
-	if res.get_player_id() >= 0:
+	if _player_id < 0 and res.get_player_id() >= 0:
 		_player_id = res.get_player_id()
 	reload_teams(res.get_teams(), res.get_team_id())
 	_committed_name = res.get_player_name()

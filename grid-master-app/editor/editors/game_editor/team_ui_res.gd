@@ -4,8 +4,8 @@
 ## game file (`-1` marks legacy files saved before stable IDs existed, which fall
 ## back to matching by `_team_name`). Editor team IDs are remapped to runtime
 ## team IDs in `GameDataManager.initFromGameDefinition()`.
-## Note: placed units on the map's unit layer still store team/player names
-## rather than numeric IDs.
+## Note: placed units on the map's unit layer also store `team_id` and `player_id`
+## alongside display names, with name fallback for legacy saves.
 class_name TeamUiRes
 extends Resource
 

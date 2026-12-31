@@ -53,13 +53,9 @@ const MAX_MOVEMENT_COST = 1000
 const UNPAINTED_TILE_NAME := "Unpainted"
 
 static func _is_unpainted_tile(tile: Variant) -> bool:
-	return (
-		tile is not Dictionary
-		or tile.is_empty()
-		or not tile.has("name")
-		or tile["name"] is not String
-		or (tile["name"] as String).strip_edges() == ""
-	)
+	# Runtime allows textureless named tiles (rendering them with a fallback texture)
+	# so headless server maps/tests remain traversable.
+	return MapAttributes.is_unpainted_strategic_tile(tile, false)
 
 static func _create_fallback_texture() -> Texture2D:
 	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)

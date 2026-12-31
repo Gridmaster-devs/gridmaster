@@ -29,7 +29,6 @@ var _player_uis: Array[PlayerUi] = []
 var _players: Array[GamePlayer] = []
 var _next_team_id: int = 0
 var _next_player_id: int = 0
-var _player_library_keys: Dictionary[int, String] = {}
 
 #units
 @export var unit_outline_thickeness: int = 3
@@ -164,12 +163,12 @@ func _sync_team_libraries() -> void:
 		if !new_lib_names.has(team_name):
 			_unit_painter.remove_library(team_name)
 
-func _sync_player_libraries() -> void:
-	# Drop stale tracked keys if the painter was cleared externally.
-	for player_id: int in _player_library_keys.keys():
-		if not _unit_painter.has_library(_player_library_keys[player_id]):
-			_player_library_keys.erase(player_id)
+## Returns the permanent internal MapPainter library key for a player ID.
+static func player_library_key(player_id: int) -> String:
+	return "player_%d" % player_id
 
+
+func _sync_player_libraries() -> void:
 	var active_players: Array[GamePlayer] = []
 	var active_lib_data: Dictionary[int, Array] = {}
 	var name_counts: Dictionary[String, int] = {}
@@ -182,62 +181,37 @@ func _sync_player_libraries() -> void:
 		var pname: String = player.get_name()
 		name_counts[pname] = name_counts.get(pname, 0) + 1
 
-	var desired_keys: Dictionary[int, String] = {}
-	var used_keys: Dictionary[String, bool] = {}
+	var desired_labels: Dictionary[int, String] = {}
+	var active_keys: Dictionary[String, bool] = {}
 	for player in active_players:
 		var pid: int = player.get_id()
 		var pname: String = player.get_name()
-		var base_key: String = pname
+		var label: String = pname
 		if pname == "" or name_counts.get(pname, 0) > 1:
-			base_key = "Player %d" % (pid + 1) if pname == "" else "%s (%d)" % [pname, pid + 1]
-		var candidate: String = base_key
-		var suffix: int = 2
-		while used_keys.has(candidate):
-			candidate = "%s (%d)" % [base_key, suffix]
-			suffix += 1
-		desired_keys[pid] = candidate
-		used_keys[candidate] = true
+			label = "Player %d" % (pid + 1) if pname == "" else "%s (%d)" % [pname, pid + 1]
+		desired_labels[pid] = label
+		active_keys[player_library_key(pid)] = true
 
 	# Remove libraries belonging to players that are no longer active, plus any untracked libraries.
-	var tracked_active_old_keys: Dictionary[String, bool] = {}
-	for pid: int in desired_keys:
-		if _player_library_keys.has(pid):
-			tracked_active_old_keys[_player_library_keys[pid]] = true
-	for lib_name: String in _unit_painter.get_library_names().duplicate():
-		if not tracked_active_old_keys.has(lib_name):
-			_unit_painter.remove_library(lib_name)
-	for pid: int in _player_library_keys.keys():
-		if not desired_keys.has(pid):
-			_player_library_keys.erase(pid)
+	for lib_key: String in _unit_painter.get_library_names().duplicate():
+		if not active_keys.has(lib_key):
+			_unit_painter.remove_library(lib_key)
 
-	# Rename existing libraries in place (two-phase via temp keys to avoid swap collisions).
-	var pending_renames: Array[Dictionary] = []
-	for pid: int in desired_keys:
-		if _player_library_keys.has(pid):
-			var old_key: String = _player_library_keys[pid]
-			var new_key: String = desired_keys[pid]
-			if old_key != new_key and _unit_painter.has_library(old_key):
-				var temp_key: String = "__rename_player_%d__" % pid
-				_unit_painter.rename_library(old_key, temp_key, new_key)
-				_player_library_keys[pid] = temp_key
-				pending_renames.append({"pid": pid, "temp_key": temp_key, "new_key": new_key})
-	for item: Dictionary in pending_renames:
-		_unit_painter.rename_library(item["temp_key"], item["new_key"], item["new_key"])
-		_player_library_keys[int(item["pid"])] = item["new_key"]
-
-	# Sync existing libraries and add missing ones.
+	# Sync existing libraries (updating only their visible display label) and add missing ones.
 	for player in active_players:
 		var pid: int = player.get_id()
-		var lib_key: String = desired_keys[pid]
+		var lib_key: String = player_library_key(pid)
+		var label: String = desired_labels[pid]
 		var player_lib_data: Array = active_lib_data[pid]
 		if _unit_painter.has_library(lib_key):
+			_unit_painter.set_library_display_name(lib_key, label)
 			_unit_painter.sync_library(player_lib_data, lib_key)
 		else:
 			_unit_painter.add_library(lib_key, MapAttributes.UNIT_UNIT_LIB_OVERWRITE, MapAttributes.UNIT_UNIT_LIB_ADD,
 									MapAttributes.UNIT_UNIT_LIB_TEXTURE_ID,
-									MapAttributes.UNIT_UNIT_LIB_ITEM_ID, _unit_layer_id, false, true, false)
+									MapAttributes.UNIT_UNIT_LIB_ITEM_ID, _unit_layer_id, false, true, false,
+									Callable(), label)
 			_unit_painter.sync_library(player_lib_data, lib_key)
-		_player_library_keys[pid] = lib_key
 
 #teams#
 func _allocate_team_id(requested_id: int = -1) -> int:
@@ -306,32 +280,65 @@ func _remove_team(team_ui: TeamUi) -> void:
 	if indx == -1:
 		return
 	var removed_team: GameTeam = _teams[indx] if indx < _teams.size() else null
+	var removed_team_id: int = removed_team.get_id() if removed_team != null else team_ui.get_team_id()
 	var removed_team_name: String = removed_team.get_name() if removed_team != null else team_ui.get_team_name()
 	_team_uis.remove_at(indx)
 	if removed_team != null:
 		_teams.remove_at(indx)
 	_teams_container.remove_child(team_ui)
 	team_ui.queue_free()
+	var affected_player_ids: Array[int] = []
 	var affected_player_names: Array[String] = []
 	for player in _players:
 		if player.get_team() == removed_team:
+			affected_player_ids.append(player.get_id())
 			affected_player_names.append(player.get_name())
 			player.set_team(null)
-	_remove_team_units_from_map(removed_team_name, affected_player_names)
+	_remove_team_units_from_map(removed_team_id, removed_team_name, affected_player_ids, affected_player_names)
 	_sync_player_uis()
 	_sync_player_key_units()
 	_sync_player_libraries()
 
+func _tile_matches_team(
+	tile: Variant,
+	team_id: int,
+	team_name: String,
+	affected_player_ids: Array[int] = [],
+	affected_player_names: Array[String] = [],
+) -> bool:
+	if tile is not Dictionary:
+		return false
+	if tile.has(MapAttributes.UNIT_OWNER_TEAM_ID):
+		return int(tile[MapAttributes.UNIT_OWNER_TEAM_ID]) == team_id
+	if tile.get(MapAttributes.UNIT_TEAM_ID) != team_name:
+		return false
+	if team_name == "":
+		if tile.has(MapAttributes.UNIT_OWNER_PLAYER_ID):
+			return affected_player_ids.has(int(tile[MapAttributes.UNIT_OWNER_PLAYER_ID]))
+		if not affected_player_names.is_empty():
+			return affected_player_names.has(str(tile.get(MapAttributes.UNIT_PLAYER_ID, "")))
+		return false
+	return true
+
+func _tile_matches_player(tile: Variant, player_id: int, player_name: String) -> bool:
+	if tile is not Dictionary:
+		return false
+	if tile.has(MapAttributes.UNIT_OWNER_PLAYER_ID):
+		return int(tile[MapAttributes.UNIT_OWNER_PLAYER_ID]) == player_id
+	return player_name != "" and tile.get(MapAttributes.UNIT_PLAYER_ID) == player_name
+
 ## Erases the units of the team from the unit layer of the map
-func _remove_team_units_from_map(team_name: String, affected_player_names: Array[String] = []) -> void:
+func _remove_team_units_from_map(
+	team_id: int,
+	team_name: String,
+	affected_player_ids: Array[int] = [],
+	affected_player_names: Array[String] = [],
+) -> void:
 	var unit_layer: Array2D = _unit_painter.get_layer(_unit_layer_id)
 	for x in unit_layer.width:
 		for y in unit_layer.height:
 			var tile = unit_layer.getItem(x, y)
-			if tile is Dictionary and tile.get(MapAttributes.UNIT_TEAM_ID) == team_name:
-				if team_name == "" and not affected_player_names.is_empty():
-					if not affected_player_names.has(str(tile.get(MapAttributes.UNIT_PLAYER_ID, ""))):
-						continue
+			if _tile_matches_team(tile, team_id, team_name, affected_player_ids, affected_player_names):
 				var empty_tile: Dictionary[String, Variant] = {}
 				unit_layer.setItem(x, y, empty_tile)
 	_unit_painter.reload_layer(unit_layer, _unit_layer_id)
@@ -350,49 +357,47 @@ func _remove_player(player_ui: PlayerUi) -> void:
 	player_ui.apply_pending_resource_edits()
 	_players_container.remove_child(player_ui)
 	player_ui.queue_free()
-	if _player_library_keys.has(removed_id):
-		var lib_key: String = _player_library_keys[removed_id]
-		_player_library_keys.erase(removed_id)
-		if _unit_painter.has_library(lib_key):
-			_unit_painter.remove_library(lib_key)
-	if removed_name != "":
-		_remove_player_units_from_map(removed_name)
+	var lib_key: String = player_library_key(removed_id)
+	if _unit_painter.has_library(lib_key):
+		_unit_painter.remove_library(lib_key)
+	_remove_player_units_from_map(removed_id, removed_name)
 	_sync_player_libraries()
 
-func _remove_player_units_from_map(player_name: String) -> void:
+func _remove_player_units_from_map(player_id: int, player_name: String) -> void:
 	var unit_layer: Array2D = _unit_painter.get_layer(_unit_layer_id)
 	for x in unit_layer.width:
 		for y in unit_layer.height:
 			var tile = unit_layer.getItem(x, y)
-			if tile is Dictionary and tile.get(MapAttributes.UNIT_PLAYER_ID) == player_name:
+			if _tile_matches_player(tile, player_id, player_name):
 				var empty_tile: Dictionary[String, Variant] = {}
 				unit_layer.setItem(x, y, empty_tile)
 	_unit_painter.reload_layer(unit_layer, _unit_layer_id)
 
-func _rename_team_units_on_map(old_team_name: String, new_team_name: String) -> void:
-	if old_team_name == "" or old_team_name == new_team_name:
+func _rename_team_units_on_map(team_id: int, old_team_name: String, new_team_name: String) -> void:
+	if old_team_name == new_team_name:
 		return
 	var unit_layer: Array2D = _unit_painter.get_layer(_unit_layer_id)
 	for x in unit_layer.width:
 		for y in unit_layer.height:
 			var tile = unit_layer.getItem(x, y)
-			if tile is Dictionary and tile.get(MapAttributes.UNIT_TEAM_ID) == old_team_name:
+			if _tile_matches_team(tile, team_id, old_team_name):
 				tile[MapAttributes.UNIT_TEAM_ID] = new_team_name
+				tile[MapAttributes.UNIT_OWNER_TEAM_ID] = team_id
 
-func _rename_player_units_on_map(old_player_name: String, new_player_name: String) -> void:
-	if old_player_name == "" or old_player_name == new_player_name:
+func _rename_player_units_on_map(player_id: int, old_player_name: String, new_player_name: String) -> void:
+	if old_player_name == new_player_name:
 		return
 	var unit_layer: Array2D = _unit_painter.get_layer(_unit_layer_id)
 	for x in unit_layer.width:
 		for y in unit_layer.height:
 			var tile = unit_layer.getItem(x, y)
-			if tile is Dictionary and tile.get(MapAttributes.UNIT_PLAYER_ID) == old_player_name:
+			if _tile_matches_player(tile, player_id, old_player_name):
 				tile[MapAttributes.UNIT_PLAYER_ID] = new_player_name
+				tile[MapAttributes.UNIT_OWNER_PLAYER_ID] = player_id
 
 func _clear_players() -> void:
 	_players.clear()
 	_next_player_id = 0
-	_player_library_keys.clear()
 	for player_ui in _player_uis:
 		player_ui.apply_pending_resource_edits()
 		_players_container.remove_child(player_ui)
@@ -499,7 +504,7 @@ func _on_team_name_changed(new_team_name: String, sender: TeamUi) -> void:
 	var old_name: String = _teams[indx].get_name()
 	_teams[indx].set_name(new_team_name)
 	sender.set_committed_name(new_team_name)
-	_rename_team_units_on_map(old_name, new_team_name)
+	_rename_team_units_on_map(_teams[indx].get_id(), old_name, new_team_name)
 	_sync_player_uis()
 	_sync_player_key_units()
 
@@ -520,7 +525,7 @@ func _on_team_name_committed(new_team_name: String, sender: TeamUi) -> bool:
 	if old_name != new_team_name:
 		_teams[indx].set_name(new_team_name)
 		sender.set_committed_name(new_team_name)
-		_rename_team_units_on_map(old_name, new_team_name)
+		_rename_team_units_on_map(_teams[indx].get_id(), old_name, new_team_name)
 		_sync_player_uis()
 		_sync_player_key_units()
 	return true
@@ -574,7 +579,7 @@ func _on_player_name_changed(new_player_name: String, sender: PlayerUi) -> void:
 	var old_name: String = _players[indx].get_name()
 	_players[indx].set_name(new_player_name)
 	sender.set_committed_name(new_player_name)
-	_rename_player_units_on_map(old_name, new_player_name)
+	_rename_player_units_on_map(_players[indx].get_id(), old_name, new_player_name)
 
 func _on_player_name_committed(new_player_name: String, sender: PlayerUi) -> bool:
 	var indx = _player_uis.find(sender)
@@ -593,7 +598,7 @@ func _on_player_name_committed(new_player_name: String, sender: PlayerUi) -> boo
 	if old_name != new_player_name:
 		_players[indx].set_name(new_player_name)
 		sender.set_committed_name(new_player_name)
-		_rename_player_units_on_map(old_name, new_player_name)
+		_rename_player_units_on_map(_players[indx].get_id(), old_name, new_player_name)
 	return true
 
 func _commit_pending_team_and_player_names() -> bool:
@@ -715,6 +720,22 @@ func load_from_resource(resource: GameDefinitionResource) -> void:
 	if null in player_uis:
 		_show_import_error("Invalid game file", "The game contains a missing player entry.")
 		return
+	var seen_team_ids: Dictionary[int, bool] = {}
+	for team_ui_res: TeamUiRes in team_uis:
+		var tid: int = team_ui_res.get_team_id()
+		if tid >= 0:
+			if seen_team_ids.has(tid):
+				_show_import_error("Invalid game file", "The game contains duplicate team IDs.")
+				return
+			seen_team_ids[tid] = true
+	var seen_player_ids: Dictionary[int, bool] = {}
+	for player_ui_res: PlayerUiRes in player_uis:
+		var pid: int = player_ui_res.get_player_id()
+		if pid >= 0:
+			if seen_player_ids.has(pid):
+				_show_import_error("Invalid game file", "The game contains duplicate player IDs.")
+				return
+			seen_player_ids[pid] = true
 
 	var incoming_units: Array[UnitResource] = resource.load_units()
 	var planned_ids: Dictionary[UnitResource, int] = editor_main.prepare_units(incoming_units)
@@ -745,7 +766,51 @@ func load_from_resource(resource: GameDefinitionResource) -> void:
 		_add_new_team(team_ui_res.get_team_id()).import(team_ui_res)
 	for player_ui_res: PlayerUiRes in player_uis:
 		_add_new_player(player_ui_res.get_player_id()).import(player_ui_res)
+	_backfill_placement_owner_ids()
 	_reload()
+
+
+## Populates missing owner IDs on legacy placed units when player/team names resolve uniquely.
+func _backfill_placement_owner_ids() -> void:
+	var player_by_name: Dictionary[String, GamePlayer] = {}
+	var ambiguous_player_names: Dictionary[String, bool] = {}
+	for player in _players:
+		var pname: String = player.get_name()
+		if pname == "":
+			continue
+		if player_by_name.has(pname):
+			ambiguous_player_names[pname] = true
+		else:
+			player_by_name[pname] = player
+
+	var team_by_name: Dictionary[String, GameTeam] = {}
+	var ambiguous_team_names: Dictionary[String, bool] = {}
+	for team in _teams:
+		var tname: String = team.get_name()
+		if tname == "":
+			continue
+		if team_by_name.has(tname):
+			ambiguous_team_names[tname] = true
+		else:
+			team_by_name[tname] = team
+
+	var unit_layer: Array2D = _unit_painter.get_layer(_unit_layer_id)
+	for x in unit_layer.width:
+		for y in unit_layer.height:
+			var tile: Variant = unit_layer.getItem(x, y)
+			if tile is not Dictionary or tile.is_empty():
+				continue
+			if not tile.has(MapAttributes.UNIT_OWNER_PLAYER_ID) and tile.has(MapAttributes.UNIT_PLAYER_ID):
+				var pname: String = str(tile[MapAttributes.UNIT_PLAYER_ID])
+				if player_by_name.has(pname) and not ambiguous_player_names.has(pname):
+					var owner_player: GamePlayer = player_by_name[pname]
+					tile[MapAttributes.UNIT_OWNER_PLAYER_ID] = owner_player.get_id()
+					if not tile.has(MapAttributes.UNIT_OWNER_TEAM_ID) and owner_player.get_team() != null:
+						tile[MapAttributes.UNIT_OWNER_TEAM_ID] = owner_player.get_team().get_id()
+			if not tile.has(MapAttributes.UNIT_OWNER_TEAM_ID) and tile.has(MapAttributes.UNIT_TEAM_ID):
+				var tname: String = str(tile[MapAttributes.UNIT_TEAM_ID])
+				if team_by_name.has(tname) and not ambiguous_team_names.has(tname):
+					tile[MapAttributes.UNIT_OWNER_TEAM_ID] = team_by_name[tname].get_id()
 
 
 func _init_unit_painter() -> void: 
@@ -804,15 +869,7 @@ static func count_unpainted_strategic_tiles(strategic_map: MapPainterRes) -> int
 	for x in grid.width:
 		for y in grid.height:
 			var cell: Variant = grid.getItem(x, y)
-			if (
-				cell is not Dictionary
-				or cell.is_empty()
-				or not cell.has(MapAttributes.STRATEGIC_TILE_ID)
-				or cell[MapAttributes.STRATEGIC_TILE_ID] is not String
-				or (cell[MapAttributes.STRATEGIC_TILE_ID] as String).strip_edges() == ""
-				or not cell.has(MapAttributes.STRATEGIC_TEXTURE_ID)
-				or cell[MapAttributes.STRATEGIC_TEXTURE_ID] == null
-			):
+			if MapAttributes.is_unpainted_strategic_tile(cell, true):
 				unpainted += 1
 	return unpainted
 
@@ -834,7 +891,8 @@ func _generate_team_lib_data(team: GameTeam) -> Array:
 		var datapoint: Dictionary[String, Variant] = {
 			MapAttributes.UNIT_UNIT_LIB_ITEM_ID: unit_name,
 		 	MapAttributes.UNIT_UNIT_LIB_TEXTURE_ID: unit_texture,
-			MapAttributes.UNIT_TEAM_ID: team.get_name()}
+			MapAttributes.UNIT_TEAM_ID: team.get_name(),
+			MapAttributes.UNIT_OWNER_TEAM_ID: team.get_id()}
 		data.append(datapoint)
 	return data
 
@@ -844,7 +902,8 @@ func _generate_player_lib_data(player: GamePlayer) -> Array:
 		return []
 	var out = _generate_team_lib_data(team)
 	for datapoint in out: 
-		datapoint["player"] = player.get_name()
+		datapoint[MapAttributes.UNIT_PLAYER_ID] = player.get_name()
+		datapoint[MapAttributes.UNIT_OWNER_PLAYER_ID] = player.get_id()
 	return out
 
 

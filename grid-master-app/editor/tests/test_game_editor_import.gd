@@ -2491,9 +2491,9 @@ func test_chess_switch_to_different_players_preserves_all_placements() -> void:
 
 	game_editor.load_from_resource(original)
 	var painter: MapPainter = game_editor._unit_painter
-	assert_eq(painter.get_library_names(), player_names.keys())
+	assert_eq(painter.get_library_display_names(), player_names.keys())
 	game_editor.load_from_resource(incoming)
-	assert_eq(painter.get_library_names(), player_names.values())
+	assert_eq(painter.get_library_display_names(), player_names.values())
 
 	var directory: DirAccess = DirAccess.create_temp("gridmaster_chess_player_switch", false)
 	assert_not_null(directory)

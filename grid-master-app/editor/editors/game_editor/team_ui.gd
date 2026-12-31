@@ -139,11 +139,11 @@ func export() -> TeamUiRes:
 	return res
 
 
-## Copies the team's membership into the editor controls.
+## Copies the team's membership into the editor controls without overwriting an already-allocated ID.
 func import(res: TeamUiRes) -> void:
 	_units = res.get_units().duplicate()
 	_color = res.get_team_color()
-	if res.get_team_id() >= 0:
+	if _team_id < 0 and res.get_team_id() >= 0:
 		_team_id = res.get_team_id()
 	_committed_name = res.get_team_name()
 	_team_name_ui.text = _committed_name

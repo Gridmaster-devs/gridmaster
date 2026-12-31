@@ -4,8 +4,8 @@
 ## the editor and saved game file (`-1` means unassigned or a legacy save without
 ## IDs, which falls back to matching `_team_information` by team name).
 ## `_team_information` is kept only for backward compatibility with older saves
-## and callers. Note: placed units on the map's unit layer still store
-## team/player names rather than numeric IDs.
+## and callers. Placed units on the map's unit layer also store `player_id` and
+## `team_id` alongside display names, with name fallback for legacy saves.
 class_name PlayerUiRes
 extends Resource
 

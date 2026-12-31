@@ -241,7 +241,21 @@ func remove_attributes(data: Dictionary[String, Variant], item_id: String, item_
 				#if the tile is identified as the tile type in question
 				var required_attributes_match := true
 				for key in required_attributes:
-					if not tile_attributes.has(key) or tile_attributes[key] != required_attributes[key]:
+					if tile_attributes.has(key):
+						if tile_attributes[key] != required_attributes[key]:
+							required_attributes_match = false
+							break
+					elif key == MapAttributes.UNIT_OWNER_PLAYER_ID and data.has(MapAttributes.UNIT_PLAYER_ID):
+						# Legacy tile without player_id falls back to display-name matching.
+						if not tile_attributes.has(MapAttributes.UNIT_PLAYER_ID) or tile_attributes[MapAttributes.UNIT_PLAYER_ID] != data[MapAttributes.UNIT_PLAYER_ID]:
+							required_attributes_match = false
+							break
+					elif key == MapAttributes.UNIT_OWNER_TEAM_ID and data.has(MapAttributes.UNIT_TEAM_ID):
+						# Legacy tile without team_id falls back to display-name matching.
+						if not tile_attributes.has(MapAttributes.UNIT_TEAM_ID) or tile_attributes[MapAttributes.UNIT_TEAM_ID] != data[MapAttributes.UNIT_TEAM_ID]:
+							required_attributes_match = false
+							break
+					else:
 						required_attributes_match = false
 						break
 				if (required_attributes_match and tile_attributes.has(item_id) and
@@ -259,7 +273,13 @@ func remove_attributes(data: Dictionary[String, Variant], item_id: String, item_
 								tile_attributes.erase(key)
 							else:
 								tile_attributes[key] = val
-						elif val == remove_val or key == _tile_texture_id or (val is Texture2D and remove_val is Texture2D):
+						elif (
+							val == remove_val
+							or key == _tile_texture_id
+							or (val is Texture2D and remove_val is Texture2D)
+							or (key == MapAttributes.UNIT_PLAYER_ID and required_attributes.has(MapAttributes.UNIT_OWNER_PLAYER_ID))
+							or (key == MapAttributes.UNIT_TEAM_ID and required_attributes.has(MapAttributes.UNIT_OWNER_TEAM_ID))
+						):
 							tile_attributes.erase(key)
 	update_tile_map()
 
